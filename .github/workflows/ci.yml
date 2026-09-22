@@ -84,6 +84,7 @@ jobs:
     needs: [tag, test]
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       packages: write
     steps:
       - name: Recuperer le code au tag cree

@@ -42,7 +42,7 @@ jobs:
             echo "- Ref du commit : \`${{ github.sha }}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  test:
+  build:
     needs: tag
     runs-on: ubuntu-latest
     steps:
@@ -72,6 +72,35 @@ jobs:
           npm ci
           npm run build
 
+      - name: Uploader les artefacts de build
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-build
+          path: |
+            vendor
+            public/build
+
+  test:
+    needs: [tag, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Recuperer le code au tag cree
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.tag.outputs.version }}
+
+      - name: Telecharger les artefacts de build
+        uses: actions/download-artifact@v7
+        with:
+          name: app-build
+
+      - name: Installer PHP
+        uses: shivammathur/setup-php@2.37.2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, pdo_sqlite, sqlite3, gd, zip, bcmath, redis
+          coverage: none
+
       - name: Preparer l'environnement de test
         run: |
           cp .env.example .env
@@ -80,7 +109,7 @@ jobs:
       - name: Lancer les tests
         run: php artisan test
 
-  build-and-push:
+  push:
     needs: [tag, test]
     runs-on: ubuntu-latest
     permissions:
@@ -123,7 +152,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
-    needs: [tag, build-and-push]
+    needs: [tag, push]
     runs-on: ubuntu-latest
     environment:
       name: production

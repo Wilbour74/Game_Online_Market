@@ -61,6 +61,17 @@ jobs:
       - name: Installer les dependances Composer
         run: composer install --no-interaction --prefer-dist --optimize-autoloader
 
+      - name: Installer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Installer les dependances npm et builder les assets
+        run: |
+          npm ci
+          npm run build
+
       - name: Preparer l'environnement de test
         run: |
           cp .env.example .env

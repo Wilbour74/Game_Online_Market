@@ -54,7 +54,7 @@ jobs:
       - name: Installer PHP
         uses: shivammathur/setup-php@2.37.2
         with:
-          php-version: '8.3'
+          php-version: '8.4'
           extensions: mbstring, pdo_sqlite, sqlite3, gd, zip, bcmath, redis
           coverage: none
 

@@ -12,10 +12,10 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('games', function (Blueprint $table) {
-            $table->uuidid();
+            $table->id();
             $table->string('licence');
-            $table->string('names');
-            $table->json('plateforms');
+            $table->string('name');
+            $table->json('platforms');
             $table->timestamps();
         });
     }

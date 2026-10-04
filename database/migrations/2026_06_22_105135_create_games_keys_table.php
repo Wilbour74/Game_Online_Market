@@ -13,12 +13,13 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::create('games_keys', function (Blueprint $table) {
-            $table->uuid();
-            $table->string('code')->unique();
+        Schema::create('game_key', function (Blueprint $table) {
+            $table->id();
+            $table->integer('code')->unique();
             $table->enum('status', [StatusEnum::PAID->value, StatusEnum::AWAINTING_PAYMENT->value])->default(StatusEnum::AWAINTING_PAYMENT->value);
-            $table->foreignId('user_id');
-            $table->foreignId('game_id');
+            $table->foreignId('user_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('game_id')->constrained()->cascadeOnDelete();
+            $table->integer('promotion')->nullable();
             $table->timestamps();
         });
     }
@@ -28,6 +29,6 @@ return new class extends Migration
      */
     public function down(): void
     {
-        Schema::dropIfExists('games_keys');
+        Schema::dropIfExists('game_key');
     }
 };

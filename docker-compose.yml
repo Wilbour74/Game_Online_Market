@@ -70,7 +70,7 @@ services:
     restart: unless-stopped
 
     environment:
-      MYSQL_DATABASE: laravel
+      MYSQL_DATABASE: gameonlinemarket
       MYSQL_ROOT_PASSWORD: root
       MYSQL_USER: laravel
       MYSQL_PASSWORD: root

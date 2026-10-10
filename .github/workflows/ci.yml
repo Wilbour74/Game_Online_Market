@@ -1,0 +1,218 @@
+name: Release et deploiement Swarm
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version a tagger et deployer, sans le prefixe v (ex: 1.4.0)'
+        required: true
+        default: '1.4.0'
+
+env:
+  IMAGE_NAME: ghcr.io/${{ github.repository }}
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.tag_version.outputs.new_tag }}
+    steps:
+      - name: Recuperer le code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Creer et pousser le tag git
+        id: tag_version
+        uses: mathieudutour/github-tag-action@v6.2
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          custom_tag: ${{ inputs.version }}
+          release_branches: '.*'
+
+      - name: Ecrire le resume du job
+        run: |
+          {
+            echo "## Tag cree"
+            echo "- Version : **${{ steps.tag_version.outputs.new_tag }}**"
+            echo "- Ref du commit : \`${{ github.sha }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: tag
+    runs-on: ubuntu-latest
+    steps:
+      - name: Recuperer le code au tag cree
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.tag.outputs.version }}
+
+      - name: Installer PHP
+        uses: shivammathur/setup-php@2.37.2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, pdo_sqlite, sqlite3, gd, zip, bcmath, redis
+          coverage: none
+
+      - name: Installer les dependances Composer
+        run: composer install --no-interaction --prefer-dist --optimize-autoloader
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Installer les dependances npm et builder les assets
+        run: |
+          npm ci
+          npm run build
+
+      - name: Uploader les artefacts de build
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-build
+          path: |
+            vendor
+            public/build
+
+  test:
+    needs: [tag, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Recuperer le code au tag cree
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.tag.outputs.version }}
+
+      - name: Telecharger les artefacts de build
+        uses: actions/download-artifact@v7
+        with:
+          name: app-build
+
+      - name: Installer PHP
+        uses: shivammathur/setup-php@2.37.2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, pdo_sqlite, sqlite3, gd, zip, bcmath, redis
+          coverage: none
+
+      - name: Preparer l'environnement de test
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      - name: Lancer les tests
+        run: php artisan test
+
+  push:
+    needs: [tag, test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Recuperer le code au tag cree
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.tag.outputs.version }}
+
+      - name: Definir le nom d'image en minuscule
+        run: echo "IMAGE_NAME_LOWER=${IMAGE_NAME,,}" >> "$GITHUB_ENV"
+
+      - name: Configurer Docker Buildx
+        uses: docker/setup-buildx-action@v4.4.1
+
+      - name: Connexion au registre GHCR
+        uses: docker/login-action@v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build et publication de l'image Docker
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          file: docker/php/Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE_NAME_LOWER }}:${{ needs.tag.outputs.version }}
+            ${{ env.IMAGE_NAME_LOWER }}:latest
+
+      - name: Ecrire le resume du job
+        run: |
+          {
+            echo "## Image publiee"
+            echo "- Image : \`${{ env.IMAGE_NAME_LOWER }}:${{ needs.tag.outputs.version }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    needs: [tag, push]
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+    steps:
+      - name: Deployer / mettre a jour le service Swarm
+        uses: appleboy/ssh-action@v1.2.5
+        with:
+          host: ${{ secrets.SWARM_SSH_HOST }}
+          username: ${{ secrets.SWARM_SSH_USER }}
+          key: ${{ secrets.SWARM_SSH_PRIVATE_KEY }}
+          port: ${{ secrets.SWARM_SSH_PORT || 22 }}
+          envs: IMAGE_NAME,VERSION,SERVICE_NAME,GHCR_TOKEN,GHCR_ACTOR
+          script: |
+            echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_ACTOR" --password-stdin
+            docker service update \
+              --with-registry-auth \
+              --image "${IMAGE_NAME,,}:${VERSION}" \
+              "$SERVICE_NAME"
+        env:
+          VERSION: ${{ needs.tag.outputs.version }}
+          SERVICE_NAME: ${{ vars.SWARM_SERVICE_NAME }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_ACTOR: ${{ github.actor }}
+
+  verify-rollback:
+    needs: [tag, deploy]
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+    steps:
+      - name: Verifier la version deployee et rollback si besoin
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.SWARM_SSH_HOST }}
+          username: ${{ secrets.SWARM_SSH_USER }}
+          key: ${{ secrets.SWARM_SSH_PRIVATE_KEY }}
+          port: ${{ secrets.SWARM_SSH_PORT || 22 }}
+          envs: IMAGE_NAME,VERSION,SERVICE_NAME
+          script: |
+            sleep 10
+            DEPLOYED_IMAGE=$(docker service inspect --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' "$SERVICE_NAME")
+            EXPECTED_IMAGE="${IMAGE_NAME,,}:${VERSION}"
+            echo "Image attendue : $EXPECTED_IMAGE"
+            echo "Image deployee  : $DEPLOYED_IMAGE"
+            if [[ "$DEPLOYED_IMAGE" == "$EXPECTED_IMAGE"* ]]; then
+              echo "Deploiement de la version $VERSION confirme."
+            else
+              echo "Version deployee incorrecte, rollback en cours..."
+              docker service rollback "$SERVICE_NAME"
+              exit 1
+            fi
+        env:
+          VERSION: ${{ needs.tag.outputs.version }}
+          SERVICE_NAME: ${{ vars.SWARM_SERVICE_NAME }}
+
+      - name: Ecrire le resume du job
+        if: ${{ always() }}
+        run: |
+          {
+            echo "## Resultat du deploiement"
+            echo "- Statut : **${{ job.status }}**"
+            echo "- Version visee : **${{ needs.tag.outputs.version }}**"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -18,7 +18,9 @@ class GamesFactory extends Factory
     public function definition(): array
     {
         return [
-            //
+            'licence' => fake()->unique()->bothify('LIC-####'),
+            'name' => fake()->unique()->sentence(3),
+            'platforms' => fake()->randomElements(['PC', 'PlayStation 5', 'Xbox Series X|S', 'Nintendo Switch'], rand(1, 3)),
         ];
     }
 }

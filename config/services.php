@@ -21,6 +21,18 @@ return [
     'resend' => [
         'key' => env('RESEND_API_KEY'),
     ],
+    'rawg' => [
+        'api_key' => env('RAWG_API_KEY'),
+    ],
+    'steam' => [
+        'search_delay_ms' => (int) env('STEAM_SEARCH_DELAY_MS', 250),
+    ],
+    'cheapshark' => [
+        'request_delay_ms' => (int) env('CHEAPSHARK_REQUEST_DELAY_MS', 1100),
+    ],
+    'cheapshark' => [
+        'request_delay_ms' => (int) env('CHEAPSHARK_REQUEST_DELAY_MS', 1100),
+    ],
 
     'ses' => [
         'key' => env('AWS_ACCESS_KEY_ID'),

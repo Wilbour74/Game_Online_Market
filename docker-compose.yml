@@ -32,7 +32,7 @@ services:
 
     working_dir: /var/www
 
-    command: php artisan queue:work --sleep=3 --tries=3 --timeout=90
+    command: php artisan queue:work --sleep=3 --tries=3 --timeout=300
 
     volumes:
       - ./:/var/www

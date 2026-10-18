@@ -127,8 +127,120 @@ services:
     networks:
       - laravel
 
+  glitchtip:
+    image: glitchtip/glitchtip:6.2.6
+
+    container_name: laravel_glitchtip
+
+    restart: unless-stopped
+
+    environment:
+      DATABASE_URL: postgres://glitchtip:glitchtip@glitchtip_db:5432/glitchtip
+      VALKEY_URL: redis://redis:6379/2
+      SECRET_KEY: ${GLITCHTIP_SECRET_KEY:-local-dev-glitchtip-secret-change-me}
+      GLITCHTIP_DOMAIN: http://localhost:8001
+      DEFAULT_FROM_EMAIL: glitchtip@gameonlinemarket.com
+      EMAIL_URL: smtp://mailpit:1025
+      SERVER_ROLE: all_in_one
+
+    ports:
+      - "8001:8000"
+
+    volumes:
+      - glitchtipuploads:/code/uploads
+
+    depends_on:
+      glitchtip_db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+    networks:
+      - laravel
+
+  glitchtip_db:
+    image: postgres:18
+
+    container_name: laravel_glitchtip_db
+
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: glitchtip
+      POSTGRES_USER: glitchtip
+      POSTGRES_PASSWORD: glitchtip
+
+    volumes:
+      - glitchtipdata:/var/lib/postgresql
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+    networks:
+      - laravel
+
+  umami:
+    image: ghcr.io/umami-software/umami:3.4.0
+
+    container_name: laravel_umami
+
+    restart: unless-stopped
+
+    init: true
+
+    environment:
+      DATABASE_URL: postgresql://umami:umami@umami_db:5432/umami
+      APP_SECRET: ${UMAMI_APP_SECRET:-local-dev-umami-secret-change-me}
+      DISABLE_TELEMETRY: 1
+
+    ports:
+      - "3000:3000"
+
+    depends_on:
+      umami_db:
+        condition: service_healthy
+
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:3000/api/heartbeat || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+    networks:
+      - laravel
+
+  umami_db:
+    image: postgres:15-alpine
+
+    container_name: laravel_umami_db
+
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: umami
+      POSTGRES_USER: umami
+      POSTGRES_PASSWORD: umami
+
+    volumes:
+      - umamidata:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+    networks:
+      - laravel
+
 networks:
   laravel:
 
 volumes:
   dbdata:
+  umamidata:
+  glitchtipdata:
+  glitchtipuploads:

@@ -10,6 +10,16 @@
         <link rel="preconnect" href="https://fonts.bunny.net">
         <link href="https://fonts.bunny.net/css?family=figtree:400,500,600&display=swap" rel="stylesheet" />
 
+        <!-- Analytics -->
+        @if (config('services.umami.website_id'))
+            <script
+                defer
+                src="{{ config('services.umami.script_url') }}"
+                data-website-id="{{ config('services.umami.website_id') }}"
+                @if (config('services.umami.domains')) data-domains="{{ config('services.umami.domains') }}" @endif
+            ></script>
+        @endif
+
         <!-- Scripts -->
         @routes
         @vite(['resources/js/app.js', "resources/js/Pages/{$page['component']}.vue"])

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Database\Factories\GamesFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -9,15 +10,15 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Games extends Model
 {
-    /** @use HasFactory<\Database\Factories\GamesFactory> */
+    /** @use HasFactory<GamesFactory> */
     use HasFactory;
 
-    protected $fillable = ['licence', 'name', 'platforms'];
+    protected $fillable = ['licence', 'name', 'image', 'steam_id'];
 
     protected function casts(): array
     {
         return [
-            'platforms' => 'array',
+            'steam_id' => 'integer',
         ];
     }
 

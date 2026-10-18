@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\StatusEnum;
+use Database\Factories\GamesKeysFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -10,19 +11,26 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 class GamesKeys extends Model
 {
-    /** @use HasFactory<\Database\Factories\GamesKeysFactory> */
+    /** @use HasFactory<GamesKeysFactory> */
     use HasFactory;
 
     protected $table = 'game_key';
 
-    protected $fillable = ['code', 'status', 'user_id', 'game_id', 'promotion'];
+    protected $fillable = [
+        'code',
+        'status',
+        'user_id',
+        'game_id',
+        'promotion',
+        'price',
+    ];
 
     protected function casts(): array
     {
         return [
             'status' => StatusEnum::class,
-            'code' => 'integer',
             'promotion' => 'integer',
+            'price' => 'decimal:2',
         ];
     }
 

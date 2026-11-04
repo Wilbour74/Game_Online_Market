@@ -34,6 +34,9 @@ return new class extends Migration
         }
 
         Schema::table('game_key', function (Blueprint $table) {
+            // Sur MySQL, cet index unique porte la clé étrangère de game_id : il faut
+            // recréer l'index d'origine avant de le supprimer (erreur 1553).
+            $table->index('game_id', 'game_key_game_id_foreign');
             $table->dropUnique(['game_id', 'demo_slot']);
             $table->dropColumn([
                 'price',

@@ -1,3 +1,65 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer components {
+    /* Racine de toutes les pages ggdeals. `Welcome.vue` reste en dehors. */
+    .gg-theme {
+        @apply bg-gg-bg font-gg-body text-gg-ink;
+        color-scheme: dark;
+    }
+
+    .gg-focus {
+        @apply focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gg-lime;
+    }
+
+    .gg-btn {
+        @apply gg-focus inline-flex min-h-11 items-center justify-center gap-2 rounded-md border px-4 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+    }
+
+    .gg-btn-primary {
+        @apply gg-btn border-transparent bg-gg-lime text-gg-bg hover:bg-gg-lime-deep;
+    }
+
+    .gg-btn-secondary {
+        @apply gg-btn border-gg-border bg-transparent text-gg-ink hover:bg-gg-raised;
+    }
+
+    .gg-btn-danger {
+        @apply gg-btn border-transparent bg-red-600 text-white hover:bg-red-700;
+    }
+
+    /* Sur le citron, le contour de focus et les boutons passent en sombre. */
+    .gg-focus-dark {
+        @apply focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gg-bg;
+    }
+
+    .gg-btn-on-lime {
+        @apply gg-btn gg-focus-dark border-transparent bg-gg-bg text-gg-ink hover:bg-gg-raised;
+    }
+
+    .gg-link-on-lime {
+        @apply gg-focus-dark inline-flex min-h-11 items-center rounded-md px-2 text-sm font-semibold text-gg-bg underline underline-offset-2;
+    }
+
+    .gg-link {
+        @apply gg-focus inline-flex min-h-11 items-center rounded-md text-sm text-gg-soft underline underline-offset-2 hover:text-gg-ink;
+    }
+
+    .gg-table th {
+        @apply whitespace-nowrap border-b border-gg-border px-4 py-3 text-xs font-medium text-gg-faint;
+    }
+
+    .gg-table td {
+        @apply border-b border-gg-border px-4 py-3 align-middle;
+    }
+
+    .gg-table tbody tr:last-child td {
+        @apply border-b-0;
+    }
+
+    /* @tailwindcss/forms dessine une coche blanche, illisible sur le citron. */
+    .gg-checkbox:checked {
+        background-image: url("data:image/svg+xml,%3csvg viewBox='0 0 16 16' fill='%230D0F13' xmlns='http://www.w3.org/2000/svg'%3e%3cpath d='M12.207 4.793a1 1 0 010 1.414l-5 5a1 1 0 01-1.414 0l-2-2a1 1 0 011.414-1.414L6.5 9.086l4.293-4.293a1 1 0 011.414 0z'/%3e%3c/svg%3e");
+    }
+}

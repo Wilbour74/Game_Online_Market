@@ -1,5 +1,7 @@
 <?php
 
+use App\Support\SentryEventScrubber;
+
 /**
  * Sentry Laravel SDK configuration file.
  *
@@ -52,6 +54,11 @@ return [
 
     // @see: https://docs.sentry.io/platforms/php/guides/laravel/configuration/options/#send_default_pii
     'send_default_pii' => env('SENTRY_SEND_DEFAULT_PII', false),
+
+    // Les formulaires transportent des codes de clés : aucun corps de requête ne part.
+    'max_request_body_size' => 'never',
+
+    'before_send' => [SentryEventScrubber::class, 'scrub'],
 
     // Configures which data is collected automatically, `null` keeps collecting data based on `send_default_pii`
     'data_collection' => null,

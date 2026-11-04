@@ -2,7 +2,7 @@
 
 namespace App\Models;
 
-use App\Enums\StatusEnum;
+use App\Enums\GameKeyStatus;
 use Database\Factories\GamesKeysFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -25,13 +25,68 @@ class GamesKeys extends Model
         'price',
     ];
 
+    protected $hidden = ['code', 'code_hash'];
+
     protected function casts(): array
     {
         return [
-            'status' => StatusEnum::class,
+            'code' => 'encrypted',
+            'status' => GameKeyStatus::class,
             'promotion' => 'integer',
             'price' => 'decimal:2',
         ];
+    }
+
+    /**
+     * Forme canonique d'un code : `abcd-1234`, `ABCD 1234` et `abcd_1234` sont
+     * la même clé, y compris avec les espaces, tirets et caractères invisibles
+     * Unicode d'un copier-coller. Pas de NFKC : `intl` n'est pas garanti partout et
+     * un hash ne doit pas varier selon l'environnement. La migration de
+     * chiffrement embarque une copie de cette règle.
+     */
+    public static function normalizeCode(string $code): string
+    {
+        return mb_strtoupper((string) preg_replace('/[\s\-_\p{Z}\p{Pd}\p{Cf}]+/u', '', $code));
+    }
+
+    /**
+     * Empreinte du code normalisé. Le code chiffré ne pouvant pas être indexé,
+     * c'est elle qui garantit l'unicité sur la plateforme.
+     */
+    public static function hashCode(string $code): string
+    {
+        return hash_hmac('sha256', static::normalizeCode($code), (string) config('app.key'));
+    }
+
+    public static function codeExists(string $code): bool
+    {
+        return static::query()->where('code_hash', static::hashCode($code))->exists();
+    }
+
+    /**
+     * Le hash est posé ici plutôt que dans un événement de modèle : il doit
+     * rester à jour même quand les événements sont coupés (seeders).
+     */
+    public function setAttribute($key, $value)
+    {
+        $result = parent::setAttribute($key, $value);
+
+        if ($key === 'code') {
+            $this->attributes['code_hash'] = $value === null ? null : static::hashCode($value);
+        }
+
+        return $result;
+    }
+
+    /**
+     * Une clé rattachée à une ligne de commande ne doit plus changer, même si
+     * son statut est resté `available` (données antérieures à la migration).
+     * Les listes préchargent `orders_exists` avec `withExists('orders')`.
+     */
+    public function canBeChanged(): bool
+    {
+        return $this->status === GameKeyStatus::AVAILABLE
+            && ! ($this->orders_exists ?? $this->orders()->exists());
     }
 
     public function game(): BelongsTo

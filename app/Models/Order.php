@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\StatusEnum;
+use Database\Factories\OrderFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -10,16 +11,23 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 class Order extends Model
 {
+    /** @use HasFactory<OrderFactory> */
     use HasFactory;
 
-    protected $fillable = ['user_id', 'total_price', 'status'];
+    protected $fillable = ['user_id', 'total_price', 'status', 'paid_at'];
 
     protected function casts(): array
     {
         return [
-            'total_price' => 'float',
+            'total_price' => 'decimal:2',
             'status' => StatusEnum::class,
+            'paid_at' => 'datetime',
         ];
+    }
+
+    public function isPaid(): bool
+    {
+        return $this->status === StatusEnum::PAID;
     }
 
     public function user(): BelongsTo
@@ -29,6 +37,7 @@ class Order extends Model
 
     public function gameKeys(): BelongsToMany
     {
-        return $this->belongsToMany(GamesKeys::class, 'products_orders', 'order_id', 'game_key_id');
+        return $this->belongsToMany(GamesKeys::class, 'products_orders', 'order_id', 'game_key_id')
+            ->withPivot('id', 'unit_price');
     }
 }

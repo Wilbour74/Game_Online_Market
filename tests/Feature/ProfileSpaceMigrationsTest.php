@@ -1,0 +1,191 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\GamesKeys;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use RuntimeException;
+use Tests\TestCase;
+
+/**
+ * Rejoue les migrations de l'espace profil sur des données au format précédent.
+ * Pas de RefreshDatabase : le test pilote lui-même les migrations.
+ */
+class ProfileSpaceMigrationsTest extends TestCase
+{
+    private const PROFILE_SPACE_MIGRATIONS = 4;
+
+    private int $gameId;
+
+    private int $userId;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Artisan::call('migrate:fresh');
+        Artisan::call('migrate:rollback', ['--step' => self::PROFILE_SPACE_MIGRATIONS]);
+
+        $this->userId = DB::table('users')->insertGetId([
+            'name' => 'Jean Dupont',
+            'firstname' => 'Jean',
+            'lastname' => 'Dupont',
+            'email' => 'jean@example.test',
+            'password' => 'x',
+        ]);
+        $this->gameId = DB::table('games')->insertGetId(['licence' => 'LIC-1', 'name' => 'Portal']);
+    }
+
+    protected function tearDown(): void
+    {
+        // Sur une vraie base, les tests suivants attendent le schéma complet.
+        Artisan::call('migrate:fresh');
+
+        parent::tearDown();
+    }
+
+    private function legacyKey(string $code, string $status, ?string $price = '12.50'): int
+    {
+        return DB::table('game_key')->insertGetId([
+            'code' => $code,
+            'status' => $status,
+            'game_id' => $this->gameId,
+            'price' => $price,
+        ]);
+    }
+
+    public function test_existing_data_is_converted_and_can_be_rolled_back(): void
+    {
+        $available = $this->legacyKey('abc-123', 'awaiting payment');
+        $sold = $this->legacyKey('DEF-456', 'paid', null);
+        $paidOrder = DB::table('orders')->insertGetId([
+            'user_id' => $this->userId,
+            'total_price' => 12.5,
+            'status' => 'paid',
+            'created_at' => '2026-10-01 10:00:00',
+            'updated_at' => '2026-10-02 11:00:00',
+        ]);
+        $pendingOrder = DB::table('orders')->insertGetId([
+            'user_id' => $this->userId,
+            'total_price' => 3,
+            'status' => 'awaiting payment',
+            'updated_at' => '2026-10-02 11:00:00',
+        ]);
+        DB::table('products_orders')->insert([
+            ['order_id' => $paidOrder, 'game_key_id' => $available],
+            ['order_id' => $pendingOrder, 'game_key_id' => $sold],
+        ]);
+
+        Artisan::call('migrate');
+
+        $key = GamesKeys::query()->findOrFail($available);
+        $this->assertSame('available', $key->status->value);
+        $this->assertSame('abc-123', $key->code);
+        $this->assertSame(GamesKeys::hashCode('ABC-123'), $key->code_hash);
+        $this->assertNotSame('abc-123', DB::table('game_key')->where('id', $available)->value('code'));
+        $this->assertSame('sold', GamesKeys::query()->findOrFail($sold)->status->value);
+
+        $this->assertSame('2026-10-02 11:00:00', DB::table('orders')->where('id', $paidOrder)->value('paid_at'));
+        $this->assertNull(DB::table('orders')->where('id', $pendingOrder)->value('paid_at'));
+        $this->assertEquals(12.5, DB::table('products_orders')->where('game_key_id', $available)->value('unit_price'));
+        $this->assertEquals(3, DB::table('products_orders')->where('game_key_id', $sold)->value('unit_price'));
+
+        DB::table('game_key')->insert([
+            'code' => Crypt::encryptString('RESERVED-1'),
+            'code_hash' => GamesKeys::hashCode('RESERVED-1'),
+            'status' => 'reserved',
+            'game_id' => $this->gameId,
+        ]);
+
+        Artisan::call('migrate:rollback', ['--step' => self::PROFILE_SPACE_MIGRATIONS]);
+
+        $this->assertFalse(Schema::hasColumn('game_key', 'code_hash'));
+        $this->assertFalse(Schema::hasColumn('orders', 'paid_at'));
+        $this->assertFalse(Schema::hasColumn('products_orders', 'unit_price'));
+        $this->assertFalse(Schema::hasColumn('users', 'seller_status'));
+        $this->assertSame(
+            ['abc-123' => 'awaiting payment', 'DEF-456' => 'paid', 'RESERVED-1' => 'awaiting payment'],
+            DB::table('game_key')->orderBy('id')->pluck('status', 'code')->all(),
+        );
+    }
+
+    public function test_the_lookup_columns_are_indexed(): void
+    {
+        Artisan::call('migrate');
+
+        $this->assertTrue(Schema::hasIndex('game_key', ['status']));
+        $this->assertTrue(Schema::hasIndex('users', ['role']));
+        $this->assertTrue(Schema::hasIndex('users', ['seller_status']));
+        $this->assertTrue(Schema::hasIndex('orders', ['created_at']));
+    }
+
+    public function test_paid_at_falls_back_on_the_creation_date(): void
+    {
+        $order = DB::table('orders')->insertGetId([
+            'user_id' => $this->userId,
+            'total_price' => 5,
+            'status' => 'paid',
+            'created_at' => '2026-09-01 08:00:00',
+        ]);
+
+        Artisan::call('migrate');
+
+        $this->assertSame('2026-09-01 08:00:00', DB::table('orders')->where('id', $order)->value('paid_at'));
+    }
+
+    public function test_unpriced_lines_share_what_the_order_total_leaves_exactly(): void
+    {
+        $priced = $this->legacyKey('PRICED', 'paid', '4.00');
+        $first = $this->legacyKey('FREE-1', 'paid', null);
+        $second = $this->legacyKey('FREE-2', 'paid', null);
+        $third = $this->legacyKey('FREE-3', 'paid', null);
+        $order = DB::table('orders')->insertGetId(['user_id' => $this->userId, 'total_price' => 14, 'status' => 'paid']);
+        DB::table('products_orders')->insert(array_map(
+            fn (int $key): array => ['order_id' => $order, 'game_key_id' => $key],
+            [$priced, $first, $second, $third],
+        ));
+
+        Artisan::call('migrate');
+
+        $this->assertEquals(
+            [4.00, 3.34, 3.33, 3.33],
+            DB::table('products_orders')->orderBy('id')->pluck('unit_price')->map(fn ($price): float => (float) $price)->all(),
+        );
+    }
+
+    public function test_the_migration_hash_stays_identical_to_the_model_hash(): void
+    {
+        $code = " ab-cd_ef\u{00A0}12\u{2014}3\u{200B}4 ";
+        $key = $this->legacyKey($code, 'paid');
+
+        Artisan::call('migrate');
+
+        $this->assertSame(GamesKeys::hashCode($code), DB::table('game_key')->where('id', $key)->value('code_hash'));
+    }
+
+    public function test_the_encryption_migration_does_not_depend_on_the_model(): void
+    {
+        $source = file_get_contents(database_path('migrations/2026_11_04_000002_secure_game_key_codes_and_statuses.php'));
+
+        $this->assertStringNotContainsString('App\\Models', $source);
+    }
+
+    public function test_the_migration_stops_before_any_change_on_duplicate_codes(): void
+    {
+        $this->legacyKey('dup-1', 'paid');
+        $this->legacyKey('dup_1', 'paid');
+
+        try {
+            Artisan::call('migrate');
+            $this->fail('La migration aurait dû être refusée.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('Codes en double', $exception->getMessage());
+        }
+
+        $this->assertFalse(Schema::hasColumn('game_key', 'code_hash'));
+        $this->assertSame(2, DB::table('game_key')->where('status', 'paid')->count());
+    }
+}

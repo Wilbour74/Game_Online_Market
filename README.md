@@ -131,7 +131,7 @@ docker compose run --rm app php artisan games:generate-keys
 
 La commande place un job dans la file pour chaque jeu ayant un Steam AppID. Pour chaque jeu, le job demande à CheapShark le prix le plus bas associé à cet AppID, puis calcule le prix enregistré avec une marge de 10 % (`prix CheapShark × 1,10`, arrondi à deux décimales). Il crée entre 5 et 10 lignes dans `game_key`, avec le `game_id`, le `price` et un code alphanumérique aléatoire de 32 caractères. Le code est une chaîne fictive : CheapShark ne fournit pas de clés d’activation Steam et ces codes ne peuvent pas activer de jeu. La table n’ajoute pas de colonnes de devise, de statut démo/actif, de slot ou d’identifiant CheapShark; les colonnes fonctionnelles déjà utilisées par l’application (statut, utilisateur, promotion et timestamps) restent présentes.
 
-Si la commande est relancée, les codes disponibles (sans utilisateur assigné et en attente de paiement) sont conservés et leur prix est actualisé; si le jeu n’a pas encore d’inventaire, 5 à 10 codes sont créés. Si CheapShark n’a aucun prix exploitable pour un jeu, aucune ligne n’est créée pour celui-ci. L’appel à CheapShark est limité en fréquence. La génération est réservée aux environnements `local` et `testing`; elle échoue en production. Ces données servent uniquement au développement et ne doivent pas être vendues ni présentées comme de vraies clés.
+Si la commande est relancée, les codes disponibles (sans utilisateur assigné et au statut `available`) sont conservés et leur prix est actualisé; si le jeu n’a pas encore d’inventaire, 5 à 10 codes sont créés. Si CheapShark n’a aucun prix exploitable pour un jeu, aucune ligne n’est créée pour celui-ci. L’appel à CheapShark est limité en fréquence. La génération est réservée aux environnements `local` et `testing`; elle échoue en production. Ces données servent uniquement au développement et ne doivent pas être vendues ni présentées comme de vraies clés.
 
 ## Tout orchestrer : import puis génération
 
@@ -162,6 +162,46 @@ docker compose run --rm app php artisan games:refresh --fresh --limit=2000
 ```
 
 **Attention : `--fresh` est destructif.** Il supprime notamment les utilisateurs, commandes, jeux, clés et relations stockés dans cette base. N’utilise cette option que si tu souhaites vraiment repartir de zéro. Les deux phases sont asynchrones : le terminal confirme seulement que l’orchestration a été mise en file, pas que les 2 000 imports ou toutes les recherches CheapShark sont terminés. Démarre et laisse fonctionner le worker (`docker compose up -d worker`), surveille les logs (`docker compose logs -f worker`) et vérifie les jobs en échec dans `failed_jobs`. La durée dépend des vérifications Steam, des limites des API et du nombre de jeux ayant un prix CheapShark.
+
+## Données de démonstration
+
+Hors dépendance à RAWG, `php artisan db:seed` crée en environnement `local` ou `testing` des jeux avec genres, des clés de tous les statuts et 45 commandes réparties sur 90 jours. Le seeder `DemoDataSeeder` n'est pas appelé dans les autres environnements, et le relancer ne crée rien de plus.
+
+```bash
+docker compose exec app php artisan db:seed
+```
+
+Tous les comptes ont le mot de passe `password` :
+
+| Compte | Rôle |
+| --- | --- |
+| `acheteur@ggdeals.test` | Acheteur avec des commandes |
+| `client@ggdeals.test` | Second acheteur |
+| `candidat@ggdeals.test` | Acheteur avec une demande vendeur en attente |
+| `vendeur@ggdeals.test` | Vendeur |
+| `vendeuse@ggdeals.test` | Seconde vendeuse |
+| `admin@ggdeals.test` | Administrateur |
+
+## Espace personnel par rôle
+
+Les rôles sont cumulatifs (`admin` > `seller` > `user`) et vérifiés côté serveur par le middleware `role` et les policies. Un compte suspendu est déconnecté à sa requête suivante et ne peut plus se connecter.
+
+Après connexion ou inscription, un admin arrive sur `/admin` et les autres comptes sur `/profile`. `/dashboard` redirige selon la même règle (`User::homeUrl()`).
+
+Les dates sont stockées et affichées en UTC (`config/app.php`) : le découpage par jour des statistiques suit donc les jours UTC.
+
+Les codes de clés sont chiffrés avec `APP_KEY` et leur unicité repose sur `code_hash`, un HMAC du code normalisé (espaces, tirets, underscores et caractères invisibles retirés, y compris leurs variantes Unicode, puis majuscules) calculé avec cette même clé. `ABCD-1234`, `abcd 1234` et `abcd_1234` sont donc une seule et même clé.
+
+**Ne change pas `APP_KEY` sur une base contenant de vraies clés.** Les effets réels :
+
+- sans `APP_PREVIOUS_KEYS`, les codes ne se déchiffrent plus : le détail d'une commande payée tombe en erreur 500 et les acheteurs perdent l'accès à leurs clés. Les sessions et les cookies en cours sont aussi invalidés ;
+- avec l'ancienne clé dans `APP_PREVIOUS_KEYS`, les codes restent lisibles, mais `code_hash` ne s'appuie que sur la clé courante : un code déjà présent sur la plateforme est de nouveau accepté, sans erreur visible.
+
+Une rotation demande donc de recalculer `code_hash` de toutes les clés, en renseignant `APP_PREVIOUS_KEYS` le temps de l'opération.
+
+Le code de clé ne quitte le serveur que sur le détail d'une commande payée, pour son acheteur : un admin ne voit que les clés de ses propres commandes. Il n'est pas gardé dans la session après une erreur de formulaire. Les rapports GlitchTip ne contiennent ni corps de requête, ni variables de la pile d'appels, ni valeurs SQL : `App\Support\SentryEventScrubber` les retire avant l'envoi (`before_send` dans `config/sentry.php`).
+
+Les jetons de réinitialisation expirés sont purgés chaque jour par `auth:clear-resets`. Le service Docker `scheduler` (conteneur `laravel_scheduler`) lance `php artisan schedule:work` et démarre avec `docker compose up -d`. Vérifie son état avec `docker compose ps scheduler` et ses tâches avec `docker compose exec app php artisan schedule:list`.
 
 ## Tests
 

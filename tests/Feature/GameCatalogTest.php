@@ -2,10 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Enums\GameKeyStatus;
 use App\Jobs\GenerateGameKeysJob;
 use App\Jobs\ImportGamesJob;
 use App\Models\Games;
 use App\Models\GamesKeys;
+use App\Models\Order;
 use App\Services\CheapSharkPriceResolver;
 use App\Services\RawgGameImporter;
 use App\Services\SteamAppIdResolver;
@@ -83,10 +85,30 @@ class GameCatalogTest extends TestCase
         $this->assertLessThanOrEqual(10, $keys->count());
         $this->assertSame('10.99', $keys->first()->price);
         $this->assertTrue($keys->every(fn (GamesKeys $key): bool => $key->user_id === null
+            && $key->status === GameKeyStatus::AVAILABLE
             && preg_match('/^[A-Z0-9]{32}$/', $key->code) === 1));
 
         $codes = $keys->pluck('code')->all();
         (new GenerateGameKeysJob($game->id))->handle(app(CheapSharkPriceResolver::class));
         $this->assertSame($codes, GamesKeys::query()->where('game_id', $game->id)->orderBy('id')->pluck('code')->all());
+    }
+
+    public function test_key_job_leaves_keys_attached_to_an_order_untouched(): void
+    {
+        config(['services.cheapshark.request_delay_ms' => 0]);
+        Http::fake([
+            'www.cheapshark.com/api/1.0/games*' => Http::response([[
+                'gameID' => '36',
+                'steamAppID' => '620',
+                'cheapest' => '9.99',
+            ]]),
+        ]);
+        $game = Games::factory()->create(['steam_id' => 620]);
+        $attached = GamesKeys::factory()->create(['game_id' => $game->id, 'price' => 50]);
+        Order::factory()->paid()->create()->gameKeys()->attach($attached->id, ['unit_price' => 50]);
+
+        (new GenerateGameKeysJob($game->id))->handle(app(CheapSharkPriceResolver::class));
+
+        $this->assertSame('50.00', $attached->fresh()->price);
     }
 }

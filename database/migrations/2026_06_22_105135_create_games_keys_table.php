@@ -16,7 +16,7 @@ return new class extends Migration
         Schema::create('game_key', function (Blueprint $table) {
             $table->id();
             $table->integer('code')->unique();
-            $table->enum('status', [StatusEnum::PAID->value, StatusEnum::AWAINTING_PAYMENT->value])->default(StatusEnum::AWAINTING_PAYMENT->value);
+            $table->enum('status', [StatusEnum::PAID->value, StatusEnum::AWAITING_PAYMENT->value])->default(StatusEnum::AWAITING_PAYMENT->value);
             $table->foreignId('user_id')->constrained()->cascadeOnDelete();
             $table->foreignId('game_id')->constrained()->cascadeOnDelete();
             $table->integer('promotion')->nullable();

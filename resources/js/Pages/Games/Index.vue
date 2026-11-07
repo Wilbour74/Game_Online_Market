@@ -1,50 +1,125 @@
 <template>
-    <main class="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
-        <h1 class="mb-8 text-3xl font-bold text-gray-900">Catalogue des jeux</h1>
+    <main class="min-h-screen w-full bg-[#111217] px-0 py-10 text-white">
+        <h1 class="mb-8 px-4 text-3xl font-bold">Catalogue des jeux</h1>
 
-        <div class="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <article
                 v-for="game in games.data"
                 :key="game.id"
-                class="overflow-hidden rounded-lg bg-white shadow transition hover:-translate-y-1 hover:shadow-lg"
+                class="overflow-hidden rounded-xl border border-white/5 bg-[#171923] shadow-lg transition hover:-translate-y-1 hover:shadow-2xl"
             >
-                <img
-                    v-if="game.image"
-                    :src="game.image"
-                    :alt="`Couverture de ${game.name}`"
-                    loading="lazy"
-                    class="aspect-[3/4] w-full object-cover"
-                />
-                <div
-                    v-else
-                    class="flex aspect-[3/4] items-center justify-center bg-gray-100 text-gray-500"
-                >
-                    Image indisponible
-                </div>
-
-                <div class="p-4">
-                    <h2 class="truncate text-lg font-semibold text-gray-900" :title="game.name">
+                <div class="relative flex aspect-[4/3] items-end bg-gradient-to-br from-slate-700 to-slate-950">
+                    <img
+                        v-if="game.image"
+                        :src="game.image"
+                        :alt="`Couverture de ${game.name}`"
+                        loading="lazy"
+                        class="absolute inset-0 h-full w-full object-cover"
+                    />
+                    <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-transparent" />
+                    <span
+                        v-if="discountPercent(game) !== null"
+                        class="absolute right-2 top-2 rounded bg-orange-400 px-2 py-1 text-xs font-bold text-black"
+                    >
+                        -{{ discountPercent(game) }} %
+                    </span>
+                    <h2 class="relative z-10 line-clamp-2 px-3 pb-3 text-lg font-bold leading-tight">
                         {{ game.name }}
                     </h2>
-                    <div class="mt-3 flex flex-wrap gap-2">
+                </div>
+
+                <div class="p-3">
+                    <p class="truncate text-xs text-slate-400">
+                        {{ game.types?.map((type) => type.name).join(', ') || 'Jeu vidéo' }} · Steam
+                    </p>
+                    <p class="mt-2 text-xs text-slate-500">
+                        {{ game.available_keys_count }} {{ game.available_keys_count === 1 ? 'offre' : 'offres' }}
+                    </p>
+                    <div class="mt-2 flex items-baseline justify-between gap-2">
                         <span
-                            v-for="type in game.types ?? []"
-                            :key="type.id"
-                            class="rounded-full bg-indigo-50 px-3 py-1 text-sm text-indigo-700"
+                            v-if="game.initial_price !== null && game.initial_price !== undefined"
+                            class="text-xs text-slate-400 line-through"
                         >
-                            {{ type.name }}
+                            {{ formatPrice(game.initial_price) }}
                         </span>
-                        <span v-if="!game.types?.length" class="text-sm text-gray-500">
-                            Aucun type
+                        <span v-else class="text-xs text-slate-500">
+                            Prix initial indisponible
+                        </span>
+
+                        <span
+                            v-if="game.lowest_key_price !== null && game.lowest_key_price !== undefined"
+                            class="text-lg font-extrabold text-lime-400"
+                        >
+                            {{ formatPrice(game.lowest_key_price) }}
+                        </span>
+                        <span v-else class="text-right text-sm text-slate-400">
+                            Indisponible
                         </span>
                     </div>
                 </div>
             </article>
         </div>
+
+        <nav
+            v-if="games.links?.length > 3"
+            class="mt-8 flex flex-wrap justify-center gap-2"
+            aria-label="Pagination"
+        >
+            <template v-for="link in games.links" :key="link.label">
+                <Link
+                    v-if="link.url"
+                    :href="link.url"
+                    preserve-scroll
+                    :aria-current="link.active ? 'page' : undefined"
+                    class="rounded-md px-3 py-2 text-sm transition"
+                    :class="link.active
+                        ? 'bg-lime-400 font-semibold text-slate-950'
+                        : 'bg-white/10 text-white hover:bg-white/20'"
+                >
+                    {{ paginationLabel(link.label) }}
+                </Link>
+                <span
+                    v-else
+                    aria-disabled="true"
+                    class="cursor-not-allowed rounded-md px-3 py-2 text-sm text-slate-500"
+                >
+                    {{ paginationLabel(link.label) }}
+                </span>
+            </template>
+        </nav>
     </main>
 </template>
 
 <script setup>
+import { Link } from '@inertiajs/vue3';
+
+function paginationLabel(label) {
+    return label.replaceAll('&laquo;', '«').replaceAll('&raquo;', '»');
+}
+
+function formatPrice(price) {
+    return new Intl.NumberFormat('fr-FR', {
+        style: 'currency',
+        currency: 'EUR',
+    }).format(Number(price));
+}
+
+function discountPercent(game) {
+    if (game.initial_price === null || game.initial_price === undefined
+        || game.lowest_key_price === null || game.lowest_key_price === undefined) {
+        return null;
+    }
+
+    const initialPrice = Number(game.initial_price);
+    const lowestPrice = Number(game.lowest_key_price);
+
+    if (!Number.isFinite(initialPrice) || !Number.isFinite(lowestPrice) || initialPrice <= lowestPrice) {
+        return null;
+    }
+
+    return Math.round(((initialPrice - lowestPrice) / initialPrice) * 100);
+}
+
 defineProps({
     games: {
         type: Object,

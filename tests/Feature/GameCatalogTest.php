@@ -12,6 +12,7 @@ use App\Services\SteamAppIdResolver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class GameCatalogTest extends TestCase
@@ -124,5 +125,55 @@ class GameCatalogTest extends TestCase
         $codes = $keys->pluck('code')->all();
         (new GenerateGameKeysJob($game->id))->handle(app(CheapSharkPriceResolver::class));
         $this->assertSame($codes, GamesKeys::query()->where('game_id', $game->id)->orderBy('id')->pluck('code')->all());
+    }
+
+    public function test_catalog_displays_the_lowest_price_for_available_keys(): void
+    {
+        $game = Games::factory()->create(['initial_price' => '59.99']);
+
+        GamesKeys::query()->create([
+            'code' => 'AVAILABLE-KEY-LOW',
+            'status' => 'awaiting payment',
+            'game_id' => $game->id,
+            'price' => '14.99',
+        ]);
+        GamesKeys::query()->create([
+            'code' => 'AVAILABLE-KEY-HIGH',
+            'status' => 'awaiting payment',
+            'game_id' => $game->id,
+            'price' => '24.99',
+        ]);
+        GamesKeys::query()->create([
+            'code' => 'PAID-KEY',
+            'status' => 'paid',
+            'game_id' => $game->id,
+            'price' => '4.99',
+        ]);
+
+        $this->get(route('games.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Games/Index')
+                ->where('games.data.0.id', $game->id)
+                ->where('games.data.0.available_keys_count', 2)
+                ->where('games.data.0.lowest_key_price', fn ($price) => (float) $price === 14.99));
+    }
+
+    public function test_catalog_paginates_games_in_a_stable_order(): void
+    {
+        $games = Games::factory()->count(11)->create();
+
+        $this->get(route('games.index', ['page' => 2]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Games/Index')
+                ->where('games.current_page', 2)
+                ->where('games.per_page', 10)
+                ->where('games.total', 11)
+                ->has('games.data', 1)
+                ->where('games.data.0.id', $games->last()->id)
+                ->where('games.links.1.label', '1')
+                ->where('games.links.2.label', '2')
+                ->where('games.links.2.active', true));
     }
 }

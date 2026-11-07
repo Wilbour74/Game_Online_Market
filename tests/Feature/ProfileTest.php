@@ -28,19 +28,46 @@ class ProfileTest extends TestCase
         $response = $this
             ->actingAs($user)
             ->patch('/profile', [
-                'name' => 'Test User',
+                'firstname' => 'Test',
+                'lastname' => 'User',
                 'email' => 'test@example.com',
             ]);
 
         $response
             ->assertSessionHasNoErrors()
+            ->assertSessionHas('success')
             ->assertRedirect('/profile');
 
         $user->refresh();
 
+        $this->assertSame('Test', $user->firstname);
+        $this->assertSame('User', $user->lastname);
         $this->assertSame('Test User', $user->name);
         $this->assertSame('test@example.com', $user->email);
         $this->assertNull($user->email_verified_at);
+    }
+
+    public function test_profile_update_requires_firstname_and_lastname(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)
+            ->patch('/profile', ['name' => 'Test User', 'email' => $user->email])
+            ->assertSessionHasErrors(['firstname', 'lastname']);
+    }
+
+    public function test_role_cannot_be_changed_through_the_profile(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->patch('/profile', [
+            'firstname' => 'Test',
+            'lastname' => 'User',
+            'email' => $user->email,
+            'role' => 'admin',
+        ]);
+
+        $this->assertSame('user', $user->refresh()->role->value);
     }
 
     public function test_email_verification_status_is_unchanged_when_the_email_address_is_unchanged(): void
@@ -50,7 +77,8 @@ class ProfileTest extends TestCase
         $response = $this
             ->actingAs($user)
             ->patch('/profile', [
-                'name' => 'Test User',
+                'firstname' => 'Test',
+                'lastname' => 'User',
                 'email' => $user->email,
             ]);
 

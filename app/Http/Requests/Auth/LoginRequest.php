@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Auth;
 
+use App\Models\User;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -42,11 +43,23 @@ class LoginRequest extends FormRequest
     {
         $this->ensureIsNotRateLimited();
 
-        if (! Auth::attempt($this->only('email', 'password'), $this->boolean('remember'))) {
+        $suspended = false;
+
+        $authenticated = Auth::attemptWhen(
+            $this->only('email', 'password'),
+            function (User $user) use (&$suspended): bool {
+                $suspended = $user->isSuspended();
+
+                return ! $suspended;
+            },
+            $this->boolean('remember'),
+        );
+
+        if (! $authenticated) {
             RateLimiter::hit($this->throttleKey());
 
             throw ValidationException::withMessages([
-                'email' => trans('auth.failed'),
+                'email' => $suspended ? 'Ce compte est suspendu.' : trans('auth.failed'),
             ]);
         }
 
@@ -77,10 +90,13 @@ class LoginRequest extends FormRequest
     }
 
     /**
-     * Get the rate limiting throttle key for the request.
+     * Clé de limitation des essais. Elle sert de nom d'entrée dans le cache, qui
+     * survit à la fermeture du compte : une empreinte, ni e-mail ni IP en clair.
      */
     public function throttleKey(): string
     {
-        return Str::transliterate(Str::lower($this->string('email')).'|'.$this->ip());
+        $key = Str::transliterate(Str::lower($this->string('email')).'|'.$this->ip());
+
+        return 'login:'.hash_hmac('sha256', $key, (string) config('app.key'));
     }
 }

@@ -1,8 +1,17 @@
 <?php
 
-use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\KeyController as AdminKeyController;
+use App\Http\Controllers\Admin\OrderController as AdminOrderController;
+use App\Http\Controllers\Admin\UserController as AdminUserController;
+use App\Http\Controllers\Profile\OrderController as ProfileOrderController;
 use App\Http\Controllers\GamesController;
-use Illuminate\Foundation\Application;
+use App\Http\Controllers\Profile\SellerRequestController;
+use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\Seller\GameSearchController;
+use App\Http\Controllers\Seller\KeyController as SellerKeyController;
+use App\Http\Controllers\Seller\StatsController;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -10,21 +19,46 @@ Route::get('/', function () {
     return Inertia::render('Welcome', [
         'canLogin' => Route::has('login'),
         'canRegister' => Route::has('register'),
-        'laravelVersion' => Application::VERSION,
-        'phpVersion' => PHP_VERSION,
     ]);
 });
 
-Route::get('/dashboard', function () {
-    return Inertia::render('Dashboard');
-})->middleware(['auth', 'verified'])->name('dashboard');
+Route::get('/dashboard', fn (Request $request) => redirect($request->user()->homeUrl()))
+    ->middleware('auth')
+    ->name('dashboard');
 
 Route::middleware('auth')->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+
+    Route::post('/profile/seller-request', [SellerRequestController::class, 'store'])->name('profile.seller-request.store');
+    Route::get('/profile/orders', [ProfileOrderController::class, 'index'])->name('profile.orders.index');
+    Route::get('/profile/orders/{order}', [ProfileOrderController::class, 'show'])->name('profile.orders.show');
+
+    Route::middleware('role:seller')->prefix('seller')->name('seller.')->group(function () {
+        Route::get('/keys', [SellerKeyController::class, 'index'])->name('keys.index');
+        Route::post('/keys', [SellerKeyController::class, 'store'])->name('keys.store');
+        Route::patch('/keys/{gameKey}', [SellerKeyController::class, 'update'])->name('keys.update');
+        Route::delete('/keys/{gameKey}', [SellerKeyController::class, 'destroy'])->name('keys.destroy');
+        Route::get('/games/search', GameSearchController::class)->name('games.search');
+        Route::get('/stats', StatsController::class)->name('stats');
+    });
+
+    Route::middleware('role:admin')->prefix('admin')->name('admin.')->group(function () {
+        Route::get('/', DashboardController::class)->name('dashboard');
+        Route::get('/users', [AdminUserController::class, 'index'])->name('users.index');
+        Route::patch('/users/{user}/role', [AdminUserController::class, 'updateRole'])->name('users.role');
+        Route::patch('/users/{user}/suspension', [AdminUserController::class, 'updateSuspension'])->name('users.suspension');
+        Route::patch('/users/{user}/seller-request', [AdminUserController::class, 'reviewSellerRequest'])->name('users.seller-request');
+        Route::get('/orders', [AdminOrderController::class, 'index'])->name('orders.index');
+        Route::get('/keys', [AdminKeyController::class, 'index'])->name('keys.index');
+        Route::delete('/keys/{gameKey}', [AdminKeyController::class, 'destroy'])->name('keys.destroy');
+    });
 });
 
 Route::get('/games', [GamesController::class, 'index'])->name('games.index');
 
 require __DIR__.'/auth.php';
+
+// Passe par le groupe web pour que la page 404 connaisse la session et l'utilisateur.
+Route::fallback(fn () => abort(404));

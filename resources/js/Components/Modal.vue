@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 
 const props = defineProps({
     show: {
@@ -14,6 +14,11 @@ const props = defineProps({
         type: Boolean,
         default: true,
     },
+    // Id du titre de la modale.
+    labelledby: {
+        type: String,
+        required: true,
+    },
 });
 
 const emit = defineEmits(['close']);
@@ -22,18 +27,33 @@ const showSlot = ref(props.show);
 
 watch(
     () => props.show,
-    () => {
+    async () => {
         if (props.show) {
             document.body.style.overflow = 'hidden';
             showSlot.value = true;
 
             dialog.value?.showModal();
+
+            // Le contenu n'existe qu'apres ce rendu : le navigateur n'a donc pas
+            // pu y placer le focus. Sans champ, il reste sur la modale.
+            await nextTick();
+            dialog.value?.querySelector('input, select, textarea')?.focus();
         } else {
             document.body.style.overflow = '';
 
-            setTimeout(() => {
+            setTimeout(async () => {
                 dialog.value?.close();
                 showSlot.value = false;
+
+                await nextTick();
+
+                // Le navigateur rend le focus au bouton d'ouverture. S'il a
+                // disparu entre-temps, le titre de la page prend le relais.
+                const active = document.activeElement;
+
+                if (active === document.body || dialog.value?.contains(active)) {
+                    document.querySelector('h1')?.focus({ preventScroll: true });
+                }
             }, 200);
         }
     },
@@ -78,6 +98,7 @@ const maxWidthClass = computed(() => {
     <dialog
         class="z-50 m-0 min-h-full min-w-full overflow-y-auto bg-transparent backdrop:bg-transparent"
         ref="dialog"
+        :aria-labelledby="labelledby"
     >
         <div
             class="fixed inset-0 z-50 overflow-y-auto px-4 py-6 sm:px-0"
@@ -97,7 +118,7 @@ const maxWidthClass = computed(() => {
                     @click="close"
                 >
                     <div
-                        class="absolute inset-0 bg-gray-500 opacity-75"
+                        class="absolute inset-0 bg-black opacity-75"
                     />
                 </div>
             </Transition>
@@ -112,7 +133,7 @@ const maxWidthClass = computed(() => {
             >
                 <div
                     v-show="show"
-                    class="mb-6 transform overflow-hidden rounded-lg bg-white shadow-xl transition-all sm:mx-auto sm:w-full"
+                    class="mb-6 transform overflow-hidden rounded-lg border border-gg-border bg-gg-surface text-gg-ink shadow-xl transition-all sm:mx-auto sm:w-full"
                     :class="maxWidthClass"
                 >
                     <slot v-if="showSlot" />

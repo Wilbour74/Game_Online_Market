@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\ProfileUpdateRequest;
+use App\Services\UserAccountService;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -27,37 +28,30 @@ class ProfileController extends Controller
     /**
      * Update the user's profile information.
      */
-    public function update(ProfileUpdateRequest $request): RedirectResponse
+    public function update(ProfileUpdateRequest $request, UserAccountService $accounts): RedirectResponse
     {
-        $request->user()->fill($request->validated());
+        $accounts->updateProfile($request->user(), $request->validated());
 
-        if ($request->user()->isDirty('email')) {
-            $request->user()->email_verified_at = null;
-        }
-
-        $request->user()->save();
-
-        return Redirect::route('profile.edit');
+        return Redirect::route('profile.edit')->with('success', 'Profil mis à jour.');
     }
 
     /**
-     * Delete the user's account.
+     * Delete the user's account, or anonymize it when it has an order history.
      */
-    public function destroy(Request $request): RedirectResponse
+    public function destroy(Request $request, UserAccountService $accounts): RedirectResponse
     {
         $request->validate([
             'password' => ['required', 'current_password'],
         ]);
 
-        $user = $request->user();
+        $accounts->close($request->user());
 
         Auth::logout();
 
-        $user->delete();
-
         $request->session()->invalidate();
         $request->session()->regenerateToken();
+        Inertia::clearHistory();
 
-        return Redirect::to('/');
+        return Redirect::to('/')->with('success', 'Votre compte a été supprimé.');
     }
 }

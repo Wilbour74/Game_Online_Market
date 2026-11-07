@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Events\RawgImportPageProcessed;
 use App\Exceptions\ExternalServiceUnavailable;
 use App\Models\Games;
 use App\Services\RawgGameImporter;
@@ -64,7 +65,13 @@ class ImportGamesJob implements ShouldBeUnique, ShouldQueue
                     'dates' => '2018-01-01,'.now()->toDateString(),
                 ]);
         } catch (ConnectionException $exception) {
-            throw new ExternalServiceUnavailable('RAWG', "RAWG ne répond pas (page {$this->page}).", $exception);
+            // L'exception de Guzzle cite l'URL complète, clé RAWG comprise : elle
+            // n'est pas chaînée, pour que la clé n'atteigne ni les journaux ni
+            // failed_jobs. Seule sa cause, nettoyée, est gardée.
+            throw new ExternalServiceUnavailable(
+                'RAWG',
+                "RAWG ne répond pas (page {$this->page}) : ".self::withoutApiKey($exception->getMessage(), $apiKey),
+            );
         }
 
         if ($response->failed()) {
@@ -87,6 +94,7 @@ class ImportGamesJob implements ShouldBeUnique, ShouldQueue
             'total_imported' => $totalImported,
             'requested' => $this->limit,
         ]);
+        RawgImportPageProcessed::dispatch($this->page, $importedCount, $totalImported, $this->limit);
 
         if ($totalImported >= $this->limit) {
             Log::info('RAWG game import completed.', [
@@ -99,7 +107,7 @@ class ImportGamesJob implements ShouldBeUnique, ShouldQueue
         }
 
         if (is_string($nextPage) && $nextPage !== '') {
-            $this->dispatchNextPage($totalImported);
+            $this->chain(new self($this->limit, $this->page + 1, $totalImported, $this->generateDemoKeys));
 
             return;
         }
@@ -116,21 +124,40 @@ class ImportGamesJob implements ShouldBeUnique, ShouldQueue
         return "rawg-games-{$this->limit}-{$this->page}-{$this->importedCount}-".(int) $this->generateDemoKeys;
     }
 
-    private function dispatchNextPage(int $totalImported): void
+    /**
+     * Exécute l'import en entier dans ce processus, pages suivantes et jobs de
+     * clés compris. Utilisé par la seed : l'appelant ne reprend la main qu'une
+     * fois tout en base, sans worker.
+     */
+    public static function runInline(int $limit, bool $generateDemoKeys = false): void
     {
-        $nextPage = new self($this->limit, $this->page + 1, $totalImported, $this->generateDemoKeys);
+        app()->call([(new self($limit, generateDemoKeys: $generateDemoKeys))->onConnection('sync'), 'handle']);
+    }
 
-        // Lancé par dispatchSync (la seed), l'import enchaîne ses pages dans le
-        // même processus : l'appelant ne reprend la main qu'une fois tout en base,
-        // sans worker, et le verrou ShouldBeUnique d'un import resté en file ne
-        // peut pas faire sauter une page en silence.
+    /**
+     * Sur la connexion sync, la suite tourne ici en appelant handle() : passer
+     * par dispatchSync relâcherait à la fin le verrou ShouldBeUnique d'un job
+     * identique resté en file, et passer par la file attendrait un worker.
+     */
+    private function chain(ShouldQueue $job): void
+    {
         if ($this->connection === 'sync') {
-            dispatch_sync($nextPage);
+            app()->call([$job->onConnection('sync'), 'handle']);
 
             return;
         }
 
-        dispatch($nextPage);
+        dispatch($job);
+    }
+
+    /**
+     * Retire la clé de tout message qui la citerait, encodée ou non dans une URL.
+     */
+    private static function withoutApiKey(string $message, string $apiKey): string
+    {
+        $message = str_replace([$apiKey, rawurlencode($apiKey), urlencode($apiKey)], '***', $message);
+
+        return (string) preg_replace('/([?&]key=)[^&\s]*/i', '$1***', $message);
     }
 
     private function dispatchDemoKeyJobs(): void
@@ -145,7 +172,7 @@ class ImportGamesJob implements ShouldBeUnique, ShouldQueue
             ->orderBy('id')
             ->chunkById(100, function ($games) use (&$queued): void {
                 foreach ($games as $game) {
-                    GenerateGameKeysJob::dispatch($game->id);
+                    $this->chain(new GenerateGameKeysJob($game->id));
                     $queued++;
                 }
             });

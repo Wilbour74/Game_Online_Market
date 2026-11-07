@@ -16,7 +16,8 @@ use Tests\TestCase;
  */
 class ProfileSpaceMigrationsTest extends TestCase
 {
-    private const PROFILE_SPACE_MIGRATIONS = 4;
+    /** Première des 4 migrations de l'espace profil. */
+    private const FIRST_PROFILE_SPACE_MIGRATION = '2026_11_04_000001_add_seller_and_account_fields_to_users_table';
 
     private int $gameId;
 
@@ -27,7 +28,7 @@ class ProfileSpaceMigrationsTest extends TestCase
         parent::setUp();
 
         Artisan::call('migrate:fresh');
-        Artisan::call('migrate:rollback', ['--step' => self::PROFILE_SPACE_MIGRATIONS]);
+        Artisan::call('migrate:rollback', ['--step' => $this->stepsBackToProfileSpace()]);
 
         $this->userId = DB::table('users')->insertGetId([
             'name' => 'Jean Dupont',
@@ -45,6 +46,15 @@ class ProfileSpaceMigrationsTest extends TestCase
         Artisan::call('migrate:fresh');
 
         parent::tearDown();
+    }
+
+    /**
+     * Revient juste avant l'espace profil, y compris les migrations ajoutées
+     * depuis : un nombre fixe ne suivrait pas les nouvelles migrations.
+     */
+    private function stepsBackToProfileSpace(): int
+    {
+        return DB::table('migrations')->where('migration', '>=', self::FIRST_PROFILE_SPACE_MIGRATION)->count();
     }
 
     private function legacyKey(string $code, string $status, ?string $price = '12.50'): int
@@ -102,7 +112,7 @@ class ProfileSpaceMigrationsTest extends TestCase
             'game_id' => $this->gameId,
         ]);
 
-        Artisan::call('migrate:rollback', ['--step' => self::PROFILE_SPACE_MIGRATIONS]);
+        Artisan::call('migrate:rollback', ['--step' => $this->stepsBackToProfileSpace()]);
 
         $this->assertFalse(Schema::hasColumn('game_key', 'code_hash'));
         $this->assertFalse(Schema::hasColumn('orders', 'paid_at'));
@@ -172,7 +182,7 @@ class ProfileSpaceMigrationsTest extends TestCase
         $accented = GamesKeys::factory()->create(['code' => 'CAFÉ-1']);
 
         try {
-            Artisan::call('migrate:rollback', ['--step' => self::PROFILE_SPACE_MIGRATIONS]);
+            Artisan::call('migrate:rollback', ['--step' => $this->stepsBackToProfileSpace()]);
             $this->fail('Le retour arrière aurait dû être refusé.');
         } catch (RuntimeException $exception) {
             $this->assertStringContainsString('Retour arrière impossible', $exception->getMessage());
@@ -182,7 +192,7 @@ class ProfileSpaceMigrationsTest extends TestCase
         $this->assertTrue(Schema::hasColumn('game_key', 'code_hash'));
         $this->assertSame('CAFÉ-1', $accented->fresh()->code);
 
-        // Les migrations 3 et 4 sont déjà revenues en arrière : il en reste 2.
+        // Les migrations 3, 4 et suivantes sont déjà revenues en arrière : il en reste 2.
         $accented->delete();
         Artisan::call('migrate:rollback', ['--step' => 2]);
 

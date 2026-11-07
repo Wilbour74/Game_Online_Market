@@ -35,25 +35,27 @@
                     <p class="mt-2 text-xs text-slate-500">
                         {{ game.available_keys_count }} {{ game.available_keys_count === 1 ? 'offre' : 'offres' }}
                     </p>
+                    <!-- Le prix CheapShark n'est barré que s'il est battu : sinon, un
+                         prix barré plus bas que le prix affiché tromperait l'acheteur. -->
                     <div class="mt-2 flex items-baseline justify-between gap-2">
                         <span
-                            v-if="game.initial_price !== null && game.initial_price !== undefined"
+                            v-if="discountPercent(game) !== null"
                             class="text-xs text-slate-400 line-through"
                         >
+                            <span class="sr-only">Prix du marché : </span>
                             {{ formatPrice(game.initial_price) }}
                         </span>
-                        <span v-else class="text-xs text-slate-500">
-                            Prix initial indisponible
-                        </span>
+                        <span v-else />
 
                         <span
-                            v-if="game.lowest_key_price !== null && game.lowest_key_price !== undefined"
+                            v-if="hasPrice(game.lowest_key_price)"
                             class="text-lg font-extrabold text-lime-400"
                         >
+                            <span class="sr-only">À partir de </span>
                             {{ formatPrice(game.lowest_key_price) }}
                         </span>
                         <span v-else class="text-right text-sm text-slate-400">
-                            Indisponible
+                            Aucune offre
                         </span>
                     </div>
                 </div>
@@ -104,9 +106,13 @@ function formatPrice(price) {
     }).format(Number(price));
 }
 
+function hasPrice(price) {
+    return price !== null && price !== undefined;
+}
+
+/** Réduction par rapport au prix CheapShark, seulement quand une offre le bat. */
 function discountPercent(game) {
-    if (game.initial_price === null || game.initial_price === undefined
-        || game.lowest_key_price === null || game.lowest_key_price === undefined) {
+    if (!hasPrice(game.initial_price) || !hasPrice(game.lowest_key_price)) {
         return null;
     }
 
@@ -117,7 +123,10 @@ function discountPercent(game) {
         return null;
     }
 
-    return Math.round(((initialPrice - lowestPrice) / initialPrice) * 100);
+    const percent = Math.round(((initialPrice - lowestPrice) / initialPrice) * 100);
+
+    // Moins de 1 % : un badge « -0 % » n'aurait pas de sens.
+    return percent >= 1 ? percent : null;
 }
 
 defineProps({

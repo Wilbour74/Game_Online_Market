@@ -94,18 +94,9 @@ docker compose exec app npm run dev
 
 Laisse ce terminal ouvert pendant que tu développes, puis ouvre l'application sur [http://localhost:8000](http://localhost:8000). Les modifications dans `resources/js/` et `resources/css/` sont prises en compte sans lancer `npm run build`. Arrête Vite avec `Ctrl+C` ; le build reste nécessaire avant un déploiement.
 
-### Playground Laravel
+### REPL Laravel
 
-Démarre d'abord les services Docker. Crée ou modifie un fichier PHP dans `.playground/`, par exemple `.playground/test.php`. Il est exécuté après le démarrage de Laravel et peut donc utiliser les modèles, services et helpers de l'application :
-
-```bash
-docker compose up -d
-docker compose exec app php artisan playground test.php
-```
-
-Le fichier `.playground/test.php` contient un exemple de requête Eloquent. Les fichiers imbriqués sont acceptés, par exemple `docker compose exec app php artisan playground games/test.php`. Cette commande est limitée à l'environnement `local` et aux fichiers PHP présents dans `.playground/`.
-
-Pour ouvrir le REPL interactif classique :
+Pour tester du code avec les modèles et services de l'application :
 
 ```bash
 docker compose exec app php artisan tinker
@@ -143,19 +134,11 @@ Le processus fonctionne ainsi :
 1. Laravel lit les jeux RAWG récents/populaires page par page, jusqu’à atteindre la limite demandée. RAWG peut donc fournir plus de résultats que le nombre final à importer.
 2. Chaque jeu est recherché sur Steam. Il est retenu uniquement lorsqu’un résultat Steam de type jeu correspond sans ambiguïté au titre après normalisation. Les jeux sans correspondance unique sont ignorés.
 3. Les jeux gratuits connus et les titres taggés « Free to Play » sont ignorés.
-4. Les jeux acceptés sont ajoutés ou actualisés dans `games`; leur identifiant Steam est conservé dans `steam_id`, avec l’image, les genres disponibles et le prix CheapShark non majoré dans `initial_price`. Une relance met à jour les mêmes jeux au lieu d’en créer des doublons.
+4. Les jeux acceptés sont ajoutés ou actualisés dans `games`; leur identifiant Steam est conservé dans `steam_id`, avec l’image et les genres disponibles. Une relance met à jour les mêmes jeux au lieu d’en créer des doublons.
 
 La commande initiale ne réalise pas tout le travail dans le terminal : elle place un job dans la file Laravel puis rend la main. Le worker Docker (`worker`) traite une page RAWG et programme la page suivante jusqu’à ce que la limite soit atteinte ou que RAWG n’ait plus de résultats. Le worker doit donc rester démarré. Vérifie son état avec `docker compose ps`, suis son activité avec `docker compose logs -f worker` et consulte les jobs en échec dans `failed_jobs`.
 
 Les logs Laravel utilisent une rotation quotidienne et sont conservés 14 jours (`storage/logs/laravel-YYYY-MM-DD.log`). Les événements de progression de l'import y sont consignés.
-
-Pour actualiser les prix initiaux des jeux déjà importés, lance le seeder dédié :
-
-```bash
-docker compose run --rm app php artisan db:seed --class=GamesSeeder
-```
-
-Il interroge CheapShark pour les jeux qui ont un Steam AppID. Si aucun prix exploitable n’est disponible, le prix déjà enregistré est conservé.
 
 ## Générer des entrées de démonstration pour les jeux
 
@@ -165,7 +148,7 @@ En local uniquement, la commande suivante ajoute en file un job par jeu posséda
 docker compose run --rm app php artisan games:generate-keys
 ```
 
-La commande place un job dans la file pour chaque jeu ayant un Steam AppID. Pour chaque jeu, le job demande à CheapShark le prix le plus bas associé à cet AppID, puis calcule le prix enregistré avec une marge de 10 % (`prix CheapShark × 1,10`, arrondi à deux décimales). Il crée entre 5 et 10 lignes dans `game_key`, avec le `game_id`, le `price` et un code alphanumérique aléatoire de 32 caractères. Le code est une chaîne fictive : CheapShark ne fournit pas de clés d’activation Steam et ces codes ne peuvent pas activer de jeu. La table n’ajoute pas de colonnes de devise, de statut démo/actif, de slot ou d’identifiant CheapShark; les colonnes fonctionnelles déjà utilisées par l’application (statut, utilisateur, promotion et timestamps) restent présentes.
+La commande place un job dans la file pour chaque jeu ayant un Steam AppID. Pour chaque jeu, le job demande à CheapShark le prix le plus bas associé à cet AppID, puis calcule le prix enregistré avec une marge de 10 % (`prix CheapShark × 1,10`, arrondi à deux décimales). Il enregistre aussi ce prix CheapShark, sans majoration, dans `games.initial_price` : le catalogue (`/games`) le barre quand une offre est moins chère. Il crée entre 5 et 10 lignes dans `game_key`, avec le `game_id`, le `price` et un code alphanumérique aléatoire de 32 caractères. Le code est une chaîne fictive : CheapShark ne fournit pas de clés d’activation Steam et ces codes ne peuvent pas activer de jeu. La table n’ajoute pas de colonnes de devise, de statut démo/actif, de slot ou d’identifiant CheapShark; les colonnes fonctionnelles déjà utilisées par l’application (statut, utilisateur, promotion et timestamps) restent présentes.
 
 Si la commande est relancée, les codes disponibles (sans utilisateur assigné et au statut `available`) sont conservés et leur prix est actualisé; si le jeu n’a pas encore d’inventaire, 5 à 10 codes sont créés. Si CheapShark n’a aucun prix exploitable pour un jeu, aucune ligne n’est créée pour celui-ci. L’appel à CheapShark est limité en fréquence. La génération est réservée aux environnements `local` et `testing`; elle échoue en production. Ces données servent uniquement au développement et ne doivent pas être vendues ni présentées comme de vraies clés.
 

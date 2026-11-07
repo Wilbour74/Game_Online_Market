@@ -33,7 +33,7 @@ class AuthenticatedSessionController extends Controller
 
         $request->session()->regenerate();
 
-        return redirect()->intended(route('dashboard', absolute: false));
+        return redirect()->intended($request->user()->homeUrl());
     }
 
     /**
@@ -46,6 +46,9 @@ class AuthenticatedSessionController extends Controller
         $request->session()->invalidate();
 
         $request->session()->regenerateToken();
+
+        // Sinon le bouton Précédent réaffiche les pages du compte, clés comprises.
+        Inertia::clearHistory();
 
         return redirect('/');
     }

@@ -1,0 +1,227 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\GameKeyStatus;
+use App\Enums\SellerStatus;
+use App\Enums\UserRole;
+use App\Exceptions\AccountActionRefused;
+use App\Models\User;
+use Closure;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+class UserAccountService
+{
+    private const DEADLOCK_ATTEMPTS = 3;
+
+    private const INTEGRITY_VIOLATION = '23000';
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    public function updateProfile(User $user, array $attributes): void
+    {
+        $user->fill($attributes);
+        $user->name = User::fullName($user->firstname, $user->lastname);
+
+        if ($user->isDirty('email')) {
+            $this->forgetResetTokens($user->getOriginal('email'));
+            $user->email_verified_at = null;
+        }
+
+        $user->save();
+    }
+
+    public function changeRole(User $actor, User $target, UserRole $role): void
+    {
+        if ($actor->is($target)) {
+            throw new AccountActionRefused('Vous ne pouvez pas changer votre propre rôle.');
+        }
+
+        $this->lockingAdmins(function () use ($target, $role): void {
+            $target->refresh();
+            $this->ensureNotAnonymized($target);
+
+            if ($target->isAdmin() && $role !== UserRole::ADMIN && $this->isLastActiveAdmin($target)) {
+                throw new AccountActionRefused('Impossible de retirer le rôle du dernier administrateur.');
+            }
+
+            $target->role = $role;
+            $target->seller_status = $role === UserRole::SELLER ? SellerStatus::APPROVED : null;
+            $target->save();
+        });
+    }
+
+    public function setSuspended(User $actor, User $target, bool $suspended): void
+    {
+        if ($suspended && $actor->is($target)) {
+            throw new AccountActionRefused('Vous ne pouvez pas suspendre votre propre compte.');
+        }
+
+        $this->lockingAdmins(function () use ($target, $suspended): void {
+            $target->refresh();
+            $this->ensureNotAnonymized($target);
+
+            if ($suspended && $target->isAdmin() && $this->isLastActiveAdmin($target)) {
+                throw new AccountActionRefused('Impossible de suspendre le dernier administrateur actif.');
+            }
+
+            $target->suspended_at = $suspended ? ($target->suspended_at ?? now()) : null;
+            $target->save();
+        });
+    }
+
+    public function reviewSellerRequest(User $target, SellerStatus $decision): void
+    {
+        $this->lockingUser($target, function (User $user) use ($decision): void {
+            $this->ensureNotAnonymized($user);
+
+            if ($user->seller_status !== SellerStatus::PENDING) {
+                throw new AccountActionRefused('Aucune demande vendeur en attente pour ce compte.');
+            }
+
+            $user->seller_status = $decision;
+
+            if ($decision === SellerStatus::APPROVED && $user->role === UserRole::USER) {
+                $user->role = UserRole::SELLER;
+            }
+
+            $user->save();
+        });
+    }
+
+    public function requestSellerRole(User $requester): void
+    {
+        $this->lockingUser($requester, function (User $user): void {
+            if ($user->seller_status === SellerStatus::PENDING) {
+                throw new AccountActionRefused('Votre demande est déjà en attente de validation.');
+            }
+
+            $user->seller_status = SellerStatus::PENDING;
+            $user->seller_requested_at = now();
+            $user->save();
+        });
+    }
+
+    /**
+     * Supprime le compte, ou l'anonymise s'il a un historique à conserver.
+     * L'appelant déconnecte l'utilisateur seulement après la réussite.
+     */
+    public function close(User $user): void
+    {
+        try {
+            $this->removeOrAnonymize($user);
+        } catch (QueryException $exception) {
+            // Une vente vient de toucher une clé du compte : la base refuse de
+            // l'effacer (restrictOnDelete) et la transaction a tout annulé.
+            if ((string) $exception->getCode() !== self::INTEGRITY_VIOLATION) {
+                throw $exception;
+            }
+
+            throw new AccountActionRefused('Une vente est en cours sur votre compte. Réessayez dans un instant.');
+        }
+    }
+
+    private function removeOrAnonymize(User $user): void
+    {
+        $this->lockingAdmins(function () use ($user): void {
+            $user->refresh();
+
+            if ($user->isAdmin() && $this->isLastActiveAdmin($user)) {
+                throw new AccountActionRefused('Le dernier administrateur ne peut pas supprimer son compte.');
+            }
+
+            DB::table('sessions')->where('user_id', $user->id)->delete();
+            $this->forgetResetTokens($user->email);
+
+            if ($this->hasHistory($user)) {
+                $this->anonymize($user);
+
+                return;
+            }
+
+            $user->delete();
+
+            // Sans jeton, la déconnexion n'essaie pas de le renouveler, ce qui
+            // recréerait la ligne de l'utilisateur supprimé.
+            $user->setRememberToken(null);
+        });
+    }
+
+    private function hasHistory(User $user): bool
+    {
+        return $user->orders()->exists()
+            || $user->gameKeys()
+                ->where(fn ($keys) => $keys
+                    ->where('status', '!=', GameKeyStatus::AVAILABLE)
+                    ->orWhereHas('orders'))
+                ->exists();
+    }
+
+    private function anonymize(User $user): void
+    {
+        $user->gameKeys()
+            ->where('status', GameKeyStatus::AVAILABLE)
+            ->whereDoesntHave('orders')
+            ->delete();
+
+        $randomPart = Str::lower(Str::random(24));
+
+        $user->forceFill([
+            'name' => 'Utilisateur supprimé',
+            'firstname' => '',
+            'lastname' => '',
+            'email' => "deleted-{$user->id}-{$randomPart}@".User::ANONYMIZED_EMAIL_DOMAIN,
+            'email_verified_at' => null,
+            'password' => Str::random(64),
+            'remember_token' => null,
+            'role' => UserRole::USER,
+            'seller_status' => null,
+            'seller_requested_at' => null,
+            'anonymized_at' => now(),
+        ])->save();
+    }
+
+    private function forgetResetTokens(string $email): void
+    {
+        DB::table('password_reset_tokens')->where('email', $email)->delete();
+    }
+
+    private function ensureNotAnonymized(User $target): void
+    {
+        if ($target->isAnonymized()) {
+            throw new AccountActionRefused('Ce compte a été anonymisé.');
+        }
+    }
+
+    private function isLastActiveAdmin(User $admin): bool
+    {
+        return ! User::query()->activeAdmins()->whereKeyNot($admin->id)->exists();
+    }
+
+    /**
+     * Sérialise les actions sur les admins : deux admins qui se rétrogradent en
+     * même temps ne doivent pas laisser la plateforme sans administrateur.
+     */
+    private function lockingAdmins(Closure $callback): void
+    {
+        DB::transaction(function () use ($callback): void {
+            User::query()->where('role', UserRole::ADMIN)->orderBy('id')->lockForUpdate()->pluck('id');
+
+            $callback();
+        }, self::DEADLOCK_ATTEMPTS);
+    }
+
+    /**
+     * Applique une décision sur l'état réel du compte, pas sur celui lu au début
+     * de la requête : deux décisions simultanées ne doivent pas se mélanger.
+     */
+    private function lockingUser(User $user, Closure $callback): void
+    {
+        DB::transaction(function () use ($user, $callback): void {
+            $callback(User::query()->lockForUpdate()->findOrFail($user->id));
+        }, self::DEADLOCK_ATTEMPTS);
+    }
+}

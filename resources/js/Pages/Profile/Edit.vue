@@ -1,6 +1,8 @@
 <script setup>
-import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
+import Panel from '@/Components/Account/Panel.vue';
+import AccountLayout from '@/Layouts/AccountLayout.vue';
 import DeleteUserForm from './Partials/DeleteUserForm.vue';
+import SellerRequestCard from './Partials/SellerRequestCard.vue';
 import UpdatePasswordForm from './Partials/UpdatePasswordForm.vue';
 import UpdateProfileInformationForm from './Partials/UpdateProfileInformationForm.vue';
 import { Head } from '@inertiajs/vue3';
@@ -16,41 +18,25 @@ defineProps({
 </script>
 
 <template>
-    <Head title="Profile" />
+    <Head title="Mon profil" />
 
-    <AuthenticatedLayout>
-        <template #header>
-            <h2
-                class="text-xl font-semibold leading-tight text-gray-800"
-            >
-                Profile
-            </h2>
-        </template>
+    <AccountLayout title="Mon profil">
+        <Panel>
+            <UpdateProfileInformationForm
+                :must-verify-email="mustVerifyEmail"
+                :status="status"
+                class="max-w-xl"
+            />
+        </Panel>
 
-        <div class="py-12">
-            <div class="mx-auto max-w-7xl space-y-6 sm:px-6 lg:px-8">
-                <div
-                    class="bg-white p-4 shadow sm:rounded-lg sm:p-8"
-                >
-                    <UpdateProfileInformationForm
-                        :must-verify-email="mustVerifyEmail"
-                        :status="status"
-                        class="max-w-xl"
-                    />
-                </div>
+        <SellerRequestCard />
 
-                <div
-                    class="bg-white p-4 shadow sm:rounded-lg sm:p-8"
-                >
-                    <UpdatePasswordForm class="max-w-xl" />
-                </div>
+        <Panel>
+            <UpdatePasswordForm class="max-w-xl" />
+        </Panel>
 
-                <div
-                    class="bg-white p-4 shadow sm:rounded-lg sm:p-8"
-                >
-                    <DeleteUserForm class="max-w-xl" />
-                </div>
-            </div>
-        </div>
-    </AuthenticatedLayout>
+        <Panel>
+            <DeleteUserForm class="max-w-xl" />
+        </Panel>
+    </AccountLayout>
 </template>

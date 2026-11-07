@@ -9,7 +9,6 @@
     "devDependencies": {
         "@inertiajs/vue3": "^2.0.0",
         "@tailwindcss/forms": "^0.5.3",
-        "@tailwindcss/vite": "^4.0.0",
         "@vitejs/plugin-vue": "^6.0.0",
         "autoprefixer": "^10.4.12",
         "concurrently": "^9.0.1",
@@ -21,6 +20,8 @@
     },
     "dependencies": {
         "@sentry/vue": "^11.6.0",
-        "axios": "^1.16.1"
+        "axios": "^1.16.1",
+        "chart.js": "^4.6.1",
+        "vue-chartjs": "^5.3.4"
     }
 }

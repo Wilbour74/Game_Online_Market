@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Enums\GameKeyStatus;
 use App\Models\Games;
 use App\Models\GamesKeys;
 use App\Services\CheapSharkPriceResolver;
@@ -57,7 +58,8 @@ class GenerateGameKeysJob implements ShouldBeUnique, ShouldQueue
             $keys = GamesKeys::query()
                 ->where('game_id', $game->id)
                 ->whereNull('user_id')
-                ->where('status', 'awaiting payment')
+                ->where('status', GameKeyStatus::AVAILABLE)
+                ->whereDoesntHave('orders')
                 ->orderBy('id')
                 ->get();
 
@@ -74,7 +76,7 @@ class GenerateGameKeysJob implements ShouldBeUnique, ShouldQueue
                     'game_id' => $game->id,
                     'price' => $priceWithMargin,
                     'code' => Str::upper(Str::random(32)),
-                    'status' => 'awaiting payment',
+                    'status' => GameKeyStatus::AVAILABLE,
                 ]);
             }
 

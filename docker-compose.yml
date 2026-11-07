@@ -44,6 +44,29 @@ services:
     networks:
       - laravel
 
+  scheduler:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+
+    container_name: laravel_scheduler
+
+    restart: unless-stopped
+
+    working_dir: /var/www
+
+    command: php artisan schedule:work
+
+    volumes:
+      - ./:/var/www
+
+    depends_on:
+      - db
+      - redis
+
+    networks:
+      - laravel
+
   nginx:
     image: nginx:latest
 

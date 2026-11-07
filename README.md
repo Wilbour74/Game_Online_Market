@@ -177,7 +177,7 @@ docker compose exec app php artisan db:seed
 - Un accès réseau à RAWG, à la recherche du Steam Store et à CheapShark. La seed ne fonctionne pas hors ligne.
 - Le worker n'est pas nécessaire : la seed exécute elle-même les jobs d'import et de clés, et ne rend la main qu'une fois tout en base.
 
-Compter **2 à 4 minutes pour 50 jeux** : chaque jeu RAWG est cherché sur Steam (attente de `STEAM_SEARCH_DELAY_MS` avant chaque recherche), puis chaque jeu retenu est chiffré sur CheapShark (attente de `CHEAPSHARK_REQUEST_DELAY_MS`, 1,1 s par défaut). La console affiche le nombre de jeux et de genres importés, le nombre de jeux à chiffrer avec une estimation, une barre de progression et la durée de chaque étape. Une relance est plus rapide côté Steam (correspondances en cache), pas côté CheapShark.
+Compter **2 à 4 minutes pour 50 jeux** : chaque jeu RAWG est cherché sur Steam (attente de `STEAM_SEARCH_DELAY_MS` avant chaque recherche), puis chaque jeu retenu est chiffré sur CheapShark (attente de `CHEAPSHARK_REQUEST_DELAY_MS`, 1,1 s par défaut). La console affiche la progression de l'import page par page (jeux retenus et total), puis le nombre de jeux et de genres importés, le nombre de jeux à chiffrer avec une estimation, une barre de progression et la durée de chaque étape. Une relance est plus rapide côté Steam (correspondances en cache), pas côté CheapShark.
 
 ### Réglages
 
@@ -224,7 +224,7 @@ S'y ajoute un ancien vendeur fermé par `UserAccountService::close()` : anonymis
 docker compose exec app php artisan db:seed
 ```
 
-Une relance ne crée aucun doublon et ne lève pas d'erreur : les mêmes jeux RAWG sont mis à jour (`licence` = `RAWG-<id>`), le stock garde ses clés disponibles et reçoit le prix CheapShark du jour, et les comptes, offres et commandes ne sont pas recréés tant que `admin2@ggdeals.test` existe. Une étape peut être rejouée seule, dans l'ordre : `--class=GamesSeeder`, `--class=GamesKeysSeeder`, puis `--class=DemoDataSeeder`.
+Une relance ne crée aucun doublon et ne lève pas d'erreur. Elle réimporte les jeux RAWG du moment : un jeu déjà en base est mis à jour (`licence` = `RAWG-<id>`) plutôt que dupliqué, mais le classement RAWG évolue, donc de nouveaux jeux peuvent s'ajouter ; les clés et les commandes portent sur les jeux du dernier passage de `GamesSeeder`, mémorisés dans le cache. Le stock garde ses clés disponibles et reçoit le prix CheapShark du jour. Les comptes, offres et commandes ne sont pas recréés : la seed reconnaît ses commandes (celles de `refuse@` et `suspendu@`) et les ventes du compte anonymisé. Si une seule de ces deux traces est présente, les données ont été retouchées à la main et la seed s'arrête en le disant. Une étape peut être rejouée seule, dans l'ordre : `--class=GamesSeeder`, `--class=GamesKeysSeeder`, puis `--class=DemoDataSeeder` ; après un `php artisan cache:clear`, repasser par `GamesSeeder`.
 
 Les comptes d'une version précédente de la seed sont repris tels quels. Les jeux fictifs qu'elle créait (`licence` en `DEMO-…`) ne sont plus créés mais ne sont pas supprimés : pour repartir d'une base propre, voir [Réinitialiser la base](#réinitialiser-la-base), qui efface toutes les données.
 

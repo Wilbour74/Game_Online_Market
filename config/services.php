@@ -23,6 +23,8 @@ return [
     ],
     'rawg' => [
         'api_key' => env('RAWG_API_KEY'),
+        // Nombre maximal de jeux importés par `db:seed`, pas par `games:import`.
+        'seed_limit' => (int) env('RAWG_SEED_LIMIT', 50),
     ],
     'steam' => [
         'search_delay_ms' => (int) env('STEAM_SEARCH_DELAY_MS', 250),

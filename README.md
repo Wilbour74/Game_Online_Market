@@ -165,22 +165,68 @@ docker compose run --rm app php artisan games:refresh --fresh --limit=2000
 
 ## Données de démonstration
 
-Hors dépendance à RAWG, `php artisan db:seed` crée en environnement `local` ou `testing` des jeux avec genres, des clés de tous les statuts et 45 commandes réparties sur 90 jours. Le seeder `DemoDataSeeder` n'est pas appelé dans les autres environnements et refuse de s'exécuter si on le lance directement (`--class=DemoDataSeeder`) ; le relancer ne crée rien de plus.
+`php artisan db:seed` remplit une base locale avec de vrais jeux importés de RAWG, puis des clés, des comptes et des commandes construits sur ce catalogue. La seed est réservée aux environnements `local` et `testing` : chaque seeder le vérifie, même lancé seul avec `--class`.
 
 ```bash
 docker compose exec app php artisan db:seed
 ```
 
+### Prérequis et durée
+
+- `RAWG_API_KEY` renseignée dans `.env` (clé gratuite sur [rawg.io/apidocs](https://rawg.io/apidocs)), puis `php artisan config:clear`. Sans elle, la seed s'arrête avant toute écriture.
+- Un accès réseau à RAWG, à la recherche du Steam Store et à CheapShark. La seed ne fonctionne pas hors ligne.
+- Le worker n'est pas nécessaire : la seed exécute elle-même les jobs d'import et de clés, et ne rend la main qu'une fois tout en base.
+
+Compter **2 à 4 minutes pour 50 jeux** : chaque jeu RAWG est cherché sur Steam (attente de `STEAM_SEARCH_DELAY_MS` avant chaque recherche), puis chaque jeu retenu est chiffré sur CheapShark (attente de `CHEAPSHARK_REQUEST_DELAY_MS`, 1,1 s par défaut). La console affiche la progression de l'import page par page (jeux retenus et total), puis le nombre de jeux et de genres importés, le nombre de jeux à chiffrer avec une estimation, une barre de progression et la durée de chaque étape. Une relance est plus rapide côté Steam (correspondances en cache), pas côté CheapShark.
+
+### Réglages
+
+| Variable | Défaut | Rôle |
+| --- | --- | --- |
+| `RAWG_API_KEY` | vide | Clé de l'API RAWG, obligatoire |
+| `RAWG_SEED_LIMIT` | `50` | Nombre maximal de jeux importés par la seed, 12 au minimum |
+| `STEAM_SEARCH_DELAY_MS` | `250` | Attente avant chaque recherche Steam |
+| `CHEAPSHARK_REQUEST_DELAY_MS` | `1100` | Attente avant chaque appel CheapShark |
+
+### Étapes
+
+1. **Catalogue** (`GamesSeeder`) : `ImportGamesJob` lit RAWG page par page ; seuls les jeux validés sur Steam sont gardés, comme avec `games:import`. Les noms, images et genres viennent de RAWG, et les images sont servies par RAWG. La seed s'arrête si l'import donne moins de 12 jeux avec un Steam AppID ou moins de 6 genres : le reste des données ne serait pas représentatif.
+2. **Stock ggdeals** (`GamesKeysSeeder`) : `GenerateGameKeysJob` crée 5 à 10 clés sans vendeur par jeu, au prix CheapShark majoré de 10 %. Un jeu sans prix CheapShark n'a pas de stock.
+3. **Comptes, offres et commandes** (`DemoDataSeeder`), dans une seule transaction : les vendeurs reçoivent des offres proches du prix CheapShark (± 15 %, ou un prix plausible si le jeu n'en a pas), une sur trois en promotion de 5 à 80 %. Plus de 60 commandes, payées et en attente, sont réparties sur 90 jours, dont certaines aujourd'hui et de part et d'autre du début des périodes de 7, 30 et 90 jours. Une commande payée donne des clés `sold`, une commande en attente des clés `reserved` ; une clé n'est que dans une seule commande et `unit_price` vaut son prix remisé.
+
+Si RAWG, Steam ou CheapShark ne répond pas, la seed s'arrête avec un message qui nomme le service. Une panne ne laisse ni compte ni commande à moitié créés ; le catalogue et le stock déjà importés restent et sont réutilisés à la relance.
+
+**Les codes de clés générés sont fictifs** : ils n'activent aucun jeu et ne doivent être ni vendus ni présentés comme de vraies clés.
+
+### Comptes de démonstration
+
 Tous les comptes ont le mot de passe `password` :
 
-| Compte | Rôle |
-| --- | --- |
-| `acheteur@ggdeals.test` | Acheteur avec des commandes |
-| `client@ggdeals.test` | Second acheteur |
-| `candidat@ggdeals.test` | Acheteur avec une demande vendeur en attente |
-| `vendeur@ggdeals.test` | Vendeur |
-| `vendeuse@ggdeals.test` | Seconde vendeuse |
-| `admin@ggdeals.test` | Administrateur |
+| Compte | Rôle | État et usage |
+| --- | --- | --- |
+| `acheteur@ggdeals.test` | Acheteur | Plus de 10 commandes (pagination), payées et en attente, dont une clé d'un vendeur anonymisé |
+| `client@ggdeals.test` | Acheteur | Second acheteur |
+| `candidat@ggdeals.test` | Acheteur | Demande vendeur en attente |
+| `refuse@ggdeals.test` | Acheteur | Demande vendeur refusée |
+| `suspendu@ggdeals.test` | Acheteur | Compte suspendu, avec des commandes |
+| `vendeur@ggdeals.test` | Vendeur | Plus de 15 clés dans les trois statuts, ventes sur 7, 30 et 90 jours |
+| `vendeuse@ggdeals.test` | Vendeuse | Seconde vendeuse, ventes sur 7, 30 et 90 jours |
+| `debutant@ggdeals.test` | Vendeuse | Approuvée, quelques offres, aucune vente (statistiques vides) |
+| `admin@ggdeals.test` | Administrateur | Une commande payée et une en attente |
+| `admin2@ggdeals.test` | Administrateur | Second administrateur |
+| `test@example.com` | Acheteur | Compte de test |
+
+S'y ajoute un ancien vendeur fermé par `UserAccountService::close()` : anonymisé (« Utilisateur supprimé »), il ne peut plus se connecter, mais ses ventes restent et leurs acheteurs lisent toujours leurs clés.
+
+### Relancer la seed sans tout effacer
+
+```bash
+docker compose exec app php artisan db:seed
+```
+
+Une relance ne crée aucun doublon et ne lève pas d'erreur. Elle réimporte les jeux RAWG du moment : un jeu déjà en base est mis à jour (`licence` = `RAWG-<id>`) plutôt que dupliqué, mais le classement RAWG évolue, donc de nouveaux jeux peuvent s'ajouter ; les clés et les commandes portent sur les jeux du dernier passage de `GamesSeeder`, mémorisés dans le cache. Le stock garde ses clés disponibles et reçoit le prix CheapShark du jour. Les comptes, offres et commandes ne sont pas recréés : une clé vendue du stock porte le code fictif `GGDEALS-DEMO-SEED-0001`, que la seed retrouve à la relance. Le site ne modifie ni ne supprime une clé vendue, et la fermeture d'un compte garde ses ventes : fermer des comptes, changer des e-mails ou retirer des offres pendant une démonstration n'empêche pas la relance. Une étape peut être rejouée seule, dans l'ordre : `--class=GamesSeeder`, `--class=GamesKeysSeeder`, puis `--class=DemoDataSeeder` ; après un `php artisan cache:clear`, repasser par `GamesSeeder`.
+
+Les comptes d'une version précédente de la seed sont repris tels quels ; si l'un d'eux n'a plus le rôle ou l'état prévu (un `admin2@` simple acheteur, un `suspendu@` réactivé…), la console l'indique sans le corriger. Les jeux fictifs qu'elle créait (`licence` en `DEMO-…`) ne sont plus créés mais ne sont pas supprimés : pour repartir d'une base propre, voir [Réinitialiser la base](#réinitialiser-la-base), qui efface toutes les données.
 
 ## Espace personnel par rôle
 
@@ -206,6 +252,8 @@ Les jetons de réinitialisation expirés sont purgés chaque jour par `auth:clea
 ## Tests
 
 Les tests essentiels du catalogue sont regroupés dans un seul fichier, `tests/Feature/GameCatalogTest.php` : il vérifie l’orchestration import → génération, l’association d’un jeu à une correspondance Steam exacte et la génération/réutilisation des codes avec le prix majoré. Le fichier utilise une base SQLite en mémoire et rejoue les migrations; il ne modifie donc pas les données MySQL de développement.
+
+La seed est testée par `tests/Feature/RawgSeedTest.php` (ordre des étapes, pannes de chaque API, seuils, idempotence, garde-fous) et `tests/Feature/DemoDataSeederTest.php` (contenu et cohérence des données). RAWG, Steam et CheapShark y sont simulés avec `Http::fake` et `Http::preventStrayRequests()` : la suite tourne sans clé RAWG ni accès réseau.
 
 Lancer toute la suite :
 

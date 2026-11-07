@@ -2,12 +2,13 @@
 
 namespace App\Services;
 
+use App\Exceptions\ExternalServiceUnavailable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
-use RuntimeException;
 
 class SteamAppIdResolver
 {
@@ -26,7 +27,7 @@ class SteamAppIdResolver
 
         $delay = (int) config('services.steam.search_delay_ms', 250);
         if ($delay > 0) {
-            usleep($delay * 1000);
+            Sleep::for($delay)->milliseconds();
         }
 
         try {
@@ -44,7 +45,7 @@ class SteamAppIdResolver
                 'error' => $exception->getMessage(),
             ]);
 
-            throw new RuntimeException("Steam Store search failed for {$gameName}.", previous: $exception);
+            throw new ExternalServiceUnavailable('Steam', "Steam ne répond pas (recherche de « {$gameName} »).", $exception);
         }
 
         if ($response->failed()) {
@@ -53,7 +54,7 @@ class SteamAppIdResolver
                 'status' => $response->status(),
             ]);
 
-            throw new RuntimeException("Steam Store search returned HTTP {$response->status()} for {$gameName}.");
+            throw new ExternalServiceUnavailable('Steam', "Steam a répondu HTTP {$response->status()} (recherche de « {$gameName} »).");
         }
 
         $items = $response->json('items');
@@ -62,7 +63,7 @@ class SteamAppIdResolver
                 'game' => $gameName,
             ]);
 
-            throw new RuntimeException("Steam Store search returned an invalid response for {$gameName}.");
+            throw new ExternalServiceUnavailable('Steam', "Steam a renvoyé une réponse invalide (recherche de « {$gameName} »).");
         }
 
         $matchingIds = [];

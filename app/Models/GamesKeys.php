@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\GameKeyStatus;
 use Database\Factories\GamesKeysFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -90,6 +91,32 @@ class GamesKeys extends Model
     {
         return $this->status === GameKeyStatus::AVAILABLE
             && ! ($this->orders_exists ?? $this->orders()->exists());
+    }
+
+    /**
+     * En vente : clé disponible, avec un prix, du stock ggdeals ou d'un vendeur
+     * qui n'est ni suspendu ni anonymisé. Seule définition, partagée par
+     * l'affichage du catalogue et par ses filtres.
+     *
+     * @param  Builder<GamesKeys>  $query
+     */
+    public function scopeOnSale(Builder $query): void
+    {
+        $query->where($query->qualifyColumn('status'), GameKeyStatus::AVAILABLE)
+            ->whereNotNull($query->qualifyColumn('price'))
+            ->where(fn (Builder $owner) => $owner
+                ->whereNull($query->qualifyColumn('user_id'))
+                ->orWhereHas('user', fn (Builder $user) => $user
+                    ->whereNull('suspended_at')
+                    ->whereNull('anonymized_at')));
+    }
+
+    /**
+     * Prix payé, promotion déduite : même calcul que `unit_price` à la commande.
+     */
+    public static function paidPriceSql(): string
+    {
+        return 'ROUND(price * (100 - COALESCE(promotion, 0)) / 100, 2)';
     }
 
     public function game(): BelongsTo

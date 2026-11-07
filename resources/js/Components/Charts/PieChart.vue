@@ -95,13 +95,25 @@ const options = {
                     class="h-3 w-3 shrink-0 self-center rounded-sm"
                     :style="{ backgroundColor: slice.color }"
                 />
-                <span class="min-w-0 flex-1 break-words text-gg-soft">
+                <!-- Une phrase pour les lecteurs d'écran : les trois colonnes
+                     seraient lues collées (NVDA : « Disponible1221 % »). -->
+                <span class="sr-only">
+                    {{ `${slice.label} : ${format(slice.value)} (${share(slice.value)})` }}
+                </span>
+                <span
+                    aria-hidden="true"
+                    class="min-w-0 flex-1 break-words text-gg-soft"
+                >
                     {{ slice.label }}
                 </span>
-                <span class="whitespace-nowrap font-gg-mono text-gg-ink">
+                <span
+                    aria-hidden="true"
+                    class="whitespace-nowrap font-gg-mono text-gg-ink"
+                >
                     {{ format(slice.value) }}
                 </span>
                 <span
+                    aria-hidden="true"
                     class="w-10 shrink-0 text-right font-gg-mono text-gg-faint"
                 >
                     {{ share(slice.value) }}

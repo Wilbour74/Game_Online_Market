@@ -83,6 +83,34 @@ Sans DSN, rien n'est envoyé (c'est le cas des tests et de la CI). Les e-mails d
 
 ## Commandes utiles
 
+### Développement frontend sans rebuild
+
+Pour que Vite surveille les fichiers et actualise le navigateur automatiquement, démarre le serveur de développement dans un terminal dédié :
+
+```bash
+docker compose up -d
+docker compose exec app npm run dev
+```
+
+Laisse ce terminal ouvert pendant que tu développes, puis ouvre l'application sur [http://localhost:8000](http://localhost:8000). Les modifications dans `resources/js/` et `resources/css/` sont prises en compte sans lancer `npm run build`. Arrête Vite avec `Ctrl+C` ; le build reste nécessaire avant un déploiement.
+
+### Playground Laravel
+
+Démarre d'abord les services Docker. Crée ou modifie un fichier PHP dans `.playground/`, par exemple `.playground/test.php`. Il est exécuté après le démarrage de Laravel et peut donc utiliser les modèles, services et helpers de l'application :
+
+```bash
+docker compose up -d
+docker compose exec app php artisan playground test.php
+```
+
+Le fichier `.playground/test.php` contient un exemple de requête Eloquent. Les fichiers imbriqués sont acceptés, par exemple `docker compose exec app php artisan playground games/test.php`. Cette commande est limitée à l'environnement `local` et aux fichiers PHP présents dans `.playground/`.
+
+Pour ouvrir le REPL interactif classique :
+
+```bash
+docker compose exec app php artisan tinker
+```
+
 ```bash
 # Démarrer tous les services
 docker compose up -d
@@ -115,11 +143,19 @@ Le processus fonctionne ainsi :
 1. Laravel lit les jeux RAWG récents/populaires page par page, jusqu’à atteindre la limite demandée. RAWG peut donc fournir plus de résultats que le nombre final à importer.
 2. Chaque jeu est recherché sur Steam. Il est retenu uniquement lorsqu’un résultat Steam de type jeu correspond sans ambiguïté au titre après normalisation. Les jeux sans correspondance unique sont ignorés.
 3. Les jeux gratuits connus et les titres taggés « Free to Play » sont ignorés.
-4. Les jeux acceptés sont ajoutés ou actualisés dans `games`; leur identifiant Steam est conservé dans `steam_id`, avec l’image et les genres disponibles. Une relance met à jour les mêmes jeux au lieu d’en créer des doublons.
+4. Les jeux acceptés sont ajoutés ou actualisés dans `games`; leur identifiant Steam est conservé dans `steam_id`, avec l’image, les genres disponibles et le prix CheapShark non majoré dans `initial_price`. Une relance met à jour les mêmes jeux au lieu d’en créer des doublons.
 
 La commande initiale ne réalise pas tout le travail dans le terminal : elle place un job dans la file Laravel puis rend la main. Le worker Docker (`worker`) traite une page RAWG et programme la page suivante jusqu’à ce que la limite soit atteinte ou que RAWG n’ait plus de résultats. Le worker doit donc rester démarré. Vérifie son état avec `docker compose ps`, suis son activité avec `docker compose logs -f worker` et consulte les jobs en échec dans `failed_jobs`.
 
 Les logs Laravel utilisent une rotation quotidienne et sont conservés 14 jours (`storage/logs/laravel-YYYY-MM-DD.log`). Les événements de progression de l'import y sont consignés.
+
+Pour actualiser les prix initiaux des jeux déjà importés, lance le seeder dédié :
+
+```bash
+docker compose run --rm app php artisan db:seed --class=GamesSeeder
+```
+
+Il interroge CheapShark pour les jeux qui ont un Steam AppID. Si aucun prix exploitable n’est disponible, le prix déjà enregistré est conservé.
 
 ## Générer des entrées de démonstration pour les jeux
 

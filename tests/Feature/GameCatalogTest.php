@@ -34,7 +34,11 @@ class GameCatalogTest extends TestCase
         ]);
 
         (new ImportGamesJob(limit: 1, generateDemoKeys: true))
-            ->handle(app(RawgGameImporter::class), app(SteamAppIdResolver::class));
+            ->handle(
+                app(RawgGameImporter::class),
+                app(SteamAppIdResolver::class),
+                app(CheapSharkPriceResolver::class),
+            );
 
         Queue::assertPushed(GenerateGameKeysJob::class, fn (GenerateGameKeysJob $job): bool => $job->gameId === $steamGame->id);
         Queue::assertPushed(GenerateGameKeysJob::class, 1);
@@ -50,18 +54,50 @@ class GameCatalogTest extends TestCase
                     ['type' => 'app', 'name' => 'Example Game', 'id' => 123456],
                 ],
             ]),
+            'www.cheapshark.com/api/1.0/games*' => Http::response([[
+                'gameID' => '36',
+                'steamAppID' => '123456',
+                'cheapest' => '19.99',
+            ]]),
         ]);
+        config(['services.cheapshark.request_delay_ms' => 0]);
 
         app(RawgGameImporter::class)->importPage([[
             'id' => 987,
             'name' => 'Example Game',
             'genres' => [],
-        ]], 1, app(SteamAppIdResolver::class));
+        ]], 1, app(SteamAppIdResolver::class), app(CheapSharkPriceResolver::class));
 
         $this->assertDatabaseHas('games', [
             'licence' => 'RAWG-987',
             'steam_id' => 123456,
+            'initial_price' => '19.99',
         ]);
+    }
+
+    public function test_database_seeder_refreshes_initial_prices_for_games_with_a_steam_id(): void
+    {
+        config(['services.cheapshark.request_delay_ms' => 0]);
+        Http::fake([
+            'www.cheapshark.com/api/1.0/games*' => Http::response([[
+                'gameID' => '36',
+                'steamAppID' => '620',
+                'cheapest' => '9.99',
+            ]]),
+        ]);
+        $game = Games::factory()->create([
+            'steam_id' => 620,
+            'initial_price' => null,
+        ]);
+        Games::factory()->create(['steam_id' => null]);
+
+        $this->seed();
+
+        $this->assertDatabaseHas('games', [
+            'id' => $game->id,
+            'initial_price' => '9.99',
+        ]);
+        Http::assertSentCount(1);
     }
 
     public function test_key_job_generates_and_reuses_codes_at_cheapshark_price_plus_ten_percent(): void

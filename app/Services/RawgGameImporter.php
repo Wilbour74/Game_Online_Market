@@ -36,8 +36,12 @@ class RawgGameImporter
      *
      * @param  array<int, mixed>  $games
      */
-    public function importPage(array $games, int $limit, SteamAppIdResolver $steamAppIdResolver): int
-    {
+    public function importPage(
+        array $games,
+        int $limit,
+        SteamAppIdResolver $steamAppIdResolver,
+        CheapSharkPriceResolver $priceResolver,
+    ): int {
         $now = now()->toDateTimeString();
         $gameRows = [];
         $gameTypeNames = [];
@@ -62,12 +66,14 @@ class RawgGameImporter
                 continue;
             }
 
+            $priceData = $priceResolver->resolve($steamId);
             $licence = 'RAWG-'.$game['id'];
             $gameRows[$licence] = [
                 'licence' => $licence,
                 'name' => $game['name'],
                 'image' => is_string($game['background_image'] ?? null) ? $game['background_image'] : null,
                 'steam_id' => $steamId,
+                'initial_price' => $priceData['price'] ?? null,
                 'created_at' => $now,
                 'updated_at' => $now,
             ];
@@ -116,7 +122,7 @@ class RawgGameImporter
             Games::query()->upsert(
                 array_values($gameRows),
                 ['licence'],
-                ['name', 'image', 'steam_id', 'updated_at'],
+                ['name', 'image', 'steam_id', 'initial_price', 'updated_at'],
             );
 
             if ($typeRows !== []) {

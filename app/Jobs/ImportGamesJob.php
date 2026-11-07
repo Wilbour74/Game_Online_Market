@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\Games;
+use App\Services\CheapSharkPriceResolver;
 use App\Services\RawgGameImporter;
 use App\Services\SteamAppIdResolver;
 use Illuminate\Bus\Queueable;
@@ -32,8 +33,11 @@ class ImportGamesJob implements ShouldBeUnique, ShouldQueue
         public bool $generateDemoKeys = false,
     ) {}
 
-    public function handle(RawgGameImporter $importer, SteamAppIdResolver $steamAppIdResolver): void
-    {
+    public function handle(
+        RawgGameImporter $importer,
+        SteamAppIdResolver $steamAppIdResolver,
+        CheapSharkPriceResolver $priceResolver,
+    ): void {
         if ($this->importedCount >= $this->limit) {
             Log::info('RAWG game import completed.', [
                 'imported' => $this->importedCount,
@@ -71,7 +75,7 @@ class ImportGamesJob implements ShouldBeUnique, ShouldQueue
         }
 
         $remaining = $this->limit - $this->importedCount;
-        $importedCount = $importer->importPage($games, $remaining, $steamAppIdResolver);
+        $importedCount = $importer->importPage($games, $remaining, $steamAppIdResolver, $priceResolver);
         $totalImported = $this->importedCount + $importedCount;
         $nextPage = $response->json('next');
 

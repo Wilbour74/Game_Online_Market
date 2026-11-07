@@ -42,6 +42,9 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withExceptions(function (Exceptions $exceptions): void {
         Integration::handles($exceptions);
 
-        $exceptions->dontFlash(['code']);
+        // Les formulaires Inertia gardent leur saisie côté navigateur : rien ne
+        // sert à remettre en session un code de clé ou une identité, qui y
+        // survivrait à la fermeture du compte (session invité sans user_id).
+        $exceptions->dontFlash(['code', 'email', 'firstname', 'lastname']);
         $exceptions->respond(new ErrorPage);
     })->create();

@@ -90,10 +90,13 @@ class LoginRequest extends FormRequest
     }
 
     /**
-     * Get the rate limiting throttle key for the request.
+     * Clé de limitation des essais. Elle sert de nom d'entrée dans le cache, qui
+     * survit à la fermeture du compte : une empreinte, ni e-mail ni IP en clair.
      */
     public function throttleKey(): string
     {
-        return Str::transliterate(Str::lower($this->string('email')).'|'.$this->ip());
+        $key = Str::transliterate(Str::lower($this->string('email')).'|'.$this->ip());
+
+        return 'login:'.hash_hmac('sha256', $key, (string) config('app.key'));
     }
 }

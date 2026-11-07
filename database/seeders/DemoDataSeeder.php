@@ -14,6 +14,7 @@ use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
+use RuntimeException;
 
 /**
  * Données de démonstration, sans dépendance à RAWG. Tous les comptes ont le mot
@@ -36,6 +37,13 @@ class DemoDataSeeder extends Seeder
 
     public function run(): void
     {
+        // Le garde-fou est ici et pas seulement dans DatabaseSeeder :
+        // `db:seed --class=DemoDataSeeder` créerait sinon un admin au mot de passe
+        // connu sur n'importe quel environnement.
+        if (! app()->environment(['local', 'testing'])) {
+            throw new RuntimeException('Les données de démonstration sont réservées aux environnements local et testing.');
+        }
+
         if (User::query()->where('email', 'admin@ggdeals.test')->exists()) {
             return;
         }

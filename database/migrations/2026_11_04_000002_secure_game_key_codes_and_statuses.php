@@ -4,6 +4,7 @@ use App\Enums\GameKeyStatus;
 use App\Enums\StatusEnum;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -63,6 +64,10 @@ return new class extends Migration
 
     public function down(): void
     {
+        // Vérifié avant tout changement, comme à l'aller : le DDL MySQL n'est pas
+        // transactionnel et un échec à mi-chemin laisserait les codes en clair.
+        $this->assertCodesFitTheLegacyColumn();
+
         Schema::table('game_key', function (Blueprint $table) {
             $table->dropUnique(['code_hash']);
             $table->dropIndex(['status']);
@@ -107,6 +112,33 @@ return new class extends Migration
             ->where('orders.status', $status->value);
     }
 
+    /**
+     * L'ancienne colonne est un varchar(64) unique, comparé selon la collation
+     * de la base : `CAFE-1` et `CAFÉ-1` y sont un doublon sur MySQL, pas pour
+     * code_hash. Une table temporaire de même forme rejoue ce contrôle.
+     */
+    private function assertCodesFitTheLegacyColumn(): void
+    {
+        Schema::create('game_key_rollback_check', function (Blueprint $table) {
+            $table->temporary();
+            $table->string('code', 64)->unique();
+        });
+
+        try {
+            DB::table('game_key')->select(['id', 'code'])->lazyById()->each(function (object $key): void {
+                try {
+                    DB::table('game_key_rollback_check')->insert(['code' => Crypt::decryptString($key->code)]);
+                } catch (QueryException) {
+                    throw new RuntimeException(
+                        "Retour arrière impossible : le code de game_key {$key->id} ne tient pas dans l'ancienne colonne (doublon pour la base ou plus de 64 caractères). À corriger avant de revenir en arrière.",
+                    );
+                }
+            });
+        } finally {
+            Schema::drop('game_key_rollback_check');
+        }
+    }
+
     private function assertNoDuplicateCodes(): void
     {
         $seen = [];
@@ -130,7 +162,7 @@ return new class extends Migration
      */
     private function hashCode(string $code): string
     {
-        $normalized = mb_strtoupper((string) preg_replace('/[\s\-_\p{Z}\p{Pd}\p{Cf}]+/u', '', $code));
+        $normalized = mb_strtoupper((string) preg_replace('/[^\p{Lu}\p{Ll}\p{Lt}\p{Lo}\p{M}\p{N}]+/u', '', $code));
 
         return hash_hmac('sha256', $normalized, (string) config('app.key'));
     }

@@ -39,14 +39,17 @@ class GamesKeys extends Model
 
     /**
      * Forme canonique d'un code : `abcd-1234`, `ABCD 1234` et `abcd_1234` sont
-     * la même clé, y compris avec les espaces, tirets et caractères invisibles
-     * Unicode d'un copier-coller. Pas de NFKC : `intl` n'est pas garanti partout et
-     * un hash ne doit pas varier selon l'environnement. La migration de
-     * chiffrement embarque une copie de cette règle.
+     * la même clé. Seuls comptent les lettres, leurs accents et les chiffres :
+     * tout le reste (espaces, tirets, signe moins, soulignés, ponctuation,
+     * caractères invisibles ou de contrôle) est retiré, sans liste à tenir à
+     * jour. Les lettres modificatrices (\p{Lm}, comme `ー`) servent de traits et
+     * sont retirées aussi. Pas de NFKC : `intl` n'est pas garanti partout et un
+     * hash ne doit pas varier selon l'environnement. La migration de chiffrement
+     * embarque une copie de cette règle.
      */
     public static function normalizeCode(string $code): string
     {
-        return mb_strtoupper((string) preg_replace('/[\s\-_\p{Z}\p{Pd}\p{Cf}]+/u', '', $code));
+        return mb_strtoupper((string) preg_replace('/[^\p{Lu}\p{Ll}\p{Lt}\p{Lo}\p{M}\p{N}]+/u', '', $code));
     }
 
     /**

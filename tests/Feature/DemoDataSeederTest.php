@@ -11,9 +11,11 @@ use App\Models\GamesKeys;
 use App\Models\Order;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\DemoDataSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use RuntimeException;
 use Tests\Support\BuildsSales;
 use Tests\TestCase;
 
@@ -78,6 +80,18 @@ class DemoDataSeederTest extends TestCase
         $this->seed(DatabaseSeeder::class);
 
         $this->assertSame($orders, Order::query()->count());
+    }
+
+    public function test_the_demo_seeder_refuses_to_run_outside_local_and_testing(): void
+    {
+        // Le contrôle d'environnement passe avant celui des comptes déjà présents.
+        $this->app['env'] = 'production';
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('réservées aux environnements local et testing');
+
+        // Appel direct : en production, db:seed demanderait d'abord une confirmation.
+        $this->app->make(DemoDataSeeder::class)->run();
     }
 
     public function test_the_admin_dashboard_is_coherent_on_demo_data(): void

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Requests\Auth\LoginRequest;
 use App\Models\GamesKeys;
 use App\Models\User;
 use App\Services\UserAccountService;
@@ -304,5 +305,44 @@ class AccountSecurityTest extends TestCase
             'email' => DB::table('users')->where('id', $user->id)->value('email'),
             'password' => 'password',
         ])->assertSessionHasErrors('email');
+    }
+
+    public function test_the_login_throttle_key_holds_neither_the_email_nor_the_ip(): void
+    {
+        $request = LoginRequest::create('/login', 'POST', ['email' => 'Alice@Example.test'], server: ['REMOTE_ADDR' => '203.0.113.9']);
+        $key = $request->throttleKey();
+
+        $this->assertStringNotContainsStringIgnoringCase('alice', $key);
+        $this->assertStringNotContainsString('203.0.113.9', $key);
+        $this->assertSame(
+            $key,
+            LoginRequest::create('/login', 'POST', ['email' => 'alice@example.test'], server: ['REMOTE_ADDR' => '203.0.113.9'])->throttleKey(),
+        );
+    }
+
+    public function test_the_login_is_still_throttled_after_five_failures(): void
+    {
+        $user = User::factory()->create();
+
+        foreach (range(1, 5) as $attempt) {
+            $this->post('/login', ['email' => $user->email, 'password' => 'faux'])->assertSessionHasErrors('email');
+        }
+
+        $this->post('/login', ['email' => $user->email, 'password' => 'password'])->assertSessionHasErrors('email');
+
+        $this->assertStringStartsWith('Trop de tentatives de connexion.', session('errors')->first('email'));
+        $this->assertGuest();
+    }
+
+    public function test_a_failed_form_does_not_keep_the_identity_in_the_session(): void
+    {
+        $this->post('/login', ['email' => 'alice@example.test', 'password' => 'faux'])->assertSessionHasErrors('email');
+        $this->assertNull(session('_old_input.email'));
+
+        $this->post('/register', $this->registration(['password_confirmation' => 'different']))
+            ->assertSessionHasErrors('password');
+        $this->assertNull(session('_old_input.email'));
+        $this->assertNull(session('_old_input.firstname'));
+        $this->assertNull(session('_old_input.lastname'));
     }
 }

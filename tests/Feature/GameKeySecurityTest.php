@@ -54,9 +54,25 @@ class GameKeySecurityTest extends TestCase
             'espace de largeur nulle' => "ABCD\u{200B}1234",
             'trait d\'union conditionnel' => "ABCD\u{00AD}1234",
             'marque d\'ordre' => "\u{FEFF}ABCD1234",
+            'signe moins' => "ABCD\u{2212}1234",
+            'puce trait d\'union' => "ABCD\u{2043}1234",
+            'marque de prolongation' => "ABCD\u{30FC}1234",
+            'souligné pleine chasse' => "ABCD\u{FF3F}1234",
+            'tiret pleine chasse' => "ABCD\u{FF0D}1234",
+            'barre oblique' => 'ABCD/1234',
+            'point' => 'ABCD.1234',
+            'octet nul' => "ABCD\u{0000}1234",
+            'caractère de contrôle' => "ABCD\u{0007}1234",
         ] as $label => $code) {
             $this->assertSame($expected, GamesKeys::hashCode($code), $label);
         }
+    }
+
+    public function test_letters_digits_and_accents_still_make_different_codes(): void
+    {
+        $this->assertNotSame(GamesKeys::hashCode('ABCD1234'), GamesKeys::hashCode('ABCD1235'));
+        $this->assertNotSame(GamesKeys::hashCode('CAFE1'), GamesKeys::hashCode('CAFÉ1'));
+        $this->assertSame('CAFÉ1', GamesKeys::normalizeCode('café-1'));
     }
 
     public function test_the_hash_follows_a_code_change(): void

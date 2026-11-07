@@ -165,7 +165,7 @@ docker compose run --rm app php artisan games:refresh --fresh --limit=2000
 
 ## Données de démonstration
 
-Hors dépendance à RAWG, `php artisan db:seed` crée en environnement `local` ou `testing` des jeux avec genres, des clés de tous les statuts et 45 commandes réparties sur 90 jours. Le seeder `DemoDataSeeder` n'est pas appelé dans les autres environnements, et le relancer ne crée rien de plus.
+Hors dépendance à RAWG, `php artisan db:seed` crée en environnement `local` ou `testing` des jeux avec genres, des clés de tous les statuts et 45 commandes réparties sur 90 jours. Le seeder `DemoDataSeeder` n'est pas appelé dans les autres environnements et refuse de s'exécuter si on le lance directement (`--class=DemoDataSeeder`) ; le relancer ne crée rien de plus.
 
 ```bash
 docker compose exec app php artisan db:seed
@@ -190,7 +190,7 @@ Après connexion ou inscription, un admin arrive sur `/admin` et les autres comp
 
 Les dates sont stockées et affichées en UTC (`config/app.php`) : le découpage par jour des statistiques suit donc les jours UTC.
 
-Les codes de clés sont chiffrés avec `APP_KEY` et leur unicité repose sur `code_hash`, un HMAC du code normalisé (espaces, tirets, underscores et caractères invisibles retirés, y compris leurs variantes Unicode, puis majuscules) calculé avec cette même clé. `ABCD-1234`, `abcd 1234` et `abcd_1234` sont donc une seule et même clé.
+Les codes de clés sont chiffrés avec `APP_KEY` et leur unicité repose sur `code_hash`, un HMAC du code normalisé (seuls les lettres, leurs accents et les chiffres sont gardés, puis mis en majuscules : espaces, tirets, signe moins, soulignés, ponctuation et caractères invisibles disparaissent, variantes Unicode comprises) calculé avec cette même clé. `ABCD-1234`, `abcd 1234`, `abcd_1234` et `ABCD−1234` (signe moins) sont donc une seule et même clé.
 
 **Ne change pas `APP_KEY` sur une base contenant de vraies clés.** Les effets réels :
 

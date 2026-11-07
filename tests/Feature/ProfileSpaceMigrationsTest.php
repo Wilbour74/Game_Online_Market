@@ -161,6 +161,35 @@ class ProfileSpaceMigrationsTest extends TestCase
         );
     }
 
+    public function test_the_rollback_stops_before_any_change_when_codes_collide_in_the_legacy_column(): void
+    {
+        if (DB::getDriverName() !== 'mysql') {
+            $this->markTestSkipped('Seule la collation de MySQL confond CAFE-1 et CAFÉ-1.');
+        }
+
+        Artisan::call('migrate');
+        GamesKeys::factory()->create(['code' => 'CAFE-1']);
+        $accented = GamesKeys::factory()->create(['code' => 'CAFÉ-1']);
+
+        try {
+            Artisan::call('migrate:rollback', ['--step' => self::PROFILE_SPACE_MIGRATIONS]);
+            $this->fail('Le retour arrière aurait dû être refusé.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('Retour arrière impossible', $exception->getMessage());
+        }
+
+        // Les codes restent chiffrés et le retour arrière reste possible une fois corrigé.
+        $this->assertTrue(Schema::hasColumn('game_key', 'code_hash'));
+        $this->assertSame('CAFÉ-1', $accented->fresh()->code);
+
+        // Les migrations 3 et 4 sont déjà revenues en arrière : il en reste 2.
+        $accented->delete();
+        Artisan::call('migrate:rollback', ['--step' => 2]);
+
+        $this->assertFalse(Schema::hasColumn('game_key', 'code_hash'));
+        $this->assertSame(['CAFE-1'], DB::table('game_key')->pluck('code')->all());
+    }
+
     public function test_the_lookup_columns_are_indexed(): void
     {
         Artisan::call('migrate');

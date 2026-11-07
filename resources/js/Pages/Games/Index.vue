@@ -255,6 +255,39 @@ const validatePrices = (source) => {
 /* --- Visites ------------------------------------------------------------- */
 
 /**
+ * Lance la visite et retient ses filtres dans `sent`. Si elle échoue (erreur,
+ * exception réseau, réponse non Inertia), `sent` reprend les filtres affichés :
+ * la même demande peut repartir. Inertia 2 n'a pas de rappel `onException` par
+ * visite : une visite finie sans `onSuccess` en tient lieu. Une visite
+ * interrompue par une plus récente ne touche à rien, `sent` a déjà changé.
+ */
+const send = (query, options = {}) => {
+    const next = fingerprint(query);
+    let succeeded = false;
+
+    const forget = () => {
+        if (sent === next) {
+            sent = fingerprint(appliedQuery());
+        }
+    };
+
+    sent = next;
+    visitWithFilters('games.index', query, {
+        ...options,
+        onSuccess: (page) => {
+            succeeded = true;
+            options.onSuccess?.(page);
+        },
+        onError: forget,
+        onFinish: () => {
+            if (!succeeded) {
+                forget();
+            }
+        },
+    });
+};
+
+/**
  * Envoie les filtres du formulaire. Les visites ordinaires d'Inertia annulent
  * la précédente : la page reflète toujours le dernier choix.
  */
@@ -281,8 +314,7 @@ const apply = (source = null) => {
         return;
     }
 
-    sent = next;
-    visitWithFilters('games.index', query);
+    send(query);
 };
 
 /** Saisie en cours (recherche, prix) : rien ne part avant `apply`. */
@@ -311,12 +343,19 @@ const reset = () => {
     priceErrors.price_min = null;
     priceErrors.price_max = null;
     clearTimeout(searchTimer);
-    sent = fingerprint(toQuery(form));
 
-    visitWithFilters('games.index', {}, {
-        // Le bouton disparaît avec les filtres : le focus repart du début.
+    send(toQuery(form), {
+        // Le bouton disparaît avec les filtres : le focus repart du début, la
+        // recherche, ou le bouton « Filtres » si elle est masquée (moins de
+        // 1024 px, panneau fermé).
         onSuccess: () => nextTick(() => {
-            if (!document.activeElement || document.activeElement === document.body) {
+            if (document.activeElement && document.activeElement !== document.body) {
+                return;
+            }
+
+            if (!panelOpen.value && desktop && !desktop.matches) {
+                openButton.value?.focus();
+            } else {
                 filtersPanel.value?.focusSearch();
             }
         }),

@@ -13,8 +13,10 @@ return new class extends Migration
             $table->decimal('unit_price', 10, 2)->nullable();
         });
 
+        // Prix payé : prix affiché moins la promotion, arrondi au centime comme
+        // dans le seeder de démo.
         DB::table('products_orders')->update([
-            'unit_price' => DB::raw('COALESCE((SELECT game_key.price FROM game_key WHERE game_key.id = products_orders.game_key_id), 0)'),
+            'unit_price' => DB::raw('COALESCE((SELECT ROUND(game_key.price * (100 - COALESCE(game_key.promotion, 0)) / 100, 2) FROM game_key WHERE game_key.id = products_orders.game_key_id), 0)'),
         ]);
 
         $this->splitOrderTotalsOnUnpricedLines();
@@ -54,11 +56,11 @@ return new class extends Migration
                 ->join('game_key', 'game_key.id', '=', 'products_orders.game_key_id')
                 ->where('products_orders.order_id', $orderId)
                 ->orderBy('products_orders.id')
-                ->get(['products_orders.id', 'game_key.price']);
+                ->get(['products_orders.id', 'products_orders.unit_price', 'game_key.price']);
 
             $unpriced = $lines->whereNull('price')->values();
             $totalCents = (int) round(DB::table('orders')->where('id', $orderId)->value('total_price') * 100);
-            $pricedCents = $lines->sum(fn (object $line): int => (int) round($line->price * 100));
+            $pricedCents = $lines->whereNotNull('price')->sum(fn (object $line): int => (int) round($line->unit_price * 100));
             $remainingCents = max(0, $totalCents - $pricedCents);
 
             $share = intdiv($remainingCents, $unpriced->count());

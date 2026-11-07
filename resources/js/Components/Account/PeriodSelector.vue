@@ -1,5 +1,6 @@
 <script setup>
 import { visitWithFilters } from '@/utils/visit';
+import { ref, watch } from 'vue';
 
 const props = defineProps({
     routeName: {
@@ -10,7 +11,22 @@ const props = defineProps({
         type: [Number, String],
         required: true,
     },
+    // Phrase lue par les lecteurs d'écran après un changement de période.
+    summary: {
+        type: String,
+        default: '',
+    },
 });
+
+// Vide au chargement : une zone live n'annonce que ce qui change ensuite.
+const announced = ref('');
+
+watch(
+    () => props.period,
+    () => {
+        announced.value = props.summary;
+    },
+);
 
 const emit = defineEmits(['loading']);
 
@@ -49,5 +65,6 @@ const select = (period) => {
         >
             {{ value }} jours
         </button>
+        <p class="sr-only" aria-live="polite">{{ announced }}</p>
     </div>
 </template>

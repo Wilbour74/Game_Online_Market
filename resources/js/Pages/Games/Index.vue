@@ -232,64 +232,7 @@
                         </EmptyState>
 
                         <div v-else class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                            <article
-                                v-for="game in games.data"
-                                :key="game.id"
-                                class="overflow-hidden rounded-xl border border-white/5 bg-[#171923] shadow-lg transition hover:-translate-y-1 hover:shadow-2xl"
-                            >
-                                <div class="relative flex aspect-[4/3] items-end bg-gradient-to-br from-slate-700 to-slate-950">
-                                    <img
-                                        v-if="game.image"
-                                        :src="game.image"
-                                        :alt="`Couverture de ${game.name}`"
-                                        loading="lazy"
-                                        class="absolute inset-0 h-full w-full object-cover"
-                                    />
-                                    <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-transparent" />
-                                    <span
-                                        v-if="discountPercent(game) !== null"
-                                        class="absolute right-2 top-2 rounded bg-orange-400 px-2 py-1 text-xs font-bold text-black"
-                                    >
-                                        <span aria-hidden="true">{{ discountBadge(game) }}</span>
-                                        <span class="sr-only">{{ discountSpoken(game) }}</span>
-                                    </span>
-                                    <h2 class="relative z-10 line-clamp-2 px-3 pb-3 text-lg font-bold leading-tight">
-                                        {{ game.name }}
-                                    </h2>
-                                </div>
-
-                                <div class="p-3">
-                                    <p class="truncate text-xs text-slate-400">
-                                        {{ game.types?.map((type) => type.name).join(', ') || 'Jeu vidéo' }} · Steam
-                                    </p>
-                                    <p class="mt-2 text-xs text-slate-400">
-                                        {{ game.available_keys_count }} {{ game.available_keys_count === 1 ? 'offre' : 'offres' }}
-                                    </p>
-                                    <!-- Le prix CheapShark n'est barré que s'il est battu : sinon, un
-                                         prix barré plus bas que le prix affiché tromperait l'acheteur. -->
-                                    <div class="mt-2 flex items-baseline justify-between gap-2">
-                                        <span
-                                            v-if="discountPercent(game) !== null"
-                                            class="text-xs text-slate-400 line-through"
-                                        >
-                                            <span class="sr-only">Prix du marché : </span>
-                                            {{ formatCurrency(game.initial_price) }}
-                                        </span>
-                                        <span v-else />
-
-                                        <span
-                                            v-if="hasPrice(game.lowest_key_price)"
-                                            class="text-lg font-extrabold text-lime-400"
-                                        >
-                                            <span class="sr-only">À partir de </span>
-                                            {{ formatCurrency(game.lowest_key_price) }}
-                                        </span>
-                                        <span v-else class="text-right text-sm text-slate-400">
-                                            Aucune offre
-                                        </span>
-                                    </div>
-                                </div>
-                            </article>
+                            <GameCard v-for="game in games.data" :key="game.id" :game="game" />
                         </div>
 
                         <Pagination class="mt-8 justify-center" :paginator="games" />
@@ -309,10 +252,11 @@ import EmptyState from '@/Components/Account/EmptyState.vue';
 import FlashMessages from '@/Components/Account/FlashMessages.vue';
 import Pagination from '@/Components/Account/Pagination.vue';
 import SelectInput from '@/Components/Account/SelectInput.vue';
+import GameCard from '@/Components/Catalog/GameCard.vue';
 import Checkbox from '@/Components/Checkbox.vue';
 import FormField from '@/Components/FormField.vue';
 import InputLabel from '@/Components/InputLabel.vue';
-import { formatCurrency, formatNumber } from '@/utils/format';
+import { formatNumber } from '@/utils/format';
 import { visitWithFilters } from '@/utils/visit';
 import { Head, Link, router } from '@inertiajs/vue3';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
@@ -704,42 +648,4 @@ onBeforeUnmount(() => {
     desktop?.removeEventListener('change', onDesktopChange);
     document.body.style.overflow = '';
 });
-
-/* --- Cartes --------------------------------------------------------------- */
-
-function hasPrice(price) {
-    return price !== null && price !== undefined;
-}
-
-/**
- * Réduction par rapport au prix CheapShark, dès qu'une offre le bat : la même
- * règle que le filtre « En réduction ». Arrondie à l'entier inférieur, pour ne
- * jamais annoncer plus que la réduction réelle ; 0 veut dire moins de 1 %.
- */
-function discountPercent(game) {
-    if (!hasPrice(game.initial_price) || !hasPrice(game.lowest_key_price)) {
-        return null;
-    }
-
-    const initialPrice = Number(game.initial_price);
-    const lowestPrice = Number(game.lowest_key_price);
-
-    if (!Number.isFinite(initialPrice) || !Number.isFinite(lowestPrice) || initialPrice <= lowestPrice) {
-        return null;
-    }
-
-    return Math.floor(((initialPrice - lowestPrice) / initialPrice) * 100);
-}
-
-function discountBadge(game) {
-    const percent = discountPercent(game);
-
-    return percent >= 1 ? `-${percent} %` : '< 1 %';
-}
-
-function discountSpoken(game) {
-    const percent = discountPercent(game);
-
-    return percent >= 1 ? `Réduction de ${percent} %` : 'Réduction de moins de 1 %';
-}
 </script>

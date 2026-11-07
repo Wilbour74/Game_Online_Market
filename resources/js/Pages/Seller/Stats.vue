@@ -50,6 +50,7 @@ const loading = ref(false);
             <PeriodSelector
                 route-name="seller.stats"
                 :period="period"
+                :summary="`${formatPeriod(period)} : revenus ${formatCurrency(summary.revenue)}, ${formatNumber(summary.keys_sold)} clés vendues.`"
                 @loading="loading = $event"
             />
         </template>

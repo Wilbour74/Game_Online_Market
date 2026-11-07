@@ -7,7 +7,7 @@ import {
 } from '@/utils/format';
 import { computed } from 'vue';
 import { Bar } from 'vue-chartjs';
-import { colors, motion, tooltipStyle } from './theme';
+import { colors, motion, pointerEvents, tooltipStyle } from './theme';
 
 const props = defineProps({
     // [{ date: 'YYYY-MM-DD', revenue }]
@@ -58,6 +58,7 @@ const data = computed(() => ({
 
 const options = {
     responsive: true,
+    events: pointerEvents,
     maintainAspectRatio: false,
     animation: motion(),
     interaction: { mode: 'index', intersect: false },

@@ -2,7 +2,13 @@
 import { formatNumber, formatPercent } from '@/utils/format';
 import { computed } from 'vue';
 import { Pie } from 'vue-chartjs';
-import { capSlices, colors, motion, tooltipStyle } from './theme';
+import {
+    capSlices,
+    colors,
+    motion,
+    pointerEvents,
+    tooltipStyle,
+} from './theme';
 
 const props = defineProps({
     // [{ label, value, color }]
@@ -58,6 +64,7 @@ const data = computed(() => ({
 
 const options = {
     responsive: true,
+    events: pointerEvents,
     maintainAspectRatio: false,
     animation: motion(),
     layout: { padding: 4 },

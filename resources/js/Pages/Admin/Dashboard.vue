@@ -63,6 +63,7 @@ const hasOrders = computed(() =>
             <PeriodSelector
                 route-name="admin.dashboard"
                 :period="period"
+                :summary="`${formatPeriod(period)} : volume de ventes ${formatCurrency(summary.sales_volume)}, ${formatNumber(summary.orders_count)} commandes.`"
                 @loading="loading = $event"
             />
         </template>

@@ -120,6 +120,12 @@ export const tooltipStyle = {
     displayColors: false,
 };
 
+/*
+ * Evenements par defaut de Chart.js, sans `click` : les graphiques n'ont
+ * aucune action au clic, et l'ecouteur faisait annoncer « cliquable » par NVDA.
+ */
+export const pointerEvents = ['mousemove', 'mouseout', 'touchstart', 'touchmove'];
+
 export const motion = () =>
     window.matchMedia('(prefers-reduced-motion: reduce)').matches
         ? false

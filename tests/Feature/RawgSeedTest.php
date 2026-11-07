@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Enums\GameKeyStatus;
+use App\Enums\StatusEnum;
+use App\Enums\UserRole;
 use App\Exceptions\ExternalServiceUnavailable;
 use App\Jobs\GenerateGameKeysJob;
 use App\Jobs\ImportGamesJob;
@@ -179,16 +181,68 @@ class RawgSeedTest extends TestCase
         $this->assertSame(1, User::query()->where('email', 'admin2@ggdeals.test')->count());
     }
 
-    public function test_hand_altered_demo_data_stop_the_seed_with_an_explicit_message(): void
+    public function test_the_seed_marks_one_sold_stock_key(): void
+    {
+        $this->fakeSeedApis();
+
+        $this->seed(DatabaseSeeder::class);
+
+        $marked = GamesKeys::query()->where('code_hash', GamesKeys::hashCode(DemoDataSeeder::SEED_MARK))->sole();
+        $this->assertNull($marked->user_id);
+        $this->assertSame(GameKeyStatus::SOLD, $marked->status);
+        $this->assertTrue($marked->orders()->where('status', StatusEnum::PAID)->exists());
+    }
+
+    public function test_normal_use_of_the_site_does_not_block_a_rerun(): void
     {
         $this->fakeSeedApis();
         $this->seed(DatabaseSeeder::class);
-        Order::query()->whereHas('user', fn ($users) => $users->whereIn('email', ['refuse@ggdeals.test', 'suspendu@ggdeals.test']))->delete();
-        $orders = Order::query()->count();
 
-        $this->assertSeedFails('données de démonstration incomplètes (ventes du compte anonymisé présentes, mais aucune commande de démonstration)');
+        // Ce qu'un utilisateur ou un admin peut faire pendant une démonstration.
+        $accounts = app(UserAccountService::class);
+        User::query()->where('email', 'refuse@ggdeals.test')->sole()->update(['email' => 'remi@ggdeals.test']);
+        $suspended = User::query()->where('email', 'suspendu@ggdeals.test')->sole();
+        $suspended->update(['suspended_at' => null]);
+        $accounts->close($suspended);
+        $accounts->close(User::query()->where('email', 'vendeur@ggdeals.test')->sole());
+        $accounts->close(User::query()->where('email', 'acheteur@ggdeals.test')->sole());
+        GamesKeys::query()->whereNotNull('user_id')->where('status', GameKeyStatus::AVAILABLE)->delete();
+        $counts = $this->rowCounts();
 
-        $this->assertSame($orders, Order::query()->count());
+        $this->artisan('db:seed', ['--class' => DatabaseSeeder::class])
+            ->expectsOutputToContain('Comptes et commandes : déjà présents, rien à créer.')
+            ->assertSuccessful();
+
+        $this->assertSame($counts, $this->rowCounts());
+    }
+
+    public function test_an_anonymized_seller_from_an_older_seed_does_not_block_the_seed(): void
+    {
+        $this->fakeSeedApis();
+        $seller = User::factory()->seller()->create();
+        $key = GamesKeys::factory()->create(['user_id' => $seller->id, 'status' => GameKeyStatus::SOLD]);
+        $order = Order::factory()->create(['status' => StatusEnum::PAID, 'paid_at' => now()]);
+        $order->gameKeys()->attach($key->id, ['unit_price' => $key->price]);
+        app(UserAccountService::class)->close($seller);
+
+        $this->seed(DatabaseSeeder::class);
+
+        $this->assertGreaterThanOrEqual(61, Order::query()->count());
+        $this->assertTrue(GamesKeys::codeExists(DemoDataSeeder::SEED_MARK));
+    }
+
+    public function test_a_reused_demo_account_in_another_state_is_reported(): void
+    {
+        $this->fakeSeedApis();
+        User::factory()->create(['email' => 'admin2@ggdeals.test']);
+        User::factory()->create(['email' => 'suspendu@ggdeals.test']);
+
+        $this->artisan('db:seed', ['--class' => DatabaseSeeder::class])
+            ->expectsOutputToContain('Compte admin2@ggdeals.test repris tel quel, mais rôle user au lieu de admin')
+            ->expectsOutputToContain('Compte suspendu@ggdeals.test repris tel quel, mais non suspendu')
+            ->assertSuccessful();
+
+        $this->assertSame(UserRole::USER, User::query()->where('email', 'admin2@ggdeals.test')->sole()->role);
     }
 
     public function test_the_seed_dates_stay_coherent_just_after_midnight(): void

@@ -26,7 +26,7 @@ class GamesKeysSeeder extends Seeder
         $games = GamesSeeder::catalogue();
         if ($games->isEmpty()) {
             throw new RuntimeException(
-                'Seed interrompue : aucun catalogue de seed connu. Importe d’abord le catalogue avec php artisan db:seed (ou --class=GamesSeeder).',
+                'Seed interrompue : aucun catalogue de seed connu. La liste des jeux de la seed est gardée dans le cache : si les jeux sont en base, un php artisan cache:clear l’a effacée. Relance php artisan db:seed (ou --class=GamesSeeder).',
             );
         }
 

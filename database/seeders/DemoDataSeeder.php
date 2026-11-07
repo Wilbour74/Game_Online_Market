@@ -25,8 +25,8 @@ use RuntimeException;
  * de passe `password`.
  *
  * Tout est créé dans une seule transaction : une panne ne laisse ni compte ni
- * commande à moitié créés. Avant d'écrire, la seed vérifie si ses données sont
- * déjà là : relancer ne crée donc rien de plus.
+ * commande à moitié créés. Avant d'écrire, la seed cherche sa marque (voir
+ * SEED_MARK) : relancer ne crée donc rien de plus.
  */
 class DemoDataSeeder extends Seeder
 {
@@ -41,8 +41,13 @@ class DemoDataSeeder extends Seeder
     /** Commandes créées par un passage, dont au moins 60 dans les 90 derniers jours. */
     private const MIN_ORDERS = 66;
 
-    /** Acheteurs propres à cette version de la seed : leurs commandes la signent. */
-    private const HISTORY_ONLY_BUYERS = ['refuse@ggdeals.test', 'suspendu@ggdeals.test'];
+    /**
+     * Code fictif posé sur une clé vendue du stock : il signe un passage complet.
+     * L'application ne modifie ni ne supprime une clé vendue, et la fermeture
+     * d'un compte garde ses ventes : contrairement aux e-mails ou aux comptes
+     * anonymisés, aucune action normale du site ne peut effacer cette marque.
+     */
+    public const SEED_MARK = 'GGDEALS-DEMO-SEED-0001';
 
     private const HISTORY_DAYS = 90;
 
@@ -68,6 +73,8 @@ class DemoDataSeeder extends Seeder
 
     private int $createdOrders = 0;
 
+    private ?GamesKeys $markedKey = null;
+
     public function run(): void
     {
         $this->ensureDemoEnvironment();
@@ -84,6 +91,7 @@ class DemoDataSeeder extends Seeder
             $this->accounts();
             $this->offers();
             $this->orders();
+            $this->markedKey?->update(['code' => self::SEED_MARK]);
 
             // Par le service, pas à la main : l'anonymisation de la démo est
             // celle d'un vrai compte fermé (offres libres retirées, ventes gardées).
@@ -98,35 +106,9 @@ class DemoDataSeeder extends Seeder
         ));
     }
 
-    /**
-     * Deux traces qu'aucune action de l'application ne peut effacer : les
-     * commandes des acheteurs propres à cette version, et les ventes gardées par
-     * le compte anonymisé. Les offres ne servent pas de preuve : un vendeur peut
-     * légitimement toutes les retirer pendant une démonstration. Une seule des
-     * deux traces signale des données retouchées à la main : la seed refuse alors
-     * de compléter au hasard.
-     */
     private function alreadySeeded(): bool
     {
-        $orders = Order::query()
-            ->whereHas('user', fn ($users) => $users->whereIn('email', self::HISTORY_ONLY_BUYERS))
-            ->exists();
-        $anonymizedSales = GamesKeys::query()
-            ->where('status', GameKeyStatus::SOLD)
-            ->whereHas('user', fn ($users) => $users->whereNotNull('anonymized_at'))
-            ->whereHas('orders')
-            ->exists();
-
-        if ($orders !== $anonymizedSales) {
-            throw new RuntimeException(sprintf(
-                'Seed interrompue : données de démonstration incomplètes (%s, mais %s). '
-                .'Elles ont été modifiées à la main : réinitialise la base (voir le README) avant de relancer la seed.',
-                $orders ? 'commandes de démonstration présentes' : 'ventes du compte anonymisé présentes',
-                $orders ? 'aucune vente du compte anonymisé' : 'aucune commande de démonstration',
-            ));
-        }
-
-        return $orders;
+        return GamesKeys::codeExists(self::SEED_MARK);
     }
 
     private function loadCatalogue(): void
@@ -134,7 +116,7 @@ class DemoDataSeeder extends Seeder
         $games = GamesSeeder::catalogue();
         if ($games->isEmpty()) {
             throw new RuntimeException(
-                'Seed interrompue : aucun catalogue de seed connu. Importe d’abord le catalogue avec php artisan db:seed (ou --class=GamesSeeder).',
+                'Seed interrompue : aucun catalogue de seed connu. La liste des jeux de la seed est gardée dans le cache : si les jeux sont en base, un php artisan cache:clear l’a effacée. Relance php artisan db:seed (ou --class=GamesSeeder).',
             );
         }
 
@@ -176,7 +158,8 @@ class DemoDataSeeder extends Seeder
     }
 
     /**
-     * Les comptes d'une version précédente de la seed sont repris tels quels.
+     * Un compte déjà présent (ancienne seed, ou créé à la main) est repris tel
+     * quel ; s'il ne joue plus son rôle dans la démo, la console le signale.
      */
     private function account(
         string $firstname,
@@ -186,7 +169,12 @@ class DemoDataSeeder extends Seeder
         ?SellerStatus $sellerStatus = null,
         bool $suspended = false,
     ): void {
-        $this->users[$email] = User::query()->where('email', $email)->first() ?? User::factory()->create([
+        $existing = User::query()->where('email', $email)->first();
+        if ($existing !== null) {
+            $this->warnIfDifferent($existing, $role, $sellerStatus, $suspended);
+        }
+
+        $this->users[$email] = $existing ?? User::factory()->create([
             'name' => User::fullName($firstname, $lastname),
             'firstname' => $firstname,
             'lastname' => $lastname,
@@ -198,9 +186,30 @@ class DemoDataSeeder extends Seeder
         ]);
     }
 
+    private function warnIfDifferent(User $user, UserRole $role, ?SellerStatus $sellerStatus, bool $suspended): void
+    {
+        $differences = array_filter([
+            $user->role !== $role ? "rôle {$user->role->value} au lieu de {$role->value}" : null,
+            $user->seller_status !== $sellerStatus
+                ? sprintf('statut vendeur %s au lieu de %s', $user->seller_status->value ?? 'aucun', $sellerStatus->value ?? 'aucun')
+                : null,
+            $user->isSuspended() !== $suspended ? ($suspended ? 'non suspendu' : 'suspendu') : null,
+        ]);
+
+        if ($differences !== []) {
+            $this->warn(sprintf(
+                'Compte %s repris tel quel, mais %s : corrige-le à la main ou réinitialise la base (voir le README).',
+                $user->email,
+                implode(', ', $differences),
+            ));
+        }
+    }
+
     /**
-     * Offres encore en vente. Créées en dernier, elles arrivent en tête des
-     * listes triées par date : les retraits sont possibles dès la première page.
+     * Offres encore en vente. Créées en dernier, elles arrivent en tête de
+     * « Mes clés » de chaque vendeur : les retraits y sont possibles dès la
+     * première page. Dans la page admin « Offres », le stock ggdeals, créé
+     * juste avant, arrive en tête, et ses clés sont tout aussi retirables.
      */
     private function offers(): void
     {
@@ -310,6 +319,10 @@ class DemoDataSeeder extends Seeder
 
         $order->gameKeys()->attach($lines->all());
         $this->createdOrders++;
+
+        if ($paid) {
+            $this->markedKey ??= $keys->first(fn (GamesKeys $key): bool => $key->user_id === null);
+        }
     }
 
     /**

@@ -2,7 +2,9 @@
 
 namespace Tests\Support;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Sleep;
 
@@ -27,6 +29,7 @@ trait FakesSeedApis
      */
     protected function fakeSeedApis(int $games = 16, int $genres = 8, array $responses = []): void
     {
+        $this->freezeSeedClock('2026-11-04 12:00:00');
         config(['services.rawg.api_key' => 'test-key']);
         Sleep::fake();
         Http::preventStrayRequests();
@@ -40,6 +43,21 @@ trait FakesSeedApis
                 $this->cheapSharkGames((int) $request['steamAppID']),
             ),
         ]);
+    }
+
+    /**
+     * Les dates de la seed dépendent de l'heure : sans horloge figée, un test
+     * lancé vers minuit verrait les commandes du jour changer de jour.
+     */
+    protected function freezeSeedClock(string $now): void
+    {
+        Carbon::setTestNow($now);
+        CarbonImmutable::setTestNow($now);
+
+        $this->beforeApplicationDestroyed(function (): void {
+            Carbon::setTestNow();
+            CarbonImmutable::setTestNow();
+        });
     }
 
     /**

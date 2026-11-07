@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\GameKeyStatus;
+use App\Exceptions\ExternalServiceUnavailable;
 use App\Jobs\GenerateGameKeysJob;
 use App\Jobs\ImportGamesJob;
 use App\Models\Games;
@@ -17,9 +18,13 @@ use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\DemoDataSeeder;
 use Database\Seeders\GamesKeysSeeder;
 use Database\Seeders\GamesSeeder;
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Promise\Create;
 use Illuminate\Bus\UniqueLock;
 use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -42,6 +47,8 @@ class RawgSeedTest extends TestCase
         $this->fakeSeedApis();
 
         $this->artisan('db:seed', ['--class' => DatabaseSeeder::class])
+            ->expectsOutputToContain('Page RAWG 1 : 10 jeux retenus, 10/50 au total.')
+            ->expectsOutputToContain('Page RAWG 2 : 6 jeux retenus, 16/50 au total.')
             ->expectsOutputToContain('Catalogue : 16 jeux importés, 8 genres, en ')
             ->expectsOutputToContain('Stock ggdeals : 16 jeux à chiffrer sur CheapShark')
             ->expectsOutputToContain('(4 sans prix CheapShark, donc sans stock), en ')
@@ -81,6 +88,120 @@ class RawgSeedTest extends TestCase
         $this->assertSame(16, Games::query()->count());
         $this->assertSame(12, GamesKeys::query()->whereNull('user_id')->distinct()->count('game_id'));
         $this->assertSame(0, DB::table('jobs')->count());
+
+        // Les verrous des jobs restés en file ne sont pas relâchés par la seed.
+        $this->assertFalse((new UniqueLock($cache))->acquire(new ImportGamesJob(50, 2, 10)));
+        $this->assertFalse((new UniqueLock($cache))->acquire(new GenerateGameKeysJob(1)));
+    }
+
+    public function test_the_seed_only_prices_and_sells_the_games_it_imported(): void
+    {
+        $this->fakeSeedApis();
+        // Catalogue plus ancien, venu d'un `games:import` antérieur.
+        $older = Games::factory()->count(34)->sequence(fn ($sequence) => [
+            'licence' => 'RAWG-'.(90000 + $sequence->index),
+            'steam_id' => 90000 + $sequence->index,
+        ])->create(['updated_at' => now()->subDay()]);
+
+        $this->seed(DatabaseSeeder::class);
+
+        $this->assertCount(16, $this->cheapSharkRequests());
+        $this->assertFalse(GamesKeys::query()->whereIn('game_id', $older->modelKeys())->exists());
+
+        // Un import intercalé ne déplace pas la seed : l'étape des clés seule
+        // reste sur les jeux mémorisés.
+        Games::query()->whereKey($older->modelKeys())->update(['updated_at' => now()->addMinute()]);
+        $this->app->make(GamesKeysSeeder::class)->run();
+        $this->assertCount(32, $this->cheapSharkRequests());
+        $this->assertFalse(GamesKeys::query()->whereIn('game_id', $older->modelKeys())->exists());
+    }
+
+    public function test_the_rawg_key_never_appears_in_a_connection_failure(): void
+    {
+        $this->fakeSeedApis(responses: [
+            'api.rawg.io/api/games*' => fn ($request) => Create::rejectionFor(new ConnectException(
+                'cURL error 28: Operation timed out after 20001 milliseconds with 0 bytes received (see https://curl.haxx.se/libcurl/c/libcurl-errors.html) for '.$request->url(),
+                $request->toPsrRequest(),
+            )),
+        ]);
+        config(['services.rawg.api_key' => 'secret-rawg-key-123']);
+
+        // Côté seed.
+        try {
+            $this->seed(DatabaseSeeder::class);
+            $this->fail('La seed aurait dû s’arrêter.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('RAWG ne répond pas (page 1) : cURL error 28', $exception->getMessage());
+            $this->assertStringNotContainsString('secret-rawg-key-123', (string) $exception);
+        }
+
+        // Côté worker : ce que reçoivent les journaux et failed_jobs.
+        try {
+            (new ImportGamesJob(limit: 50))->handle(app(RawgGameImporter::class), app(SteamAppIdResolver::class));
+            $this->fail('Le job aurait dû échouer.');
+        } catch (ExternalServiceUnavailable $exception) {
+            $this->assertStringContainsString('key=***', $exception->getMessage());
+            $this->assertStringNotContainsString('secret-rawg-key-123', (string) $exception);
+        }
+    }
+
+    /**
+     * @return array<string, array{0: int}>
+     */
+    public static function existingOrders(): array
+    {
+        return ['ancienne seed' => [45], 'juste au-dessus' => [46], 'davantage' => [50], 'au-delà du minimum' => [80]];
+    }
+
+    #[DataProvider('existingOrders')]
+    public function test_existing_orders_do_not_shrink_the_seed_history(int $existing): void
+    {
+        $this->fakeSeedApis();
+        Order::factory()->count($existing)->create();
+
+        $this->seed(DatabaseSeeder::class);
+
+        $seeded = Order::query()->whereHas('user', fn ($users) => $users->where('email', 'like', '%@ggdeals.test'));
+        $this->assertGreaterThanOrEqual(60, $seeded->where('created_at', '>=', now()->subDays(90))->count());
+        $this->assertFalse(Order::query()->where('created_at', '>', now())->exists());
+        $this->assertFalse(Order::query()->where('paid_at', '>', now())->exists());
+    }
+
+    public function test_the_second_admin_alone_does_not_pass_for_a_complete_seed(): void
+    {
+        $this->fakeSeedApis();
+        User::factory()->admin()->create(['email' => 'admin2@ggdeals.test']);
+
+        $this->seed(DatabaseSeeder::class);
+
+        $this->assertGreaterThanOrEqual(60, Order::query()->count());
+        $this->assertTrue(GamesKeys::query()->whereNotNull('user_id')->where('status', GameKeyStatus::AVAILABLE)->exists());
+        $this->assertSame(1, User::query()->where('email', 'admin2@ggdeals.test')->count());
+    }
+
+    public function test_hand_altered_demo_data_stop_the_seed_with_an_explicit_message(): void
+    {
+        $this->fakeSeedApis();
+        $this->seed(DatabaseSeeder::class);
+        Order::query()->whereHas('user', fn ($users) => $users->whereIn('email', ['refuse@ggdeals.test', 'suspendu@ggdeals.test']))->delete();
+        $orders = Order::query()->count();
+
+        $this->assertSeedFails('données de démonstration incomplètes (ventes du compte anonymisé présentes, mais aucune commande de démonstration)');
+
+        $this->assertSame($orders, Order::query()->count());
+    }
+
+    public function test_the_seed_dates_stay_coherent_just_after_midnight(): void
+    {
+        $this->fakeSeedApis();
+        $this->freezeSeedClock('2026-11-04 00:05:00');
+
+        $this->seed(DatabaseSeeder::class);
+
+        $this->assertFalse(Order::query()->where('created_at', '>', now())->exists());
+        $this->assertFalse(Order::query()->where('paid_at', '>', now())->exists());
+        $this->assertFalse(Order::query()->whereColumn('paid_at', '<', 'created_at')->exists());
+        $this->assertTrue(Order::query()->where('paid_at', '>=', today())->exists());
     }
 
     public function test_outside_the_seed_the_next_import_page_still_goes_to_the_queue(): void
@@ -277,7 +398,7 @@ class RawgSeedTest extends TestCase
                 $this->app->make($seeder)->run();
                 $this->fail("{$seeder} a tourné sans catalogue.");
             } catch (RuntimeException $exception) {
-                $this->assertStringContainsString('aucun jeu RAWG en base', $exception->getMessage());
+                $this->assertStringContainsString('aucun catalogue de seed connu', $exception->getMessage());
             }
         }
 
@@ -298,6 +419,14 @@ class RawgSeedTest extends TestCase
         }
 
         $this->fail('La seed aurait dû s’arrêter.');
+    }
+
+    /**
+     * @return Collection<int, array{0: Request, 1: mixed}>
+     */
+    private function cheapSharkRequests(): Collection
+    {
+        return collect(Http::recorded())->filter(fn (array $pair): bool => str_contains($pair[0]->url(), 'cheapshark.com'));
     }
 
     /**

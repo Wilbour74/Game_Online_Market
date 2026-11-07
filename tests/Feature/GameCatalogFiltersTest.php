@@ -277,7 +277,30 @@ class GameCatalogFiltersTest extends TestCase
                 ->where('games.next_page_url', fn (string $url): bool => str_contains($url, 'search=portal')
                     && str_contains($url, 'sort=price_asc')
                     && str_contains($url, 'page=2'))
-                ->where('games.links.2.url', fn (string $url): bool => str_contains($url, 'search=portal')));
+                ->where('games.links.2.url', fn (string $url): bool => str_contains($url, 'search=portal'))
+                ->where('games.next_page_url', fn (string $url): bool => ! str_contains($url, 'unknown')));
+    }
+
+    public function test_pagination_links_carry_the_normalized_filters_only(): void
+    {
+        $action = $this->genre('Action');
+        foreach (range(1, 13) as $i) {
+            $this->game(['initial_price' => 50], [10])->types()->attach($action);
+        }
+
+        $this->get(route('games.index', ['genres' => ['ACTION'], 'price_max' => '20.00', 'in_stock' => 1, 'discounted' => 1, 'foo' => 'bar']))
+            ->assertOk()
+            ->assertInertia(function (Assert $page): void {
+                parse_str((string) parse_url($page->toArray()['props']['games']['next_page_url'], PHP_URL_QUERY), $query);
+
+                $this->assertSame([
+                    'genres' => ['action'],
+                    'price_max' => '20',
+                    'in_stock' => '1',
+                    'discounted' => '1',
+                    'page' => '2',
+                ], $query);
+            });
     }
 
     public function test_a_page_past_the_last_one_is_an_empty_page(): void
@@ -362,12 +385,14 @@ class GameCatalogFiltersTest extends TestCase
             'bornes inversées' => [['price_min' => '30', 'price_max' => '20'], 'Le prix minimum doit être inférieur ou égal au prix maximum.'],
             'genre inexistant' => [['genres' => ['nope']], 'Un des genres choisis n\'existe pas.'],
             'genres hors liste' => [['genres' => 'action'], 'Les genres choisis sont invalides.'],
-            'trop de genres' => [['genres' => array_map(fn (int $i): string => "g{$i}", range(1, 21))], 'Vous pouvez choisir 20 genres au plus.'],
+            'genre en double' => [['genres' => ['action', 'Action']], 'Un genre est choisi deux fois.'],
             'en stock à 0' => [['in_stock' => '0'], 'Le filtre « En stock » est invalide.'],
             'en stock à true' => [['in_stock' => 'true'], 'Le filtre « En stock » est invalide.'],
             'réduction à 2' => [['discounted' => '2'], 'Le filtre « En réduction » est invalide.'],
             'recherche trop longue' => [['search' => str_repeat('a', 256)], 'La recherche ne doit pas dépasser 255 caractères.'],
-            'page nulle' => [['page' => '0'], 'Le numéro de page doit être un entier positif.'],
+            'page nulle' => [['page' => '0'], 'Le numéro de page doit être un entier de 1 à 100 000.'],
+            'page non numérique' => [['page' => 'abc'], 'Le numéro de page doit être un entier de 1 à 100 000.'],
+            'page énorme' => [['page' => '9223372036854775807'], 'Le numéro de page doit être un entier de 1 à 100 000.'],
         ];
     }
 
@@ -382,6 +407,89 @@ class GameCatalogFiltersTest extends TestCase
         $this->get(route('games.index', $query))
             ->assertRedirect(route('games.index'))
             ->assertSessionHas('error', $message);
+    }
+
+    public function test_more_than_twenty_existing_genres_are_refused(): void
+    {
+        $slugs = collect(range(1, 21))->map(fn (int $i): string => $this->genre("Genre {$i}")->slug)->all();
+
+        $this->get(route('games.index', ['genres' => array_slice($slugs, 0, 20)]))->assertOk();
+
+        $this->get(route('games.index', ['genres' => $slugs]))
+            ->assertRedirect(route('games.index'))
+            ->assertSessionHas('error', 'Vous pouvez choisir 20 genres au plus.');
+    }
+
+    public function test_genre_slugs_ignore_case_and_come_back_canonical(): void
+    {
+        $genre = $this->genre('Genre 1');
+        $game = $this->game();
+        $game->types()->attach($genre);
+        $this->game();
+
+        $this->get(route('games.index', ['genres' => ['GENRE-1']]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('filters.genres', ['genre-1'])
+                ->has('games.data', 1)
+                ->where('games.data.0.id', $game->id));
+    }
+
+    public function test_a_search_made_of_spaces_only_is_no_search(): void
+    {
+        $games = [$this->game(['name' => 'Portal']), $this->game(['name' => 'Braid'])];
+
+        $this->get(route('games.index', ['search' => '    ']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('filters.search', null)
+                ->where('games.total', 2));
+
+        $this->assertSame(array_map(fn (Games $game): int => $game->id, $games), $this->ids(['search' => '   ']));
+    }
+
+    public function test_sort_by_name_ignores_case_and_breaks_ties_by_id(): void
+    {
+        $zelda = $this->game(['name' => 'Zelda']);
+        $alien = $this->game(['name' => 'alien']);
+        $braid = $this->game(['name' => 'Braid']);
+        $otherAlien = $this->game(['name' => 'Alien']);
+
+        $this->assertSame([$alien->id, $otherAlien->id, $braid->id, $zelda->id], $this->ids(['sort' => 'name_asc']));
+        $this->assertSame([$zelda->id, $braid->id, $alien->id, $otherAlien->id], $this->ids(['sort' => 'name_desc']));
+    }
+
+    public function test_discount_filter_and_sort_are_ignored_without_any_initial_price(): void
+    {
+        $withOffer = $this->game(['initial_price' => null], [10]);
+        $withoutOffer = $this->game(['initial_price' => null]);
+
+        $this->get(route('games.index', ['discounted' => 1, 'sort' => 'discount_desc']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('can_filter_discount', false)
+                ->where('filters.discounted', false)
+                ->where('filters.sort', null)
+                ->where('games.total', 2));
+
+        $this->assertSame([$withOffer->id, $withoutOffer->id], $this->ids(['discounted' => 1, 'sort' => 'discount_desc']));
+    }
+
+    public function test_price_bounds_ignore_reserved_keys_and_suspended_sellers(): void
+    {
+        $game = $this->game([], [20, 35]);
+        GamesKeys::factory()->reserved()->create(['game_id' => $game->id, 'price' => 1]);
+        GamesKeys::factory()->forSeller(User::factory()->seller()->suspended()->create())
+            ->create(['game_id' => $this->game()->id, 'price' => 2]);
+        GamesKeys::factory()->forSeller(User::factory()->seller()->suspended()->create())
+            ->create(['game_id' => $this->game()->id, 'price' => 500]);
+        $this->game([], [60]);
+
+        // Bornes des prix les plus bas par jeu : 20 (et non 35), puis 60.
+        $this->get(route('games.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('price_bounds', ['min' => 20, 'max' => 60]));
     }
 
     public function test_equal_price_bounds_are_valid(): void
@@ -412,5 +520,26 @@ class GameCatalogFiltersTest extends TestCase
         }
 
         $this->assertSame($withOneGame, $count());
+    }
+
+    public function test_the_number_of_queries_does_not_depend_on_the_number_of_genres(): void
+    {
+        $slugs = collect(range(1, 20))->map(function (int $i): string {
+            $genre = $this->genre("Genre {$i}");
+            $this->game()->types()->attach($genre);
+
+            return $genre->slug;
+        })->all();
+
+        $count = function (array $genres): int {
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            $this->get(route('games.index', ['genres' => $genres]))->assertOk();
+            DB::disableQueryLog();
+
+            return count(DB::getQueryLog());
+        };
+
+        $this->assertSame($count([$slugs[0]]), $count($slugs));
     }
 }

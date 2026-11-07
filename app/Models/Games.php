@@ -13,12 +13,13 @@ class Games extends Model
     /** @use HasFactory<GamesFactory> */
     use HasFactory;
 
-    protected $fillable = ['licence', 'name', 'image', 'steam_id'];
+    protected $fillable = ['licence', 'name', 'image', 'steam_id', 'initial_price'];
 
     protected function casts(): array
     {
         return [
             'steam_id' => 'integer',
+            'initial_price' => 'decimal:2',
         ];
     }
 

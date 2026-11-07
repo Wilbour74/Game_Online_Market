@@ -55,6 +55,9 @@ class GenerateGameKeysJob implements ShouldBeUnique, ShouldQueue
         }
 
         $keyCount = DB::transaction(function () use ($game, $priceData): int {
+            // Prix CheapShark sans majoration : le catalogue le compare aux offres.
+            $game->forceFill(['initial_price' => $priceData['price']])->save();
+
             $keys = GamesKeys::query()
                 ->where('game_id', $game->id)
                 ->whereNull('user_id')

@@ -4,6 +4,7 @@ use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\KeyController as AdminKeyController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\UserController as AdminUserController;
+use App\Http\Controllers\GamesController;
 use App\Http\Controllers\Profile\OrderController as ProfileOrderController;
 use App\Http\Controllers\Profile\SellerRequestController;
 use App\Http\Controllers\ProfileController;
@@ -54,6 +55,8 @@ Route::middleware('auth')->group(function () {
         Route::delete('/keys/{gameKey}', [AdminKeyController::class, 'destroy'])->name('keys.destroy');
     });
 });
+
+Route::get('/games', [GamesController::class, 'index'])->name('games.index');
 
 require __DIR__.'/auth.php';
 

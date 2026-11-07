@@ -8,12 +8,14 @@ use App\Jobs\ImportGamesJob;
 use App\Models\Games;
 use App\Models\GamesKeys;
 use App\Models\Order;
+use App\Models\User;
 use App\Services\CheapSharkPriceResolver;
 use App\Services\RawgGameImporter;
 use App\Services\SteamAppIdResolver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class GameCatalogTest extends TestCase
@@ -84,6 +86,7 @@ class GameCatalogTest extends TestCase
         $this->assertGreaterThanOrEqual(5, $keys->count());
         $this->assertLessThanOrEqual(10, $keys->count());
         $this->assertSame('10.99', $keys->first()->price);
+        $this->assertSame('9.99', $game->fresh()->initial_price);
         $this->assertTrue($keys->every(fn (GamesKeys $key): bool => $key->user_id === null
             && $key->status === GameKeyStatus::AVAILABLE
             && preg_match('/^[A-Z0-9]{32}$/', $key->code) === 1));
@@ -110,5 +113,63 @@ class GameCatalogTest extends TestCase
         (new GenerateGameKeysJob($game->id))->handle(app(CheapSharkPriceResolver::class));
 
         $this->assertSame('50.00', $attached->fresh()->price);
+    }
+
+    public function test_catalog_counts_offers_on_sale_and_shows_the_lowest_paid_price(): void
+    {
+        $this->withoutVite();
+        $game = Games::factory()->create(['initial_price' => '59.99']);
+        $seller = User::factory()->seller()->create();
+        $suspended = User::factory()->seller()->suspended()->create();
+
+        GamesKeys::factory()->create(['game_id' => $game->id, 'price' => 24.99]);
+        // 30 € avec 50 % de promotion : 15 € payés, l'offre la moins chère.
+        GamesKeys::factory()->forSeller($seller)->create(['game_id' => $game->id, 'price' => 30, 'promotion' => 50]);
+        GamesKeys::factory()->forSeller($seller)->create(['game_id' => $game->id, 'price' => 18.50]);
+        // Ni en vente ni comptées : clés réservée, vendue, ou d'un vendeur suspendu.
+        GamesKeys::factory()->reserved()->create(['game_id' => $game->id, 'price' => 1]);
+        GamesKeys::factory()->sold()->create(['game_id' => $game->id, 'price' => 1]);
+        GamesKeys::factory()->forSeller($suspended)->create(['game_id' => $game->id, 'price' => 1]);
+
+        $this->get(route('games.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Games/Index')
+                ->where('games.data.0.id', $game->id)
+                ->where('games.data.0.initial_price', '59.99')
+                ->where('games.data.0.available_keys_count', 3)
+                ->where('games.data.0.lowest_key_price', fn ($price): bool => (float) $price === 15.0));
+    }
+
+    public function test_a_game_without_offer_has_no_price(): void
+    {
+        $this->withoutVite();
+        $game = Games::factory()->create(['initial_price' => null]);
+        GamesKeys::factory()->sold()->create(['game_id' => $game->id]);
+
+        $this->get(route('games.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('games.data.0.available_keys_count', 0)
+                ->where('games.data.0.lowest_key_price', null));
+    }
+
+    public function test_catalog_paginates_games_in_a_stable_order(): void
+    {
+        $this->withoutVite();
+        $games = Games::factory()->count(11)->create();
+
+        $this->get(route('games.index', ['page' => 2]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Games/Index')
+                ->where('games.current_page', 2)
+                ->where('games.per_page', 10)
+                ->where('games.total', 11)
+                ->has('games.data', 1)
+                ->where('games.data.0.id', $games->last()->id)
+                ->where('games.links.1.label', '1')
+                ->where('games.links.2.label', '2')
+                ->where('games.links.2.active', true));
     }
 }

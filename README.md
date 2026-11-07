@@ -83,6 +83,25 @@ Sans DSN, rien n'est envoyé (c'est le cas des tests et de la CI). Les e-mails d
 
 ## Commandes utiles
 
+### Développement frontend sans rebuild
+
+Pour que Vite surveille les fichiers et actualise le navigateur automatiquement, démarre le serveur de développement dans un terminal dédié :
+
+```bash
+docker compose up -d
+docker compose exec app npm run dev
+```
+
+Laisse ce terminal ouvert pendant que tu développes, puis ouvre l'application sur [http://localhost:8000](http://localhost:8000). Les modifications dans `resources/js/` et `resources/css/` sont prises en compte sans lancer `npm run build`. Arrête Vite avec `Ctrl+C` ; le build reste nécessaire avant un déploiement.
+
+### REPL Laravel
+
+Pour tester du code avec les modèles et services de l'application :
+
+```bash
+docker compose exec app php artisan tinker
+```
+
 ```bash
 # Démarrer tous les services
 docker compose up -d
@@ -129,7 +148,7 @@ En local uniquement, la commande suivante ajoute en file un job par jeu posséda
 docker compose run --rm app php artisan games:generate-keys
 ```
 
-La commande place un job dans la file pour chaque jeu ayant un Steam AppID. Pour chaque jeu, le job demande à CheapShark le prix le plus bas associé à cet AppID, puis calcule le prix enregistré avec une marge de 10 % (`prix CheapShark × 1,10`, arrondi à deux décimales). Il crée entre 5 et 10 lignes dans `game_key`, avec le `game_id`, le `price` et un code alphanumérique aléatoire de 32 caractères. Le code est une chaîne fictive : CheapShark ne fournit pas de clés d’activation Steam et ces codes ne peuvent pas activer de jeu. La table n’ajoute pas de colonnes de devise, de statut démo/actif, de slot ou d’identifiant CheapShark; les colonnes fonctionnelles déjà utilisées par l’application (statut, utilisateur, promotion et timestamps) restent présentes.
+La commande place un job dans la file pour chaque jeu ayant un Steam AppID. Pour chaque jeu, le job demande à CheapShark le prix le plus bas associé à cet AppID, puis calcule le prix enregistré avec une marge de 10 % (`prix CheapShark × 1,10`, arrondi à deux décimales). Il enregistre aussi ce prix CheapShark, sans majoration, dans `games.initial_price` : le catalogue (`/games`) le barre quand une offre est moins chère. Il crée entre 5 et 10 lignes dans `game_key`, avec le `game_id`, le `price` et un code alphanumérique aléatoire de 32 caractères. Le code est une chaîne fictive : CheapShark ne fournit pas de clés d’activation Steam et ces codes ne peuvent pas activer de jeu. La table n’ajoute pas de colonnes de devise, de statut démo/actif, de slot ou d’identifiant CheapShark; les colonnes fonctionnelles déjà utilisées par l’application (statut, utilisateur, promotion et timestamps) restent présentes.
 
 Si la commande est relancée, les codes disponibles (sans utilisateur assigné et au statut `available`) sont conservés et leur prix est actualisé; si le jeu n’a pas encore d’inventaire, 5 à 10 codes sont créés. Si CheapShark n’a aucun prix exploitable pour un jeu, aucune ligne n’est créée pour celui-ci. L’appel à CheapShark est limité en fréquence. La génération est réservée aux environnements `local` et `testing`; elle échoue en production. Ces données servent uniquement au développement et ne doivent pas être vendues ni présentées comme de vraies clés.
 

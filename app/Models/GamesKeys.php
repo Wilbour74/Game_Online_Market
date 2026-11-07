@@ -113,10 +113,11 @@ class GamesKeys extends Model
 
     /**
      * Prix payé, promotion déduite : même calcul que `unit_price` à la commande.
+     * Colonnes qualifiées : l'expression reste juste dans une jointure.
      */
     public static function paidPriceSql(): string
     {
-        return 'ROUND(price * (100 - COALESCE(promotion, 0)) / 100, 2)';
+        return 'ROUND(game_key.price * (100 - COALESCE(game_key.promotion, 0)) / 100, 2)';
     }
 
     public function game(): BelongsTo

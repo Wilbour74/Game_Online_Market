@@ -21,7 +21,8 @@
                         v-if="discountPercent(game) !== null"
                         class="absolute right-2 top-2 rounded bg-orange-400 px-2 py-1 text-xs font-bold text-black"
                     >
-                        -{{ discountPercent(game) }} %
+                        <span aria-hidden="true">{{ discountBadge(game) }}</span>
+                        <span class="sr-only">{{ discountSpoken(game) }}</span>
                     </span>
                     <h2 class="relative z-10 line-clamp-2 px-3 pb-3 text-lg font-bold leading-tight">
                         {{ game.name }}
@@ -110,7 +111,11 @@ function hasPrice(price) {
     return price !== null && price !== undefined;
 }
 
-/** Réduction par rapport au prix CheapShark, seulement quand une offre le bat. */
+/**
+ * Réduction par rapport au prix CheapShark, dès qu'une offre le bat : la même
+ * règle que le filtre « En réduction ». Arrondie à l'entier inférieur, pour ne
+ * jamais annoncer plus que la réduction réelle ; 0 veut dire moins de 1 %.
+ */
 function discountPercent(game) {
     if (!hasPrice(game.initial_price) || !hasPrice(game.lowest_key_price)) {
         return null;
@@ -123,10 +128,19 @@ function discountPercent(game) {
         return null;
     }
 
-    const percent = Math.round(((initialPrice - lowestPrice) / initialPrice) * 100);
+    return Math.floor(((initialPrice - lowestPrice) / initialPrice) * 100);
+}
 
-    // Moins de 1 % : un badge « -0 % » n'aurait pas de sens.
-    return percent >= 1 ? percent : null;
+function discountBadge(game) {
+    const percent = discountPercent(game);
+
+    return percent >= 1 ? `-${percent} %` : '< 1 %';
+}
+
+function discountSpoken(game) {
+    const percent = discountPercent(game);
+
+    return percent >= 1 ? `Réduction de ${percent} %` : 'Réduction de moins de 1 %';
 }
 
 defineProps({

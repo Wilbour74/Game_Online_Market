@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Events\RawgImportPageProcessed;
 use App\Exceptions\ExternalServiceUnavailable;
 use App\Jobs\ImportGamesJob;
 use App\Models\Games;
@@ -9,7 +10,9 @@ use Carbon\CarbonInterface;
 use Database\Seeders\Concerns\SeedsDemoData;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use RuntimeException;
 
 /**
@@ -27,6 +30,13 @@ class GamesSeeder extends Seeder
     public const MIN_GAMES = 12;
 
     public const MIN_GENRES = 6;
+
+    /**
+     * Identifiants des jeux importés par le dernier passage de la seed : les clés
+     * et les commandes portent sur eux seuls, même si la base contient un
+     * catalogue plus large ou si un autre import a eu lieu depuis.
+     */
+    private const CATALOGUE_CACHE_KEY = 'seed:rawg-game-ids';
 
     public function run(): void
     {
@@ -48,12 +58,22 @@ class GamesSeeder extends Seeder
         $importStartedAt = now()->startOfSecond();
         $this->info("Catalogue : import RAWG de {$limit} jeux au plus, chacun vérifié sur Steam…");
 
+        // Aucun autre écouteur de cet événement : il est retiré à la fin pour
+        // ne pas répéter la progression si la seed est relancée dans le même processus.
+        Event::listen(RawgImportPageProcessed::class, fn (RawgImportPageProcessed $event) => $this->command?->line(sprintf(
+            '  Page RAWG %d : %d jeux retenus, %d/%d au total.',
+            $event->page,
+            $event->pageImported,
+            $event->totalImported,
+            $event->limit,
+        )));
+
         try {
-            // dispatchSync exécute l'import et ses pages suivantes dans ce
-            // processus, sans worker ni verrou ShouldBeUnique.
-            ImportGamesJob::dispatchSync($limit);
+            ImportGamesJob::runInline($limit);
         } catch (ExternalServiceUnavailable $exception) {
             throw $this->serviceDown($exception);
+        } finally {
+            Event::forget(RawgImportPageProcessed::class);
         }
 
         $gameIds = $this->importedSince($importStartedAt);
@@ -77,6 +97,8 @@ class GamesSeeder extends Seeder
             ));
         }
 
+        Cache::forever(self::CATALOGUE_CACHE_KEY, $gameIds);
+
         $this->info(sprintf(
             'Catalogue : %d jeux importés, %d genres, en %s.',
             count($gameIds),
@@ -86,9 +108,8 @@ class GamesSeeder extends Seeder
     }
 
     /**
-     * Jeux de la seed : les derniers jeux RAWG mis à jour, donc ceux du dernier
-     * import. Un catalogue plus large venu de `games:import` n'est ni chiffré
-     * ni vendu en entier : la seed deviendrait très longue.
+     * Jeux importés par le dernier passage de GamesSeeder. Vide si le catalogue
+     * de la seed n'a jamais été importé, ou si le cache a été vidé depuis.
      *
      * @return Collection<int, Games>
      */
@@ -96,14 +117,10 @@ class GamesSeeder extends Seeder
     {
         return Games::query()
             ->with('types:id')
-            ->where('licence', 'like', 'RAWG-%')
+            ->whereKey(Cache::get(self::CATALOGUE_CACHE_KEY, []))
             ->whereNotNull('steam_id')
-            ->orderByDesc('updated_at')
-            ->orderByDesc('id')
-            ->limit(self::limit())
-            ->get()
-            ->sortBy('id')
-            ->values();
+            ->orderBy('id')
+            ->get();
     }
 
     public static function limit(): int

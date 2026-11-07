@@ -33,7 +33,7 @@ trait SeedsDemoData
 
         return new RuntimeException(
             "Seed interrompue, {$exception->service} est indisponible : {$exception->getMessage()} {$hint} "
-            ."Aucun compte ni commande n'a été créé ; les jeux déjà importés seront réutilisés à la relance de php artisan db:seed.",
+            ."Aucun compte ni commande n'a été créé par ce passage ; les jeux déjà importés seront réutilisés à la relance de php artisan db:seed.",
             previous: $exception,
         );
     }

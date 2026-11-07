@@ -25,14 +25,12 @@ use RuntimeException;
  * de passe `password`.
  *
  * Tout est créé dans une seule transaction : une panne ne laisse ni compte ni
- * commande à moitié créés, et la présence du dernier compte ajouté par cette
- * version de la seed prouve que le reste est là. Relancer ne crée donc rien de plus.
+ * commande à moitié créés. Avant d'écrire, la seed vérifie si ses données sont
+ * déjà là : relancer ne crée donc rien de plus.
  */
 class DemoDataSeeder extends Seeder
 {
     use SeedsDemoData;
-
-    private const COMPLETION_MARKER = 'admin2@ggdeals.test';
 
     /**
      * Le stock est vendu au prix CheapShark majoré de 10 % par GenerateGameKeysJob :
@@ -40,7 +38,11 @@ class DemoDataSeeder extends Seeder
      */
     private const STOCK_MARGIN = 1.10;
 
+    /** Commandes créées par un passage, dont au moins 60 dans les 90 derniers jours. */
     private const MIN_ORDERS = 66;
+
+    /** Acheteurs propres à cette version de la seed : leurs commandes la signent. */
+    private const HISTORY_ONLY_BUYERS = ['refuse@ggdeals.test', 'suspendu@ggdeals.test'];
 
     private const HISTORY_DAYS = 90;
 
@@ -64,11 +66,13 @@ class DemoDataSeeder extends Seeder
 
     private int $sellerKeyCount = 0;
 
+    private int $createdOrders = 0;
+
     public function run(): void
     {
         $this->ensureDemoEnvironment();
 
-        if (User::query()->where('email', self::COMPLETION_MARKER)->exists()) {
+        if ($this->alreadySeeded()) {
             $this->info('Comptes et commandes : déjà présents, rien à créer.');
 
             return;
@@ -89,9 +93,40 @@ class DemoDataSeeder extends Seeder
         $this->info(sprintf(
             'Comptes et commandes : %d comptes, %d commandes, %d clés de vendeurs.',
             count($this->users),
-            Order::query()->count(),
+            $this->createdOrders,
             GamesKeys::query()->whereNotNull('user_id')->count(),
         ));
+    }
+
+    /**
+     * Deux traces qu'aucune action de l'application ne peut effacer : les
+     * commandes des acheteurs propres à cette version, et les ventes gardées par
+     * le compte anonymisé. Les offres ne servent pas de preuve : un vendeur peut
+     * légitimement toutes les retirer pendant une démonstration. Une seule des
+     * deux traces signale des données retouchées à la main : la seed refuse alors
+     * de compléter au hasard.
+     */
+    private function alreadySeeded(): bool
+    {
+        $orders = Order::query()
+            ->whereHas('user', fn ($users) => $users->whereIn('email', self::HISTORY_ONLY_BUYERS))
+            ->exists();
+        $anonymizedSales = GamesKeys::query()
+            ->where('status', GameKeyStatus::SOLD)
+            ->whereHas('user', fn ($users) => $users->whereNotNull('anonymized_at'))
+            ->whereHas('orders')
+            ->exists();
+
+        if ($orders !== $anonymizedSales) {
+            throw new RuntimeException(sprintf(
+                'Seed interrompue : données de démonstration incomplètes (%s, mais %s). '
+                .'Elles ont été modifiées à la main : réinitialise la base (voir le README) avant de relancer la seed.',
+                $orders ? 'commandes de démonstration présentes' : 'ventes du compte anonymisé présentes',
+                $orders ? 'aucune vente du compte anonymisé' : 'aucune commande de démonstration',
+            ));
+        }
+
+        return $orders;
     }
 
     private function loadCatalogue(): void
@@ -99,7 +134,7 @@ class DemoDataSeeder extends Seeder
         $games = GamesSeeder::catalogue();
         if ($games->isEmpty()) {
             throw new RuntimeException(
-                'Seed interrompue : aucun jeu RAWG en base. Importe d’abord le catalogue avec php artisan db:seed (ou --class=GamesSeeder).',
+                'Seed interrompue : aucun catalogue de seed connu. Importe d’abord le catalogue avec php artisan db:seed (ou --class=GamesSeeder).',
             );
         }
 
@@ -137,7 +172,7 @@ class DemoDataSeeder extends Seeder
         $this->account('Diane', 'Débutante', 'debutant@ggdeals.test', UserRole::SELLER, SellerStatus::APPROVED);
         $this->account('Omar', 'Ancien', 'ancien.vendeur@ggdeals.test', UserRole::SELLER, SellerStatus::APPROVED);
         $this->account('Ada', 'Admin', 'admin@ggdeals.test', UserRole::ADMIN);
-        $this->account('Hugo', 'Admin', self::COMPLETION_MARKER, UserRole::ADMIN);
+        $this->account('Hugo', 'Admin', 'admin2@ggdeals.test', UserRole::ADMIN);
     }
 
     /**
@@ -232,9 +267,11 @@ class DemoDataSeeder extends Seeder
         $buyers = collect(['acheteur', 'client', 'candidat', 'refuse', 'suspendu', 'acheteur'])
             ->map(fn (string $name): User => $this->users["{$name}@ggdeals.test"]);
         $owners = [$this->users['vendeur@ggdeals.test'], $this->users['vendeuse@ggdeals.test'], null];
-        $missing = self::MIN_ORDERS - Order::query()->count();
+        // Seules comptent les commandes de ce passage : une base qui en contient
+        // déjà, d'une ancienne seed par exemple, ne doit pas réduire l'historique.
+        $missing = self::MIN_ORDERS - $this->createdOrders;
 
-        foreach (range(0, $missing - 1) as $index) {
+        for ($index = 0; $index < $missing; $index++) {
             $day = 1 + intdiv($index * (self::HISTORY_DAYS - 1), $missing);
             $lines = collect(range(1, random_int(1, 3)))->map(fn (): ?User => $owners[array_rand($owners)])->all();
 
@@ -272,6 +309,7 @@ class DemoDataSeeder extends Seeder
         ]);
 
         $order->gameKeys()->attach($lines->all());
+        $this->createdOrders++;
     }
 
     /**

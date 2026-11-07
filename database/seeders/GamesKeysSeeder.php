@@ -26,7 +26,7 @@ class GamesKeysSeeder extends Seeder
         $games = GamesSeeder::catalogue();
         if ($games->isEmpty()) {
             throw new RuntimeException(
-                'Seed interrompue : aucun jeu RAWG en base. Importe d’abord le catalogue avec php artisan db:seed (ou --class=GamesSeeder).',
+                'Seed interrompue : aucun catalogue de seed connu. Importe d’abord le catalogue avec php artisan db:seed (ou --class=GamesSeeder).',
             );
         }
 
@@ -43,10 +43,10 @@ class GamesKeysSeeder extends Seeder
 
         try {
             foreach ($games as $game) {
-                // dispatchSync : le job tourne ici, sans worker. Il ne prend pas
-                // le verrou ShouldBeUnique, qu'un job resté en file détiendrait
-                // jusqu'à 24 h et qui sauterait le jeu en silence.
-                GenerateGameKeysJob::dispatchSync($game->id);
+                // handle() appelé ici, sans worker : un job resté en file garde
+                // son verrou ShouldBeUnique (jusqu'à 24 h) sans faire sauter le
+                // jeu, et ce verrou n'est pas relâché comme le ferait dispatchSync.
+                app()->call([new GenerateGameKeysJob($game->id), 'handle']);
                 $bar?->advance();
             }
         } catch (ExternalServiceUnavailable $exception) {

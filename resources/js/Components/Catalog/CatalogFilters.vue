@@ -54,6 +54,10 @@ const emit = defineEmits([
 ]);
 
 const GENRES_SHOWN = 8;
+// Limite du serveur (`CatalogRequest::MAX_GENRES`) : au-delà, la requête
+// serait refusée et tous les filtres perdus.
+const MAX_GENRES = 20;
+const GENRES_LIMIT_ID = 'genres-limite';
 
 /* --- Genres --------------------------------------------------------------- */
 
@@ -64,6 +68,10 @@ const allGenresShown = ref(
 const visibleGenres = computed(() =>
     allGenresShown.value ? props.genres : props.genres.slice(0, GENRES_SHOWN),
 );
+
+const genresLimitReached = computed(() => props.form.genres.length >= MAX_GENRES);
+
+const genreDisabled = (slug) => genresLimitReached.value && !props.form.genres.includes(slug);
 
 const genreRefs = [];
 const setGenreRef = (index, el) => {
@@ -164,17 +172,28 @@ defineExpose({
             <fieldset v-if="genres.length > 0">
                 <legend class="text-sm font-medium text-gg-soft">Genres</legend>
 
+                <p
+                    v-if="genresLimitReached"
+                    :id="GENRES_LIMIT_ID"
+                    class="mt-2 text-sm text-gg-soft"
+                >
+                    20 genres au plus : décochez-en un pour en choisir un autre.
+                </p>
+
                 <ul id="liste-genres" class="mt-2 space-y-1">
                     <li v-for="(genre, index) in visibleGenres" :key="genre.slug">
                         <label
                             :for="`genre-${genre.slug}`"
-                            class="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-gg-ink"
+                            class="flex min-h-11 items-center gap-3 text-sm"
+                            :class="genreDisabled(genre.slug) ? 'cursor-not-allowed text-gg-faint' : 'cursor-pointer text-gg-ink'"
                         >
                             <Checkbox
                                 :id="`genre-${genre.slug}`"
                                 :ref="(el) => setGenreRef(index, el)"
                                 :checked="form.genres"
                                 :value="genre.slug"
+                                :disabled="genreDisabled(genre.slug)"
+                                :aria-describedby="genresLimitReached ? GENRES_LIMIT_ID : undefined"
                                 @update:checked="(value) => emit('update', 'genres', value)"
                             />
                             {{ genre.name }}

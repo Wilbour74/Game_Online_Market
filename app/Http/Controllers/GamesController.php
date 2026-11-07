@@ -20,7 +20,8 @@ class GamesController extends Controller
 
     public function index(CatalogRequest $request): Response
     {
-        $filters = $request->filters();
+        $canFilterDiscount = Games::query()->whereNotNull('initial_price')->exists();
+        $filters = $this->withoutUnavailableDiscount($request->filters(), $canFilterDiscount);
 
         $games = $this->catalog()
             ->with('types')
@@ -41,7 +42,8 @@ class GamesController extends Controller
             ->tap(fn (Builder $query) => $this->sort($query, $filters['sort']))
             // Au-delà de la dernière page : page vide, comme `paginate` par défaut.
             ->paginate(self::PER_PAGE)
-            ->withQueryString();
+            // Seulement les filtres validés : un paramètre inconnu ne se propage pas.
+            ->appends($this->query($filters));
 
         return Inertia::render('Games/Index', [
             'games' => $games,
@@ -50,9 +52,51 @@ class GamesController extends Controller
                 ->whereHas('games')
                 ->orderBy('name')
                 ->get(['slug', 'name']),
-            'can_filter_discount' => Games::query()->whereNotNull('initial_price')->exists(),
+            'can_filter_discount' => $canFilterDiscount,
             'price_bounds' => $this->priceBounds(),
         ]);
+    }
+
+    /**
+     * Sans aucun `initial_price`, la page ne propose ni le filtre « En réduction »
+     * ni le tri par réduction : une URL qui les demande quand même est servie
+     * sans eux, plutôt que par une liste vide impossible à réinitialiser.
+     *
+     * @param  array{search: ?string, genres: list<string>, price_min: ?float, price_max: ?float, in_stock: bool, discounted: bool, sort: ?string}  $filters
+     * @return array{search: ?string, genres: list<string>, price_min: ?float, price_max: ?float, in_stock: bool, discounted: bool, sort: ?string}
+     */
+    private function withoutUnavailableDiscount(array $filters, bool $canFilterDiscount): array
+    {
+        if ($canFilterDiscount) {
+            return $filters;
+        }
+
+        $filters['discounted'] = false;
+
+        if ($filters['sort'] === 'discount_desc') {
+            $filters['sort'] = null;
+        }
+
+        return $filters;
+    }
+
+    /**
+     * Paramètres d'URL des filtres normalisés, pour les liens de pagination.
+     *
+     * @param  array{search: ?string, genres: list<string>, price_min: ?float, price_max: ?float, in_stock: bool, discounted: bool, sort: ?string}  $filters
+     * @return array<string, string|int|float|list<string>>
+     */
+    private function query(array $filters): array
+    {
+        return array_filter([
+            'search' => $filters['search'],
+            'genres' => $filters['genres'] === [] ? null : $filters['genres'],
+            'price_min' => $filters['price_min'],
+            'price_max' => $filters['price_max'],
+            'in_stock' => $filters['in_stock'] ? 1 : null,
+            'discounted' => $filters['discounted'] ? 1 : null,
+            'sort' => $filters['sort'],
+        ], fn (mixed $value): bool => $value !== null);
     }
 
     /**
@@ -92,8 +136,10 @@ class GamesController extends Controller
     private function sort(Builder $query, ?string $sort): void
     {
         match ($sort) {
-            'name_asc' => $query->orderBy('games.name')->orderBy('games.id'),
-            'name_desc' => $query->orderByDesc('games.name')->orderBy('games.id'),
+            // En minuscules : SQLite compare sinon en binaire (« Zelda » avant
+            // « alien »), alors que la collation MySQL ignore la casse.
+            'name_asc' => $query->orderByRaw('LOWER(games.name) asc')->orderBy('games.id'),
+            'name_desc' => $query->orderByRaw('LOWER(games.name) desc')->orderBy('games.id'),
             'price_asc' => $this->nullsLast($query, 'offers.lowest_key_price', 'asc'),
             'price_desc' => $this->nullsLast($query, 'offers.lowest_key_price', 'desc'),
             'discount_desc' => $this->nullsLast($query, self::DISCOUNT_SQL, 'desc'),

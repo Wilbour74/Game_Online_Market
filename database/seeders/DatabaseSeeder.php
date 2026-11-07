@@ -2,30 +2,26 @@
 
 namespace Database\Seeders;
 
-use App\Models\User;
+use Database\Seeders\Concerns\SeedsDemoData;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 
 class DatabaseSeeder extends Seeder
 {
-    use WithoutModelEvents;
+    use SeedsDemoData, WithoutModelEvents;
 
     /**
-     * Seed the application's database.
+     * Chaque étape s'appuie sur la précédente : catalogue RAWG, stock ggdeals,
+     * puis comptes, offres des vendeurs et commandes.
      */
     public function run(): void
     {
-        // User::factory(10)->create();
+        $this->ensureDemoEnvironment();
 
-        if (! User::query()->where('email', 'test@example.com')->exists()) {
-            User::factory()->create([
-                'name' => 'Test User',
-                'email' => 'test@example.com',
-            ]);
-        }
-
-        if (app()->environment(['local', 'testing'])) {
-            $this->call(DemoDataSeeder::class);
-        }
+        $this->call([
+            GamesSeeder::class,
+            GamesKeysSeeder::class,
+            DemoDataSeeder::class,
+        ]);
     }
 }

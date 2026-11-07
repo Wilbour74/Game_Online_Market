@@ -2,9 +2,10 @@
 
 namespace App\Services;
 
+use App\Exceptions\ExternalServiceUnavailable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
-use RuntimeException;
+use Illuminate\Support\Sleep;
 
 class CheapSharkPriceResolver
 {
@@ -15,7 +16,7 @@ class CheapSharkPriceResolver
     {
         $delay = (int) config('services.cheapshark.request_delay_ms', 1100);
         if ($delay > 0) {
-            usleep($delay * 1000);
+            Sleep::for($delay)->milliseconds();
         }
 
         try {
@@ -28,22 +29,25 @@ class CheapSharkPriceResolver
                     'limit' => 1,
                 ]);
         } catch (ConnectionException $exception) {
-            throw new RuntimeException(
-                "CheapShark lookup failed for Steam AppID {$steamAppId}.",
-                previous: $exception,
+            throw new ExternalServiceUnavailable(
+                'CheapShark',
+                "CheapShark ne répond pas (Steam AppID {$steamAppId}).",
+                $exception,
             );
         }
 
         if ($response->failed()) {
-            throw new RuntimeException(
-                "CheapShark returned HTTP {$response->status()} for Steam AppID {$steamAppId}.",
+            throw new ExternalServiceUnavailable(
+                'CheapShark',
+                "CheapShark a répondu HTTP {$response->status()} (Steam AppID {$steamAppId}).",
             );
         }
 
         $games = $response->json();
         if (! is_array($games) || ! array_is_list($games)) {
-            throw new RuntimeException(
-                "CheapShark returned an invalid game list for Steam AppID {$steamAppId}.",
+            throw new ExternalServiceUnavailable(
+                'CheapShark',
+                "CheapShark a renvoyé une liste de jeux invalide (Steam AppID {$steamAppId}).",
             );
         }
 

@@ -12,167 +12,23 @@
             <div class="lg:grid lg:grid-cols-[16rem_minmax(0,1fr)] lg:items-start lg:gap-8">
                 <!-- Une seule liste de filtres : colonne à partir de 1024 px, panneau
                      modal en dessous. Le panneau garde le focus tant qu'il est ouvert. -->
-                <aside
-                    id="filtres-catalogue"
-                    ref="panel"
-                    aria-labelledby="filtres-titre"
-                    :role="panelOpen ? 'dialog' : undefined"
-                    :aria-modal="panelOpen ? 'true' : undefined"
-                    :class="panelOpen
-                        ? 'fixed inset-0 z-40 flex flex-col bg-gg-bg'
-                        : 'hidden lg:block'"
-                    @keydown="onPanelKeydown"
-                >
-                    <div
-                        class="space-y-6"
-                        :class="panelOpen
-                            ? 'flex-1 overflow-y-auto px-4 py-6'
-                            : 'rounded-xl border border-white/5 bg-[#171923] p-4'"
-                    >
-                        <h2
-                            id="filtres-titre"
-                            ref="panelTitle"
-                            tabindex="-1"
-                            class="text-lg font-bold focus:outline-none"
-                        >
-                            Filtres
-                        </h2>
-
-                        <form role="search" @submit.prevent="apply()">
-                            <FormField
-                                id="recherche-jeu"
-                                ref="searchField"
-                                v-model="form.search"
-                                label="Rechercher un jeu"
-                                type="search"
-                                autocomplete="off"
-                                maxlength="255"
-                                @input="scheduleSearch"
-                            />
-                            <button
-                                v-if="form.search !== ''"
-                                type="button"
-                                class="gg-link mt-1"
-                                @click="clearSearch"
-                            >
-                                Effacer
-                                <span class="sr-only">la recherche</span>
-                            </button>
-                        </form>
-
-                        <fieldset v-if="genres.length > 0">
-                            <legend class="text-sm font-medium text-gg-soft">Genres</legend>
-
-                            <ul id="liste-genres" class="mt-2 space-y-1">
-                                <li v-for="(genre, index) in visibleGenres" :key="genre.slug">
-                                    <label
-                                        :for="`genre-${genre.slug}`"
-                                        class="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-gg-ink"
-                                    >
-                                        <Checkbox
-                                            :id="`genre-${genre.slug}`"
-                                            :ref="(el) => setGenreRef(index, el)"
-                                            :checked="form.genres"
-                                            :value="genre.slug"
-                                            @update:checked="(value) => update('genres', value)"
-                                        />
-                                        {{ genre.name }}
-                                    </label>
-                                </li>
-                            </ul>
-
-                            <button
-                                v-if="genres.length > GENRES_SHOWN"
-                                type="button"
-                                class="gg-link"
-                                aria-controls="liste-genres"
-                                :aria-expanded="allGenresShown ? 'true' : 'false'"
-                                @click="toggleGenres"
-                            >
-                                {{ allGenresShown ? 'Voir moins de genres' : `Voir tous les genres (${genres.length})` }}
-                            </button>
-                        </fieldset>
-
-                        <fieldset>
-                            <legend class="text-sm font-medium text-gg-soft">Prix le plus bas</legend>
-
-                            <div class="mt-2 grid grid-cols-2 gap-3">
-                                <FormField
-                                    id="prix-min"
-                                    v-model="form.price_min"
-                                    label="Prix min (€)"
-                                    type="number"
-                                    inputmode="decimal"
-                                    min="0"
-                                    max="9999.99"
-                                    step="0.01"
-                                    :placeholder="pricePlaceholder(price_bounds?.min, Math.floor)"
-                                    :error="priceErrors.price_min"
-                                    @keydown.enter.prevent="apply('price_min')"
-                                    @change="apply('price_min')"
-                                />
-                                <FormField
-                                    id="prix-max"
-                                    v-model="form.price_max"
-                                    label="Prix max (€)"
-                                    type="number"
-                                    inputmode="decimal"
-                                    min="0"
-                                    max="9999.99"
-                                    step="0.01"
-                                    :placeholder="pricePlaceholder(price_bounds?.max, Math.ceil)"
-                                    :error="priceErrors.price_max"
-                                    @keydown.enter.prevent="apply('price_max')"
-                                    @change="apply('price_max')"
-                                />
-                            </div>
-                        </fieldset>
-
-                        <fieldset class="space-y-1">
-                            <legend class="sr-only">Disponibilité et réduction</legend>
-
-                            <label for="en-stock" class="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-gg-ink">
-                                <Checkbox
-                                    id="en-stock"
-                                    :checked="form.in_stock"
-                                    @update:checked="(value) => update('in_stock', value)"
-                                />
-                                En stock uniquement
-                            </label>
-
-                            <label
-                                v-if="can_filter_discount"
-                                for="en-reduction"
-                                class="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-gg-ink"
-                            >
-                                <Checkbox
-                                    id="en-reduction"
-                                    :checked="form.discounted"
-                                    @update:checked="(value) => update('discounted', value)"
-                                />
-                                En réduction
-                            </label>
-                        </fieldset>
-
-                        <button
-                            v-if="hasActiveFilters"
-                            type="button"
-                            class="gg-btn-secondary w-full"
-                            @click="reset"
-                        >
-                            Réinitialiser les filtres
-                        </button>
-                    </div>
-
-                    <div
-                        v-if="panelOpen"
-                        class="border-t border-gg-border bg-gg-surface px-4 py-3"
-                    >
-                        <button type="button" class="gg-btn-primary w-full" @click="closePanel">
-                            Voir les résultats
-                        </button>
-                    </div>
-                </aside>
+                <CatalogFilters
+                    ref="filtersPanel"
+                    :form="form"
+                    :genres="genres"
+                    :can-filter-discount="can_filter_discount"
+                    :price-bounds="price_bounds"
+                    :price-errors="priceErrors"
+                    :has-active-filters="hasActiveFilters"
+                    :open="panelOpen"
+                    @set="setField"
+                    @update="update"
+                    @apply="apply"
+                    @search-input="scheduleSearch"
+                    @clear-search="clearSearch"
+                    @reset="reset"
+                    @close="closePanel"
+                />
 
                 <section :inert="panelOpen" aria-label="Résultats" class="min-w-0">
                     <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
@@ -252,9 +108,8 @@ import EmptyState from '@/Components/Account/EmptyState.vue';
 import FlashMessages from '@/Components/Account/FlashMessages.vue';
 import Pagination from '@/Components/Account/Pagination.vue';
 import SelectInput from '@/Components/Account/SelectInput.vue';
+import CatalogFilters from '@/Components/Catalog/CatalogFilters.vue';
 import GameCard from '@/Components/Catalog/GameCard.vue';
-import Checkbox from '@/Components/Checkbox.vue';
-import FormField from '@/Components/FormField.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import { formatNumber } from '@/utils/format';
 import { visitWithFilters } from '@/utils/visit';
@@ -285,7 +140,6 @@ const props = defineProps({
 });
 
 const SEARCH_DELAY = 400;
-const GENRES_SHOWN = 8;
 const PRICE_MAX = 9999.99;
 const PRICE_MESSAGE = 'Le prix doit être un nombre de 0 à 9 999,99 €, avec deux décimales au plus.';
 const PRICE_ORDER_MESSAGE = 'Le prix minimum doit être inférieur ou égal au prix maximum.';
@@ -360,8 +214,10 @@ watch(
 
 /* --- Prix ---------------------------------------------------------------- */
 
-const priceInvalid = (id, value) => {
-    if (document.getElementById(id)?.validity.badInput) {
+const filtersPanel = ref(null);
+
+const priceInvalid = (field, value) => {
+    if (filtersPanel.value?.priceValidity(field)?.badInput) {
         return true;
     }
 
@@ -379,8 +235,8 @@ const priceInvalid = (id, value) => {
 
 /** Vrai si les prix saisis peuvent partir. Sinon, l'erreur s'affiche au champ. */
 const validatePrices = (source) => {
-    priceErrors.price_min = priceInvalid('prix-min', form.price_min) ? PRICE_MESSAGE : null;
-    priceErrors.price_max = priceInvalid('prix-max', form.price_max) ? PRICE_MESSAGE : null;
+    priceErrors.price_min = priceInvalid('price_min', form.price_min) ? PRICE_MESSAGE : null;
+    priceErrors.price_max = priceInvalid('price_max', form.price_max) ? PRICE_MESSAGE : null;
 
     if (!priceErrors.price_min && !priceErrors.price_max
         && form.price_min !== '' && form.price_max !== ''
@@ -390,9 +246,6 @@ const validatePrices = (source) => {
 
     return !priceErrors.price_min && !priceErrors.price_max;
 };
-
-const pricePlaceholder = (bound, round) =>
-    bound === null || bound === undefined ? undefined : `ex. ${round(bound)}`;
 
 /* --- Visites ------------------------------------------------------------- */
 
@@ -427,6 +280,11 @@ const apply = (source = null) => {
     visitWithFilters('games.index', query);
 };
 
+/** Saisie en cours (recherche, prix) : rien ne part avant `apply`. */
+const setField = (field, value) => {
+    form[field] = value;
+};
+
 const update = (field, value) => {
     form[field] = value;
     apply(field);
@@ -437,12 +295,10 @@ const scheduleSearch = () => {
     searchTimer = setTimeout(() => apply('search'), SEARCH_DELAY);
 };
 
-const searchField = ref(null);
-
 const clearSearch = () => {
     form.search = '';
     apply('search');
-    searchField.value?.focus();
+    filtersPanel.value?.focusSearch();
 };
 
 const reset = () => {
@@ -456,7 +312,7 @@ const reset = () => {
         // Le bouton disparaît avec les filtres : le focus repart du début.
         onSuccess: () => nextTick(() => {
             if (!document.activeElement || document.activeElement === document.body) {
-                searchField.value?.focus();
+                filtersPanel.value?.focusSearch();
             }
         }),
     });
@@ -545,43 +401,16 @@ watch(
     },
 );
 
-/* --- Genres --------------------------------------------------------------- */
-
-const allGenresShown = ref(
-    props.genres.findIndex(({ slug }) => form.genres.includes(slug)) >= GENRES_SHOWN,
-);
-
-const visibleGenres = computed(() =>
-    allGenresShown.value ? props.genres : props.genres.slice(0, GENRES_SHOWN),
-);
-
-const genreRefs = [];
-const setGenreRef = (index, el) => {
-    genreRefs[index] = el?.$el ?? el;
-};
-
-const toggleGenres = async () => {
-    allGenresShown.value = !allGenresShown.value;
-
-    // Les genres dévoilés précèdent le bouton : le focus va au premier.
-    if (allGenresShown.value) {
-        await nextTick();
-        genreRefs[GENRES_SHOWN]?.focus();
-    }
-};
-
 /* --- Panneau mobile ------------------------------------------------------- */
 
 const panelOpen = ref(false);
-const panel = ref(null);
-const panelTitle = ref(null);
 const openButton = ref(null);
 
 const openPanel = async () => {
     panelOpen.value = true;
     document.body.style.overflow = 'hidden';
     await nextTick();
-    panelTitle.value?.focus();
+    filtersPanel.value?.focusTitle();
 };
 
 const closePanel = async ({ restoreFocus = true } = {}) => {
@@ -595,40 +424,6 @@ const closePanel = async ({ restoreFocus = true } = {}) => {
     if (restoreFocus) {
         await nextTick();
         openButton.value?.focus();
-    }
-};
-
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-const onPanelKeydown = (event) => {
-    if (!panelOpen.value) {
-        return;
-    }
-
-    if (event.key === 'Escape') {
-        // Empêche aussi le champ de recherche de se vider.
-        event.preventDefault();
-        closePanel();
-
-        return;
-    }
-
-    if (event.key !== 'Tab') {
-        return;
-    }
-
-    const focusable = [...panel.value.querySelectorAll(FOCUSABLE)]
-        .filter((el) => el.getClientRects().length > 0);
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    const active = document.activeElement;
-
-    if (event.shiftKey && (active === first || active === panelTitle.value)) {
-        event.preventDefault();
-        last?.focus();
-    } else if (!event.shiftKey && active === last) {
-        event.preventDefault();
-        first?.focus();
     }
 };
 

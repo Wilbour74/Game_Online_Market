@@ -23,7 +23,11 @@ onMounted(() => {
     }
 });
 
-defineExpose({ focus: () => input.value.focus() });
+defineExpose({
+    focus: () => input.value.focus(),
+    // État de validité du navigateur, par exemple `badInput` d'un champ numérique.
+    validity: () => input.value?.validity ?? null,
+});
 </script>
 
 <template>

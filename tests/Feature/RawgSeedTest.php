@@ -1,0 +1,312 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\GameKeyStatus;
+use App\Jobs\GenerateGameKeysJob;
+use App\Jobs\ImportGamesJob;
+use App\Models\Games;
+use App\Models\GamesKeys;
+use App\Models\Order;
+use App\Models\User;
+use App\Services\RawgGameImporter;
+use App\Services\SteamAppIdResolver;
+use App\Services\UserAccountService;
+use Carbon\CarbonInterval;
+use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\DemoDataSeeder;
+use Database\Seeders\GamesKeysSeeder;
+use Database\Seeders\GamesSeeder;
+use Illuminate\Bus\UniqueLock;
+use Illuminate\Contracts\Cache\Repository as Cache;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Sleep;
+use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
+use Tests\Support\FakesSeedApis;
+use Tests\TestCase;
+use Throwable;
+
+/**
+ * Déroulé, garde-fous et pannes de la seed, sans aucun appel réseau réel.
+ */
+class RawgSeedTest extends TestCase
+{
+    use FakesSeedApis, RefreshDatabase;
+
+    public function test_the_seed_imports_then_prices_the_stock_then_creates_accounts_and_orders(): void
+    {
+        $this->fakeSeedApis();
+
+        $this->artisan('db:seed', ['--class' => DatabaseSeeder::class])
+            ->expectsOutputToContain('Catalogue : 16 jeux importés, 8 genres, en ')
+            ->expectsOutputToContain('Stock ggdeals : 16 jeux à chiffrer sur CheapShark')
+            ->expectsOutputToContain('(4 sans prix CheapShark, donc sans stock), en ')
+            ->assertSuccessful();
+
+        $hosts = collect(Http::recorded())->map(fn (array $pair): string => parse_url($pair[0]->url(), PHP_URL_HOST))->values();
+        $this->assertSame('api.rawg.io', $hosts->first());
+        $this->assertLessThan(
+            $hosts->search('www.cheapshark.com'),
+            $hosts->keys()->filter(fn (int $index): bool => $hosts[$index] !== 'www.cheapshark.com')->max(),
+        );
+
+        // Les offres des vendeurs viennent après le stock, donc après les clés.
+        $this->assertLessThan(
+            GamesKeys::query()->whereNotNull('user_id')->min('id'),
+            GamesKeys::query()->whereNull('user_id')->min('id'),
+        );
+        $this->assertGreaterThanOrEqual(GamesSeeder::MIN_GAMES, Games::query()->count());
+        $this->assertGreaterThanOrEqual(GamesSeeder::MIN_GENRES, DB::table('game_types')->count());
+        $this->assertGreaterThanOrEqual(60, Order::query()->count());
+    }
+
+    public function test_jobs_run_synchronously_even_with_a_database_queue_and_unique_locks_held(): void
+    {
+        $this->fakeSeedApis();
+        config(['queue.default' => 'database']);
+
+        // Verrous laissés par un `games:refresh` dont les jobs attendent un worker.
+        $cache = $this->app->make(Cache::class);
+        (new UniqueLock($cache))->acquire(new ImportGamesJob(50, 2, 10));
+        foreach (range(1, 16) as $gameId) {
+            (new UniqueLock($cache))->acquire(new GenerateGameKeysJob($gameId));
+        }
+
+        $this->seed(DatabaseSeeder::class);
+
+        $this->assertSame(16, Games::query()->count());
+        $this->assertSame(12, GamesKeys::query()->whereNull('user_id')->distinct()->count('game_id'));
+        $this->assertSame(0, DB::table('jobs')->count());
+    }
+
+    public function test_outside_the_seed_the_next_import_page_still_goes_to_the_queue(): void
+    {
+        $this->fakeSeedApis();
+        Queue::fake();
+
+        (new ImportGamesJob(limit: 50))->handle(app(RawgGameImporter::class), app(SteamAppIdResolver::class));
+
+        Queue::assertPushed(ImportGamesJob::class, fn (ImportGamesJob $job): bool => $job->page === 2 && $job->importedCount === 10);
+        $this->assertSame(10, Games::query()->count());
+    }
+
+    public function test_the_cheapshark_delay_is_respected_between_two_calls(): void
+    {
+        $this->fakeSeedApis();
+        config(['services.cheapshark.request_delay_ms' => 1100, 'services.steam.search_delay_ms' => 250]);
+
+        $this->seed(DatabaseSeeder::class);
+
+        // Une attente avant chacun des 16 appels CheapShark, aucune n'est sautée.
+        $this->assertSame(16, collect(Http::recorded())->filter(fn (array $pair): bool => str_contains($pair[0]->url(), 'cheapshark.com'))->count());
+        Sleep::assertSlept(fn (CarbonInterval $duration): bool => (int) $duration->totalMilliseconds === 1100, 16);
+    }
+
+    public function test_the_import_limit_is_read_from_the_documented_variable(): void
+    {
+        $this->fakeSeedApis(games: 30);
+        config(['services.rawg.seed_limit' => 12]);
+
+        $this->seed(DatabaseSeeder::class);
+
+        $this->assertSame(12, Games::query()->count());
+        $this->assertStringContainsString('RAWG_SEED_LIMIT=50', file_get_contents(base_path('.env.example')));
+    }
+
+    public function test_a_limit_below_the_minimum_stops_before_any_write(): void
+    {
+        $this->fakeSeedApis();
+        config(['services.rawg.seed_limit' => 5]);
+
+        $this->assertSeedFails('RAWG_SEED_LIMIT doit être un entier d\'au moins 12');
+
+        Http::assertNothingSent();
+        $this->assertDatabaseEmpty('games');
+    }
+
+    public function test_without_a_rawg_key_the_seed_stops_before_any_write(): void
+    {
+        $this->fakeSeedApis();
+        config(['services.rawg.api_key' => null]);
+
+        $this->assertSeedFails('Seed interrompue avant toute écriture : RAWG_API_KEY est absente ou vide');
+
+        Http::assertNothingSent();
+        $this->assertDatabaseEmpty('games');
+        $this->assertDatabaseEmpty('users');
+        $this->assertDatabaseEmpty('game_key');
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string, 2: string}>
+     */
+    public static function failingServices(): array
+    {
+        return [
+            'RAWG en erreur' => ['api.rawg.io/api/games*', 'error', 'RAWG est indisponible : RAWG a répondu HTTP 503'],
+            'RAWG injoignable' => ['api.rawg.io/api/games*', 'connection', 'RAWG est indisponible : RAWG ne répond pas'],
+            'Steam en erreur' => ['store.steampowered.com/api/storesearch/*', 'error', 'Steam est indisponible : Steam a répondu HTTP 503'],
+            'Steam injoignable' => ['store.steampowered.com/api/storesearch/*', 'connection', 'Steam est indisponible : Steam ne répond pas'],
+            'CheapShark en erreur' => ['www.cheapshark.com/api/1.0/games*', 'error', 'CheapShark est indisponible : CheapShark a répondu HTTP 503'],
+            'CheapShark injoignable' => ['www.cheapshark.com/api/1.0/games*', 'connection', 'CheapShark est indisponible : CheapShark ne répond pas'],
+        ];
+    }
+
+    #[DataProvider('failingServices')]
+    public function test_an_api_failure_stops_the_seed_and_names_the_service(string $pattern, string $failure, string $message): void
+    {
+        $this->fakeSeedApis(responses: [
+            $pattern => $failure === 'error' ? Http::response('Service Unavailable', 503) : Http::failedConnection(),
+        ]);
+
+        $this->assertSeedFails($message);
+
+        $this->assertDatabaseEmpty('users');
+        $this->assertDatabaseEmpty('orders');
+        $this->assertFalse(GamesKeys::query()->whereNotNull('user_id')->exists());
+    }
+
+    public function test_too_few_games_stop_the_seed(): void
+    {
+        $this->fakeSeedApis(games: 5);
+
+        $this->assertSeedFails("l'import RAWG n'a donné que 5 jeux avec un Steam AppID, il en faut au moins 12");
+
+        $this->assertDatabaseEmpty('users');
+        $this->assertDatabaseEmpty('game_key');
+    }
+
+    public function test_too_few_genres_stop_the_seed(): void
+    {
+        $this->fakeSeedApis(genres: 3);
+
+        $this->assertSeedFails('les jeux importés ne couvrent que 3 genres, il en faut au moins 6');
+
+        $this->assertDatabaseEmpty('users');
+        $this->assertDatabaseEmpty('game_key');
+    }
+
+    public function test_seeding_again_creates_nothing_more_and_updates_the_stock_price(): void
+    {
+        $this->fakeSeedApis();
+        $this->seed(DatabaseSeeder::class);
+
+        $counts = $this->rowCounts();
+        $soldPrices = GamesKeys::query()->where('status', '!=', GameKeyStatus::AVAILABLE)->orderBy('id')->pluck('price', 'id');
+        $availableStock = GamesKeys::query()->whereNull('user_id')->where('status', GameKeyStatus::AVAILABLE)->orderBy('id')->pluck('id');
+
+        $this->cheapSharkPriceFactor = 2.0;
+        $this->seed(DatabaseSeeder::class);
+
+        $this->assertSame($counts, $this->rowCounts());
+        $this->assertEquals($soldPrices, GamesKeys::query()->where('status', '!=', GameKeyStatus::AVAILABLE)->orderBy('id')->pluck('price', 'id'));
+
+        $stock = GamesKeys::query()->with('game')->whereNull('user_id')->where('status', GameKeyStatus::AVAILABLE)->orderBy('id')->get();
+        $this->assertEquals($availableStock, $stock->pluck('id'));
+        foreach ($stock as $key) {
+            $this->assertEqualsWithDelta(round($this->cheapSharkPrice($key->game->steam_id) * 1.10, 2), (float) $key->price, 0.001);
+        }
+    }
+
+    public function test_a_failure_while_creating_accounts_leaves_no_half_created_account_or_order(): void
+    {
+        $this->fakeSeedApis();
+        $this->mock(UserAccountService::class)->shouldReceive('close')->andThrow(new RuntimeException('panne'));
+
+        $this->assertSeedFails('panne');
+
+        $this->assertDatabaseEmpty('users');
+        $this->assertDatabaseEmpty('orders');
+        $this->assertDatabaseEmpty('products_orders');
+        $this->assertFalse(GamesKeys::query()->whereNotNull('user_id')->exists());
+        $this->assertSame(16, Games::query()->count());
+        $this->assertTrue(GamesKeys::query()->whereNull('user_id')->exists());
+
+        $this->forgetMock(UserAccountService::class);
+        $this->seed(DatabaseSeeder::class);
+
+        $this->assertGreaterThanOrEqual(60, Order::query()->count());
+        $this->assertSame(1, User::query()->whereNotNull('anonymized_at')->count());
+    }
+
+    /**
+     * @return array<string, array{0: class-string}>
+     */
+    public static function seeders(): array
+    {
+        return [
+            'DatabaseSeeder' => [DatabaseSeeder::class],
+            'GamesSeeder' => [GamesSeeder::class],
+            'GamesKeysSeeder' => [GamesKeysSeeder::class],
+            'DemoDataSeeder' => [DemoDataSeeder::class],
+        ];
+    }
+
+    /**
+     * @param  class-string  $seeder
+     */
+    #[DataProvider('seeders')]
+    public function test_each_seeder_refuses_to_run_outside_local_and_testing(string $seeder): void
+    {
+        $this->fakeSeedApis();
+        $this->app['env'] = 'production';
+
+        try {
+            // Appel direct : en production, db:seed demanderait d'abord une confirmation.
+            $this->app->make($seeder)->run();
+            $this->fail("{$seeder} a tourné en production.");
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('réservées aux environnements local et testing', $exception->getMessage());
+        }
+
+        Http::assertNothingSent();
+        $this->assertDatabaseEmpty('users');
+        $this->assertDatabaseEmpty('games');
+    }
+
+    public function test_the_keys_and_accounts_seeders_need_the_catalogue_first(): void
+    {
+        $this->fakeSeedApis();
+
+        foreach ([GamesKeysSeeder::class, DemoDataSeeder::class] as $seeder) {
+            try {
+                $this->app->make($seeder)->run();
+                $this->fail("{$seeder} a tourné sans catalogue.");
+            } catch (RuntimeException $exception) {
+                $this->assertStringContainsString('aucun jeu RAWG en base', $exception->getMessage());
+            }
+        }
+
+        Http::assertNothingSent();
+    }
+
+    /**
+     * La seed s'arrête par une exception dont le message est affiché par db:seed.
+     */
+    private function assertSeedFails(string $message): void
+    {
+        try {
+            $this->seed(DatabaseSeeder::class);
+        } catch (Throwable $exception) {
+            $this->assertStringContainsString($message, $exception->getMessage());
+
+            return;
+        }
+
+        $this->fail('La seed aurait dû s’arrêter.');
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    private function rowCounts(): array
+    {
+        return collect(['users', 'games', 'game_types', 'game_game_type', 'game_key', 'orders', 'products_orders'])
+            ->mapWithKeys(fn (string $table): array => [$table => DB::table($table)->count()])
+            ->all();
+    }
+}

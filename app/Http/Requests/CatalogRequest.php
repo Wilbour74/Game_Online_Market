@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Models\GameType;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -10,7 +11,11 @@ class CatalogRequest extends ListingRequest
 {
     public const SORTS = ['name_asc', 'name_desc', 'price_asc', 'price_desc', 'discount_desc', 'newest'];
 
+    public const MAX_GENRES = 20;
+
     private const PRICE_MESSAGE = 'Le prix doit être un nombre de 0 à 9 999,99 €, avec deux décimales au plus.';
+
+    private const PAGE_MESSAGE = 'Le numéro de page doit être un entier de 1 à 100 000.';
 
     /**
      * @return array<string, ValidationRule|array<mixed>|string>
@@ -21,14 +26,15 @@ class CatalogRequest extends ListingRequest
 
         return [
             'search' => ['nullable', 'string', 'max:255'],
-            'genres' => ['nullable', 'array', 'max:20'],
-            'genres.*' => ['required', 'string', 'distinct', Rule::exists('game_types', 'slug')],
+            'genres' => ['nullable', 'array', 'max:'.self::MAX_GENRES],
+            // L'existence est vérifiée dans `after()`, en une seule requête.
+            'genres.*' => ['required', 'string', 'distinct'],
             'price_min' => $price,
             'price_max' => $price,
             'in_stock' => ['nullable', Rule::in(['1'])],
             'discounted' => ['nullable', Rule::in(['1'])],
             'sort' => ['nullable', Rule::in(self::SORTS)],
-            'page' => ['nullable', 'integer', 'min:1'],
+            'page' => ['nullable', 'integer', 'min:1', 'max:100000'],
         ];
     }
 
@@ -45,25 +51,22 @@ class CatalogRequest extends ListingRequest
             'genres.*.required' => 'Les genres choisis sont invalides.',
             'genres.*.string' => 'Les genres choisis sont invalides.',
             'genres.*.distinct' => 'Un genre est choisi deux fois.',
-            'genres.*.exists' => 'Un des genres choisis n\'existe pas.',
             'price_min.*' => self::PRICE_MESSAGE,
             'price_max.*' => self::PRICE_MESSAGE,
             'in_stock.in' => 'Le filtre « En stock » est invalide.',
             'discounted.in' => 'Le filtre « En réduction » est invalide.',
             'sort.in' => 'Ce tri n\'existe pas.',
-            'page.integer' => 'Le numéro de page doit être un entier positif.',
-            'page.min' => 'Le numéro de page doit être un entier positif.',
+            'page.*' => self::PAGE_MESSAGE,
         ];
     }
 
     /**
-     * Comparé à part : `lte`/`gte` échouent dès que l'autre borne est absente.
-     *
      * @return array<int, callable>
      */
     public function after(): array
     {
         return [
+            // Comparé à part : `lte`/`gte` échouent dès que l'autre borne est absente.
             function (Validator $validator): void {
                 $min = $this->input('price_min');
                 $max = $this->input('price_max');
@@ -72,13 +75,47 @@ class CatalogRequest extends ListingRequest
                     $validator->errors()->add('price_min', 'Le prix minimum doit être inférieur ou égal au prix maximum.');
                 }
             },
+            // Une seule requête quel que soit le nombre de genres, au lieu d'une
+            // par genre avec `Rule::exists`. Seulement si la liste est valide par
+            // ailleurs : 20 slugs distincts au plus.
+            function (Validator $validator): void {
+                $genres = $this->input('genres');
+
+                if (! is_array($genres) || $genres === [] || $this->hasGenreErrors($validator)) {
+                    return;
+                }
+
+                $found = GameType::query()->whereIn('slug', $genres)->count();
+
+                if ($found !== count($genres)) {
+                    $validator->errors()->add('genres', 'Un des genres choisis n\'existe pas.');
+                }
+            },
         ];
     }
 
+    private function hasGenreErrors(Validator $validator): bool
+    {
+        return collect($validator->errors()->keys())
+            ->contains(fn (string $key): bool => $key === 'genres' || str_starts_with($key, 'genres.'));
+    }
+
+    /**
+     * Les slugs sont en minuscules : `GENRE-1` désigne le même genre, et les
+     * filtres renvoyés à la page gardent la forme canonique. Les espaces de la
+     * recherche sont déjà retirés par le middleware `TrimStrings`.
+     */
     protected function prepareForValidation(): void
     {
-        if (is_string($this->input('search'))) {
-            $this->merge(['search' => trim($this->input('search'))]);
+        $genres = $this->input('genres');
+
+        if (is_array($genres)) {
+            $this->merge([
+                'genres' => array_map(
+                    fn (mixed $slug): mixed => is_string($slug) ? mb_strtolower($slug) : $slug,
+                    $genres,
+                ),
+            ]);
         }
     }
 

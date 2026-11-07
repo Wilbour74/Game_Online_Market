@@ -82,6 +82,9 @@ const toggleGenres = async () => {
 
 /* --- Prix ---------------------------------------------------------------- */
 
+// Appliqués à `Entrée` ou à la sortie du champ seulement : `change` partirait à
+// chaque cran des flèches (ou de ↑/↓) d'un champ numérique.
+
 const pricePlaceholder = (bound, round) =>
     bound === null || bound === undefined ? undefined : `ex. ${round(bound)}`;
 
@@ -209,7 +212,7 @@ defineExpose({
                         :error="priceErrors.price_min"
                         @update:model-value="(value) => emit('set', 'price_min', value)"
                         @keydown.enter.prevent="emit('apply', 'price_min')"
-                        @change="emit('apply', 'price_min')"
+                        @blur="emit('apply', 'price_min')"
                     />
                     <FormField
                         id="prix-max"
@@ -225,7 +228,7 @@ defineExpose({
                         :error="priceErrors.price_max"
                         @update:model-value="(value) => emit('set', 'price_max', value)"
                         @keydown.enter.prevent="emit('apply', 'price_max')"
-                        @change="emit('apply', 'price_max')"
+                        @blur="emit('apply', 'price_max')"
                     />
                 </div>
             </fieldset>

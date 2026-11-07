@@ -142,6 +142,9 @@ const props = defineProps({
 const SEARCH_DELAY = 400;
 const PRICE_MAX = 9999.99;
 const PRICE_MESSAGE = 'Le prix doit être un nombre de 0 à 9 999,99 €, avec deux décimales au plus.';
+// Un champ numérique refuse la virgule dans certaines langues du navigateur :
+// sa valeur arrive alors vide, avec `validity.badInput`.
+const PRICE_INPUT_MESSAGE = 'Saisissez un nombre avec un point pour les décimales, par exemple 12.50.';
 const PRICE_ORDER_MESSAGE = 'Le prix minimum doit être inférieur ou égal au prix maximum.';
 
 const SORTS = [
@@ -216,27 +219,29 @@ watch(
 
 const filtersPanel = ref(null);
 
-const priceInvalid = (field, value) => {
+/** Message d'erreur d'un prix saisi, ou null s'il est valide. */
+const priceError = (field, value) => {
     if (filtersPanel.value?.priceValidity(field)?.badInput) {
-        return true;
+        return PRICE_INPUT_MESSAGE;
     }
 
     if (value === '') {
-        return false;
+        return null;
     }
 
     const number = Number(value);
-
-    return !Number.isFinite(number)
+    const invalid = !Number.isFinite(number)
         || number < 0
         || number > PRICE_MAX
         || Math.round(number * 100) !== Number((number * 100).toFixed(6));
+
+    return invalid ? PRICE_MESSAGE : null;
 };
 
 /** Vrai si les prix saisis peuvent partir. Sinon, l'erreur s'affiche au champ. */
 const validatePrices = (source) => {
-    priceErrors.price_min = priceInvalid('price_min', form.price_min) ? PRICE_MESSAGE : null;
-    priceErrors.price_max = priceInvalid('price_max', form.price_max) ? PRICE_MESSAGE : null;
+    priceErrors.price_min = priceError('price_min', form.price_min);
+    priceErrors.price_max = priceError('price_max', form.price_max);
 
     if (!priceErrors.price_min && !priceErrors.price_max
         && form.price_min !== '' && form.price_max !== ''

@@ -176,6 +176,10 @@ const fromFilters = (filters) => ({
 const form = reactive(fromFilters(props.filters));
 const priceErrors = reactive({ price_min: null, price_max: null });
 
+// Dernier champ de prix modifié : l'erreur « min > max » y reste, même quand
+// un autre filtre relance la validation.
+let lastPriceField = 'price_min';
+
 /** Paramètres d'URL d'un état : les valeurs vides sont retirées par `visitWithFilters`. */
 const toQuery = (state) => ({
     search: state.search.trim() || null,
@@ -240,13 +244,17 @@ const priceError = (field, value) => {
 
 /** Vrai si les prix saisis peuvent partir. Sinon, l'erreur s'affiche au champ. */
 const validatePrices = (source) => {
+    if (source === 'price_min' || source === 'price_max') {
+        lastPriceField = source;
+    }
+
     priceErrors.price_min = priceError('price_min', form.price_min);
     priceErrors.price_max = priceError('price_max', form.price_max);
 
     if (!priceErrors.price_min && !priceErrors.price_max
         && form.price_min !== '' && form.price_max !== ''
         && Number(form.price_min) > Number(form.price_max)) {
-        priceErrors[source === 'price_max' ? 'price_max' : 'price_min'] = PRICE_ORDER_MESSAGE;
+        priceErrors[lastPriceField] = PRICE_ORDER_MESSAGE;
     }
 
     return !priceErrors.price_min && !priceErrors.price_max;

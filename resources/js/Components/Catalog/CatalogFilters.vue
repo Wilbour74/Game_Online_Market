@@ -61,8 +61,9 @@ const GENRES_LIMIT_ID = 'genres-limite';
 
 /* --- Genres --------------------------------------------------------------- */
 
+// Déplié d'office si un genre coché est hors des premiers : sinon il serait caché.
 const allGenresShown = ref(
-    props.genres.findIndex(({ slug }) => props.form.genres.includes(slug)) >= GENRES_SHOWN,
+    props.genres.some(({ slug }, index) => index >= GENRES_SHOWN && props.form.genres.includes(slug)),
 );
 
 const visibleGenres = computed(() =>
@@ -120,11 +121,12 @@ defineExpose({
 </script>
 
 <template>
-    <aside
+    <!-- `div` et non `aside` : `aside` n'admet pas le rôle `dialog` du panneau mobile. -->
+    <div
         id="filtres-catalogue"
         ref="panel"
         aria-labelledby="filtres-titre"
-        :role="open ? 'dialog' : undefined"
+        :role="open ? 'dialog' : 'region'"
         :aria-modal="open ? 'true' : undefined"
         :class="open
             ? 'fixed inset-0 z-40 flex flex-col bg-gg-bg'
@@ -296,5 +298,5 @@ defineExpose({
                 Voir les résultats
             </button>
         </div>
-    </aside>
+    </div>
 </template>

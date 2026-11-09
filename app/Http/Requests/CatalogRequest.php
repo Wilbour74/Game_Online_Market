@@ -85,7 +85,9 @@ class CatalogRequest extends ListingRequest
                     return;
                 }
 
-                $found = GameType::query()->whereIn('slug', $genres)->count();
+                // Mêmes genres que ceux proposés par la page : un genre sans jeu
+                // n'a pas de case à décocher, il bloquerait le filtre.
+                $found = GameType::query()->whereIn('slug', $genres)->whereHas('games')->count();
 
                 if ($found !== count($genres)) {
                     $validator->errors()->add('genres', 'Un des genres choisis n\'existe pas.');
@@ -126,7 +128,8 @@ class CatalogRequest extends ListingRequest
      */
     public function filters(): array
     {
-        $price = fn (string $key): ?float => $this->validated($key) === null ? null : (float) $this->validated($key);
+        // `+ 0.0` ramène `-0` à `0` : sinon `-0` repart dans les liens de pagination.
+        $price = fn (string $key): ?float => $this->validated($key) === null ? null : (float) $this->validated($key) + 0.0;
         $search = $this->validated('search');
 
         return [

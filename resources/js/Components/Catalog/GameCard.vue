@@ -35,7 +35,7 @@ const discount = computed(() => discountPercent(props.game.initial_price, props.
                 <span aria-hidden="true">{{ discountBadge(discount) }}</span>
                 <span class="sr-only">{{ discountSpoken(discount) }}</span>
             </span>
-            <h2 class="relative z-10 line-clamp-2 px-3 pb-3 text-lg font-bold leading-tight">
+            <h2 class="relative z-10 line-clamp-2 px-3 pb-3 [overflow-wrap:anywhere] text-lg font-bold leading-tight">
                 {{ game.name }}
             </h2>
         </div>

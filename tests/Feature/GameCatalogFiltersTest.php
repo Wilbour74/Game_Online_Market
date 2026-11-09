@@ -411,7 +411,10 @@ class GameCatalogFiltersTest extends TestCase
 
     public function test_more_than_twenty_existing_genres_are_refused(): void
     {
-        $slugs = collect(range(1, 21))->map(fn (int $i): string => $this->genre("Genre {$i}")->slug)->all();
+        $genres = collect(range(1, 21))->map(fn (int $i): GameType => $this->genre("Genre {$i}"));
+        // Seuls les genres qui ont un jeu sont acceptés.
+        $this->game()->types()->attach($genres->pluck('id'));
+        $slugs = $genres->pluck('slug')->all();
 
         $this->get(route('games.index', ['genres' => array_slice($slugs, 0, 20)]))->assertOk();
 
@@ -433,6 +436,27 @@ class GameCatalogFiltersTest extends TestCase
                 ->where('filters.genres', ['genre-1'])
                 ->has('games.data', 1)
                 ->where('games.data.0.id', $game->id));
+    }
+
+    public function test_a_genre_without_any_game_is_refused_like_an_unknown_one(): void
+    {
+        $this->genre('Vide');
+        $this->game();
+
+        $this->get(route('games.index', ['genres' => ['vide']]))
+            ->assertRedirect(route('games.index'))
+            ->assertSessionHas('error');
+    }
+
+    public function test_a_negative_zero_price_comes_back_as_zero(): void
+    {
+        $this->game([], [5]);
+
+        $this->get(route('games.index', ['price_min' => '-0']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('filters.price_min', 0)
+                ->where('games.first_page_url', fn (string $url): bool => ! str_contains($url, '-0')));
     }
 
     public function test_a_search_made_of_spaces_only_is_no_search(): void

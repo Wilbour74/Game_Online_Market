@@ -1,0 +1,75 @@
+<script setup>
+import { discountBadge, discountPercent, discountSpoken } from '@/utils/discount';
+import { formatCurrency } from '@/utils/format';
+import { computed } from 'vue';
+
+const props = defineProps({
+    game: {
+        type: Object,
+        required: true,
+    },
+});
+
+const hasPrice = (price) => price !== null && price !== undefined;
+
+const discount = computed(() => discountPercent(props.game.initial_price, props.game.lowest_key_price));
+</script>
+
+<template>
+    <article
+        class="overflow-hidden rounded-xl border border-white/5 bg-[#171923] shadow-lg transition hover:-translate-y-1 hover:shadow-2xl"
+    >
+        <div class="relative flex aspect-[4/3] items-end bg-gradient-to-br from-slate-700 to-slate-950">
+            <img
+                v-if="game.image"
+                :src="game.image"
+                :alt="`Couverture de ${game.name}`"
+                loading="lazy"
+                class="absolute inset-0 h-full w-full object-cover"
+            />
+            <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-transparent" />
+            <span
+                v-if="discount !== null"
+                class="absolute right-2 top-2 rounded bg-orange-400 px-2 py-1 text-xs font-bold text-black"
+            >
+                <span aria-hidden="true">{{ discountBadge(discount) }}</span>
+                <span class="sr-only">{{ discountSpoken(discount) }}</span>
+            </span>
+            <h2 class="relative z-10 line-clamp-2 px-3 pb-3 [overflow-wrap:anywhere] text-lg font-bold leading-tight">
+                {{ game.name }}
+            </h2>
+        </div>
+
+        <div class="p-3">
+            <p class="truncate text-xs text-slate-400">
+                {{ game.types?.map((type) => type.name).join(', ') || 'Jeu vidéo' }} · Steam
+            </p>
+            <p class="mt-2 text-xs text-slate-400">
+                {{ game.available_keys_count }} {{ game.available_keys_count === 1 ? 'offre' : 'offres' }}
+            </p>
+            <!-- Le prix CheapShark n'est barré que s'il est battu : sinon, un
+                 prix barré plus bas que le prix affiché tromperait l'acheteur. -->
+            <div class="mt-2 flex items-baseline justify-between gap-2">
+                <span
+                    v-if="discount !== null"
+                    class="text-xs text-slate-400 line-through"
+                >
+                    <span class="sr-only">Prix du marché : </span>
+                    {{ formatCurrency(game.initial_price) }}
+                </span>
+                <span v-else />
+
+                <span
+                    v-if="hasPrice(game.lowest_key_price)"
+                    class="text-lg font-extrabold text-lime-400"
+                >
+                    <span class="sr-only">À partir de </span>
+                    {{ formatCurrency(game.lowest_key_price) }}
+                </span>
+                <span v-else class="text-right text-sm text-slate-400">
+                    Aucune offre
+                </span>
+            </div>
+        </div>
+    </article>
+</template>

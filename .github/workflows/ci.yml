@@ -109,8 +109,60 @@ jobs:
       - name: Lancer les tests
         run: php artisan test
 
+  # Le catalogue trie et filtre en SQL : SQLite et MySQL ne rangent pas les NULL
+  # ni ne comparent la casse pareil, ses tests tournent donc aussi sur MySQL.
+  test-mysql:
+    needs: [tag, build]
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: testing
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      # Variables d'environnement du processus : phpunit.xml ne les ecrase pas.
+      DB_CONNECTION: mysql
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_DATABASE: testing
+      DB_USERNAME: root
+      DB_PASSWORD: root
+    steps:
+      - name: Recuperer le code au tag cree
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.tag.outputs.version }}
+
+      - name: Telecharger les artefacts de build
+        uses: actions/download-artifact@v7
+        with:
+          name: app-build
+
+      - name: Installer PHP
+        uses: shivammathur/setup-php@2.37.2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, pdo_mysql, gd, zip, bcmath, redis
+          coverage: none
+
+      - name: Preparer l'environnement de test
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      - name: Lancer les tests du catalogue sur MySQL
+        run: php artisan test --filter=GameCatalog
+
   push:
-    needs: [tag, test]
+    needs: [tag, test, test-mysql]
     runs-on: ubuntu-latest
     permissions:
       contents: read

@@ -204,7 +204,11 @@ class ProfileSpaceMigrationsTest extends TestCase
     {
         Artisan::call('migrate');
 
-        $this->assertTrue(Schema::hasIndex('game_key', ['status']));
+        // `status` ouvre l'index du catalogue, qui remplace son index simple.
+        $this->assertContains('status', array_map(
+            fn (array $index): string => $index['columns'][0],
+            Schema::getIndexes('game_key'),
+        ));
         $this->assertTrue(Schema::hasIndex('users', ['role']));
         $this->assertTrue(Schema::hasIndex('users', ['seller_status']));
         $this->assertTrue(Schema::hasIndex('orders', ['created_at']));

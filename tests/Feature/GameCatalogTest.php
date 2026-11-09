@@ -157,15 +157,15 @@ class GameCatalogTest extends TestCase
     public function test_catalog_paginates_games_in_a_stable_order(): void
     {
         $this->withoutVite();
-        $games = Games::factory()->count(11)->create();
+        $games = Games::factory()->count(13)->create();
 
         $this->get(route('games.index', ['page' => 2]))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Games/Index')
                 ->where('games.current_page', 2)
-                ->where('games.per_page', 10)
-                ->where('games.total', 11)
+                ->where('games.per_page', 12)
+                ->where('games.total', 13)
                 ->has('games.data', 1)
                 ->where('games.data.0.id', $games->last()->id)
                 ->where('games.links.1.label', '1')

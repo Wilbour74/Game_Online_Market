@@ -33,7 +33,10 @@ defineProps({
 
 const input = ref(null);
 
-defineExpose({ focus: () => input.value.focus() });
+defineExpose({
+    focus: () => input.value.focus(),
+    validity: () => input.value?.validity() ?? null,
+});
 </script>
 
 <template>

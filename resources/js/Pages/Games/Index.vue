@@ -101,11 +101,13 @@
              Vide au chargement, la zone n'annonce que les changements. -->
         <p class="sr-only" aria-live="polite">{{ announcement }}</p>
     </main>
+    <GameAssistant />
 </template>
 
 <script setup>
 import EmptyState from '@/Components/Account/EmptyState.vue';
 import FlashMessages from '@/Components/Account/FlashMessages.vue';
+import GameAssistant from '@/Components/Catalog/GameAssistant.vue';
 import Pagination from '@/Components/Account/Pagination.vue';
 import SelectInput from '@/Components/Account/SelectInput.vue';
 import CatalogFilters from '@/Components/Catalog/CatalogFilters.vue';

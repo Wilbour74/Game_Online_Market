@@ -4,6 +4,7 @@ use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\KeyController as AdminKeyController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\UserController as AdminUserController;
+use App\Http\Controllers\GameAssistantController;
 use App\Http\Controllers\GamesController;
 use App\Http\Controllers\Profile\OrderController as ProfileOrderController;
 use App\Http\Controllers\Profile\SellerRequestController;
@@ -57,6 +58,9 @@ Route::middleware('auth')->group(function () {
 });
 
 Route::get('/games', [GamesController::class, 'index'])->name('games.index');
+Route::post('/games/chat', GameAssistantController::class)
+    ->middleware('throttle:10,1')
+    ->name('games.chat');
 
 require __DIR__.'/auth.php';
 

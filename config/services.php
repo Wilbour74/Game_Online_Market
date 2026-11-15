@@ -32,6 +32,11 @@ return [
     'cheapshark' => [
         'request_delay_ms' => (int) env('CHEAPSHARK_REQUEST_DELAY_MS', 1100),
     ],
+    'ollama' => [
+        'url' => env('OLLAMA_URL', 'http://host.docker.internal:11434'),
+        'model' => env('OLLAMA_MODEL', 'llama3.2:3b'),
+        'timeout' => (int) env('OLLAMA_TIMEOUT', 120),
+    ],
 
     'ses' => [
         'key' => env('AWS_ACCESS_KEY_ID'),

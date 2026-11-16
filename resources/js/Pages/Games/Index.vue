@@ -1,5 +1,6 @@
 <template>
     <Head title="Catalogue des jeux" />
+    <PublicNavbar />
 
     <main class="min-h-screen w-full bg-[#111217] py-10 text-white">
         <div class="mx-auto max-w-screen-2xl px-4">
@@ -110,6 +111,7 @@ import Pagination from '@/Components/Account/Pagination.vue';
 import SelectInput from '@/Components/Account/SelectInput.vue';
 import CatalogFilters from '@/Components/Catalog/CatalogFilters.vue';
 import GameCard from '@/Components/Catalog/GameCard.vue';
+import PublicNavbar from '@/Components/Catalog/PublicNavbar.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import { formatNumber } from '@/utils/format';
 import { visitWithFilters } from '@/utils/visit';

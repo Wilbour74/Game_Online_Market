@@ -1,6 +1,7 @@
 <script setup>
 import { discountBadge, discountPercent, discountSpoken } from '@/utils/discount';
 import { formatCurrency } from '@/utils/format';
+import { Link } from '@inertiajs/vue3';
 import { computed } from 'vue';
 
 const props = defineProps({
@@ -16,8 +17,10 @@ const discount = computed(() => discountPercent(props.game.initial_price, props.
 </script>
 
 <template>
-    <article
-        class="overflow-hidden rounded-xl border border-white/5 bg-[#171923] shadow-lg transition hover:-translate-y-1 hover:shadow-2xl"
+    <Link
+        :href="route('games.show', game.id)"
+        :aria-label="`Voir les détails de ${game.name}`"
+        class="block overflow-hidden rounded-xl border border-white/5 bg-[#171923] shadow-lg transition hover:-translate-y-1 hover:shadow-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime-400"
     >
         <div class="relative flex aspect-[4/3] items-end bg-gradient-to-br from-slate-700 to-slate-950">
             <img
@@ -71,5 +74,5 @@ const discount = computed(() => discountPercent(props.game.initial_price, props.
                 </span>
             </div>
         </div>
-    </article>
+    </Link>
 </template>

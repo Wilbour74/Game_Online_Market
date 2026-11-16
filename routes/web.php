@@ -4,7 +4,9 @@ use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\KeyController as AdminKeyController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\UserController as AdminUserController;
+use App\Http\Controllers\CartController;
 use App\Http\Controllers\GamesController;
+use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\Profile\OrderController as ProfileOrderController;
 use App\Http\Controllers\Profile\SellerRequestController;
 use App\Http\Controllers\ProfileController;
@@ -57,6 +59,25 @@ Route::middleware('auth')->group(function () {
 });
 
 Route::get('/games', [GamesController::class, 'index'])->name('games.index');
+Route::get('/games/{game}', [GamesController::class, 'show'])->name('games.show');
+
+Route::get('/cart/state', [CartController::class, 'state'])->name('cart.state');
+Route::post('/cart/items', [CartController::class, 'store'])->name('cart.items.store');
+Route::post('/cart/import', [CartController::class, 'import'])->name('cart.import');
+Route::delete('/cart/items/{offerId}', [CartController::class, 'destroy'])
+    ->whereNumber('offerId')
+    ->name('cart.items.destroy');
+Route::delete('/cart/items', [CartController::class, 'clear'])->name('cart.clear');
+Route::get('/cart/checkout', [CartController::class, 'checkout'])->name('cart.checkout');
+Route::post('/cart/resolve', [CartController::class, 'resolve'])
+    ->middleware('auth')
+    ->name('cart.resolve');
+Route::middleware('auth')->group(function () {
+    Route::post('/cart/payment', [PaymentController::class, 'start'])->name('cart.payment.start');
+    Route::get('/cart/payment/success', [PaymentController::class, 'success'])->name('cart.payment.success');
+    Route::get('/cart/payment/cancel', [PaymentController::class, 'cancel'])->name('cart.payment.cancel');
+});
+Route::post('/stripe/webhook', [PaymentController::class, 'webhook'])->name('stripe.webhook');
 
 require __DIR__.'/auth.php';
 

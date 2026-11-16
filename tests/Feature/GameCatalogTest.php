@@ -7,6 +7,7 @@ use App\Jobs\GenerateGameKeysJob;
 use App\Jobs\ImportGamesJob;
 use App\Models\Games;
 use App\Models\GamesKeys;
+use App\Models\GameType;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\CheapSharkPriceResolver;
@@ -152,6 +153,45 @@ class GameCatalogTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->where('games.data.0.available_keys_count', 0)
                 ->where('games.data.0.lowest_key_price', null));
+    }
+
+    public function test_game_details_list_only_keys_currently_on_sale_without_exposing_codes(): void
+    {
+        $this->withoutVite();
+        $game = Games::factory()->create([
+            'name' => 'Example game',
+            'steam_id' => 123456,
+            'initial_price' => 59.99,
+        ]);
+        $game->types()->attach(GameType::factory()->create(['name' => 'Action'])->id);
+        $seller = User::factory()->seller()->create(['name' => 'NeoKeys']);
+        $hiddenCode = 'NEVER-SHOW-THIS-KEY';
+
+        GamesKeys::factory()->create(['game_id' => $game->id, 'price' => 24.99]);
+        GamesKeys::factory()->forSeller($seller)->create([
+            'game_id' => $game->id,
+            'price' => 30,
+            'promotion' => 50,
+        ]);
+        GamesKeys::factory()->reserved()->create(['game_id' => $game->id, 'code' => $hiddenCode]);
+        GamesKeys::factory()->sold()->create(['game_id' => $game->id]);
+        GamesKeys::factory()->forSeller(User::factory()->seller()->suspended()->create())
+            ->create(['game_id' => $game->id, 'price' => 1]);
+
+        $response = $this->get(route('games.show', $game));
+
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Games/Show')
+                ->where('game.name', 'Example game')
+                ->where('game.steam_url', 'https://store.steampowered.com/app/123456')
+                ->where('game.types.0.name', 'Action')
+                ->has('offers', 2)
+                ->where('offers.0.seller', 'NeoKeys')
+                ->where('offers.0.paid_price', fn ($price): bool => (float) $price === 15.0)
+                ->where('offers.1.paid_price', fn ($price): bool => (float) $price === 24.99)
+                ->missing('offers.0.code'));
+        $response->assertDontSee($hiddenCode);
     }
 
     public function test_catalog_paginates_games_in_a_stable_order(): void

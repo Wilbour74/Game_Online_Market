@@ -58,6 +58,13 @@ const backUrl = computed(() => {
                         {{ formatDateTime(order.paid_at) }}
                     </dd>
                 </div>
+                <div v-if="order.expires_at">
+                    <dt class="text-sm text-gg-soft">Réservation</dt>
+                    <dd class="mt-1 text-sm">
+                        {{ order.status === 'expired' ? 'Expirée le' : 'Expire le' }}
+                        {{ formatDateTime(order.expires_at) }}
+                    </dd>
+                </div>
                 <div>
                     <dt class="text-sm text-gg-soft">Total</dt>
                     <dd class="mt-1 font-gg-mono text-lg">

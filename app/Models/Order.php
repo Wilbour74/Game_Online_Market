@@ -14,7 +14,7 @@ class Order extends Model
     /** @use HasFactory<OrderFactory> */
     use HasFactory;
 
-    protected $fillable = ['user_id', 'total_price', 'status', 'paid_at'];
+    protected $fillable = ['user_id', 'total_price', 'status', 'paid_at', 'expires_at'];
 
     protected function casts(): array
     {
@@ -22,6 +22,7 @@ class Order extends Model
             'total_price' => 'decimal:2',
             'status' => StatusEnum::class,
             'paid_at' => 'datetime',
+            'expires_at' => 'datetime',
         ];
     }
 

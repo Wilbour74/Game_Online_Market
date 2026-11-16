@@ -1,0 +1,170 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\GameKeyStatus;
+use App\Enums\StatusEnum;
+use App\Models\Cart;
+use App\Models\GamesKeys;
+use App\Models\Order;
+use App\Models\PaymentCheckout;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+
+class PaymentCheckoutService
+{
+    public function reserveCart(Cart $cart, User $user): ?PaymentCheckout
+    {
+        return DB::transaction(function () use ($cart, $user): ?PaymentCheckout {
+            $lockedCart = Cart::query()->lockForUpdate()->findOrFail($cart->id);
+            $offerIds = $lockedCart->items()
+                ->orderBy('game_key_id')
+                ->lockForUpdate()
+                ->pluck('game_key_id');
+
+            if ($offerIds->isEmpty()) {
+                return null;
+            }
+
+            $keys = GamesKeys::query()
+                ->onSale()
+                ->whereIn('id', $offerIds)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get(['id', 'game_id', 'price', 'promotion']);
+
+            if ($keys->count() !== $offerIds->count()) {
+                return null;
+            }
+
+            $unitPrices = [];
+            $totalCents = 0;
+
+            foreach ($keys as $key) {
+                $unitPrice = round(
+                    (float) $key->price * (100 - (int) ($key->promotion ?? 0)) / 100,
+                    2,
+                );
+                $unitPrices[$key->id] = $unitPrice;
+                $totalCents += (int) round($unitPrice * 100);
+            }
+
+            $minutes = (int) config('services.stripe.reservation_minutes', 32);
+            if ($minutes < 32 || $minutes > 1440) {
+                throw new \LogicException('La durée de réservation Stripe doit être comprise entre 32 et 1440 minutes.');
+            }
+
+            $checkout = PaymentCheckout::query()->create([
+                'user_id' => $user->id,
+                'total_price' => $totalCents / 100,
+                'status' => 'pending',
+                'expires_at' => now()->addMinutes($minutes),
+            ]);
+
+            foreach ($keys as $key) {
+                $key->status = GameKeyStatus::RESERVED;
+                $key->save();
+                $checkout->items()->create([
+                    'game_key_id' => $key->id,
+                    'unit_price' => $unitPrices[$key->id],
+                ]);
+            }
+
+            return $checkout->load('items.gameKey.game');
+        });
+    }
+
+    public function complete(
+        PaymentCheckout $checkout,
+        ?string $paymentIntentId,
+        ?int $amountTotal,
+        ?string $currency,
+    ): ?Order
+    {
+        return DB::transaction(function () use ($checkout, $paymentIntentId, $amountTotal, $currency): ?Order {
+            $checkout = PaymentCheckout::query()->lockForUpdate()->findOrFail($checkout->id);
+
+            if ($checkout->status === 'paid') {
+                return $checkout->order;
+            }
+
+            if ($checkout->status !== 'pending') {
+                return null;
+            }
+
+            if ($amountTotal !== (int) round((float) $checkout->total_price * 100)
+                || strtolower((string) $currency) !== strtolower((string) config('services.stripe.currency', 'eur'))) {
+                return null;
+            }
+
+            $items = $checkout->items()->orderBy('game_key_id')->lockForUpdate()->get();
+            $keys = GamesKeys::query()
+                ->whereIn('id', $items->pluck('game_key_id'))
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            if ($items->isEmpty()
+                || $keys->count() !== $items->count()
+                || $keys->contains(fn (GamesKeys $key): bool => $key->status !== GameKeyStatus::RESERVED)) {
+                return null;
+            }
+
+            $order = Order::query()->create([
+                'user_id' => $checkout->user_id,
+                'total_price' => $checkout->total_price,
+                'status' => StatusEnum::PAID,
+                'paid_at' => now(),
+            ]);
+
+            $prices = $items->mapWithKeys(fn ($item): array => [
+                $item->game_key_id => ['unit_price' => $item->unit_price],
+            ])->all();
+            $order->gameKeys()->attach($prices);
+
+            foreach ($keys as $key) {
+                $key->status = GameKeyStatus::SOLD;
+                $key->save();
+            }
+
+            Cart::query()
+                ->where('user_id', $checkout->user_id)
+                ->first()
+                ?->items()
+                ->whereIn('game_key_id', $items->pluck('game_key_id'))
+                ->delete();
+
+            $checkout->update([
+                'status' => 'paid',
+                'order_id' => $order->id,
+                'stripe_payment_intent_id' => $paymentIntentId,
+            ]);
+
+            return $order;
+        });
+    }
+
+    public function release(PaymentCheckout $checkout, string $status): bool
+    {
+        if (! in_array($status, ['canceled', 'expired', 'failed'], true)) {
+            throw new \InvalidArgumentException('Statut de checkout invalide.');
+        }
+
+        return DB::transaction(function () use ($checkout, $status): bool {
+            $checkout = PaymentCheckout::query()->lockForUpdate()->findOrFail($checkout->id);
+
+            if ($checkout->status !== 'pending') {
+                return false;
+            }
+
+            $keyIds = $checkout->items()->pluck('game_key_id');
+            GamesKeys::query()
+                ->whereIn('id', $keyIds)
+                ->where('status', GameKeyStatus::RESERVED)
+                ->update(['status' => GameKeyStatus::AVAILABLE]);
+            $checkout->update(['status' => $status]);
+
+            return true;
+        });
+    }
+}

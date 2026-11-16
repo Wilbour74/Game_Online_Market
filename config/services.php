@@ -32,6 +32,12 @@ return [
     'cheapshark' => [
         'request_delay_ms' => (int) env('CHEAPSHARK_REQUEST_DELAY_MS', 1100),
     ],
+    'stripe' => [
+        'secret' => env('STRIPE_SECRET'),
+        'webhook_secret' => env('STRIPE_WEBHOOK_SECRET'),
+        'currency' => env('STRIPE_CURRENCY', 'eur'),
+        'reservation_minutes' => (int) env('STRIPE_RESERVATION_MINUTES', 32),
+    ],
 
     'ses' => [
         'key' => env('AWS_ACCESS_KEY_ID'),

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\UserRole;
 use App\Http\Requests\CatalogRequest;
 use App\Models\Games;
 use App\Models\GamesKeys;
@@ -54,6 +55,51 @@ class GamesController extends Controller
                 ->get(['slug', 'name']),
             'can_filter_discount' => $canFilterDiscount,
             'price_bounds' => $this->priceBounds(),
+        ]);
+    }
+
+    public function show(Games $game): Response
+    {
+        $game->load('types');
+
+        $offers = $game->keys()
+            ->onSale()
+            ->with('user:id,name,role')
+            ->orderByRaw(GamesKeys::paidPriceSql().' asc')
+            ->orderBy('game_key.id')
+            ->get(['id', 'game_id', 'user_id', 'price', 'promotion'])
+            ->map(function (GamesKeys $key): array {
+                $promotion = (int) ($key->promotion ?? 0);
+
+                return [
+                    'id' => $key->id,
+                    'seller' => $key->user?->name ?? 'GGDeals',
+                    'seller_type' => $key->user === null
+                        ? 'Stock plateforme'
+                        : ($key->user->role->includes(UserRole::SELLER) ? 'Vendeur professionnel' : 'Particulier'),
+                    'price' => (float) $key->price,
+                    'promotion' => $promotion,
+                    'paid_price' => round((float) $key->price * (100 - $promotion) / 100, 2),
+                    'available' => true,
+                ];
+            })
+            ->values();
+
+        return Inertia::render('Games/Show', [
+            'game' => [
+                'id' => $game->id,
+                'name' => $game->name,
+                'image' => $game->image,
+                'steam_id' => $game->steam_id,
+                'steam_url' => $game->steam_id
+                    ? 'https://store.steampowered.com/app/'.$game->steam_id
+                    : null,
+                'initial_price' => $game->initial_price === null ? null : (float) $game->initial_price,
+                'types' => $game->types->map(fn (GameType $type): array => [
+                    'name' => $type->name,
+                ])->values(),
+            ],
+            'offers' => $offers,
         ]);
     }
 

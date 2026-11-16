@@ -1,0 +1,75 @@
+<script setup>
+import FlashMessages from '@/Components/Account/FlashMessages.vue';
+import PublicNavbar from '@/Components/Catalog/PublicNavbar.vue';
+import { formatCurrency } from '@/utils/format';
+import { Head, Link, useForm } from '@inertiajs/vue3';
+
+defineProps({
+    cart: {
+        type: Object,
+        required: true,
+    },
+});
+
+const form = useForm({});
+
+const pay = () => form.post(route('cart.payment.start'));
+</script>
+
+<template>
+    <Head title="Récapitulatif de commande" />
+    <PublicNavbar />
+
+    <main class="min-h-screen bg-[#111217] px-4 py-10 text-white">
+        <section class="mx-auto max-w-3xl rounded-2xl border border-white/10 bg-[#15171e] p-6 sm:p-8">
+            <FlashMessages class="mb-6" />
+            <p class="text-sm font-semibold uppercase tracking-wide text-lime-400">Récapitulatif</p>
+            <h1 class="mt-2 text-3xl font-bold">Confirmer le panier</h1>
+            <p class="mt-3 text-slate-300">
+                Aucune commande ne sera créée avant la confirmation du paiement par Stripe.
+            </p>
+
+            <ul class="mt-6 divide-y divide-white/10">
+                <li v-for="item in cart.items" :key="item.offerId" class="flex items-center justify-between gap-4 py-4">
+                    <div class="flex min-w-0 items-center gap-3">
+                        <img
+                            v-if="item.gameImage"
+                            :src="item.gameImage"
+                            :alt="`Couverture de ${item.gameName}`"
+                            class="h-14 w-20 rounded-md object-cover"
+                        />
+                        <div class="min-w-0">
+                            <p class="truncate font-semibold">{{ item.gameName }}</p>
+                            <p class="mt-1 text-sm text-slate-400">Vendu par {{ item.seller }}</p>
+                        </div>
+                    </div>
+                    <span class="shrink-0 font-gg-mono font-bold text-lime-400">{{ formatCurrency(item.price) }}</span>
+                </li>
+            </ul>
+
+            <div class="mt-4 flex items-center justify-between border-t border-white/10 pt-5">
+                <span class="font-semibold">Total</span>
+                <span class="font-gg-mono text-xl font-bold text-lime-400">{{ formatCurrency(cart.total) }}</span>
+            </div>
+
+            <p class="mt-4 text-sm leading-relaxed text-slate-400">
+                Les offres seront revérifiées et réservées pendant 32 minutes. Si tu annules le paiement, ton panier restera disponible.
+            </p>
+
+            <button
+                type="button"
+                class="mt-6 w-full rounded-lg bg-lime-400 px-4 py-3 font-bold text-[#151710] transition hover:bg-lime-300 disabled:cursor-wait disabled:opacity-50"
+                :disabled="form.processing"
+                @click="pay"
+            >
+                {{ form.processing ? 'Redirection vers Stripe…' : 'Payer avec Stripe' }}
+            </button>
+            <p v-if="form.errors.message" role="alert" class="mt-3 text-sm text-red-300">
+                {{ form.errors.message }}
+            </p>
+            <Link :href="route('games.index')" class="mt-5 block text-center text-sm text-slate-400 underline hover:text-white">
+                Retourner aux jeux
+            </Link>
+        </section>
+    </main>
+</template>

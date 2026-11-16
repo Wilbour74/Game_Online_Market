@@ -16,6 +16,7 @@ const tone = computed(
             paid: 'border-gg-lime text-gg-lime',
             reserved: 'border-gg-wait text-gg-wait',
             'awaiting payment': 'border-gg-wait text-gg-wait',
+            expired: 'border-gg-border text-gg-faint',
         })[props.status] ?? 'border-gg-border text-gg-soft',
 );
 </script>

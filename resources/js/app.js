@@ -2,6 +2,8 @@ import '../css/app.css';
 import './bootstrap';
 
 import { createInertiaApp } from '@inertiajs/vue3';
+import { createPinia } from 'pinia';
+import piniaPluginPersistedstate from 'pinia-plugin-persistedstate';
 import * as Sentry from '@sentry/vue';
 import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';
 import { createApp, h } from 'vue';
@@ -35,7 +37,10 @@ createInertiaApp({
         focusFirstInvalidOnError();
         showNoticeOnException();
 
-        return app.use(plugin).use(ZiggyVue).mount(el);
+        const pinia = createPinia();
+        pinia.use(piniaPluginPersistedstate);
+
+        return app.use(plugin).use(pinia).use(ZiggyVue).mount(el);
     },
     progress: {
         color: '#B8F23A',

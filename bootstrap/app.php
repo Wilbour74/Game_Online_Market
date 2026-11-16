@@ -29,6 +29,7 @@ return Application::configure(basePath: dirname(__DIR__))
             AddLinkHeadersForPreloadedAssets::class,
             AuthenticateSession::class,
         ]);
+        $middleware->validateCsrfTokens(except: ['stripe/webhook']);
 
         // Avant la résolution des modèles : un 404 sur un identifiant inexistant
         // doit connaître l'utilisateur et un compte suspendu être déjà déconnecté.

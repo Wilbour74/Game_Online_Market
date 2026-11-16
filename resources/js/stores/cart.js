@@ -1,0 +1,132 @@
+import axios from 'axios';
+import { defineStore } from 'pinia';
+
+const errorMessage = (error) =>
+    error.response?.data?.errors?.offer_id?.[0]
+    ?? error.response?.data?.message
+    ?? 'Le panier n’a pas pu être mis à jour. Réessayez.';
+
+const importLegacyCart = async () => {
+    const stored = localStorage.getItem('ggdeals-cart');
+
+    if (!stored) {
+        return;
+    }
+
+    let legacyCart;
+
+    try {
+        legacyCart = JSON.parse(stored);
+    } catch (error) {
+        if (!(error instanceof SyntaxError)) {
+            throw error;
+        }
+
+        localStorage.removeItem('ggdeals-cart');
+        return;
+    }
+
+    const offerIds = [...new Set(
+        (Array.isArray(legacyCart?.items) ? legacyCart.items : [])
+            .map((item) => Number(item.offerId))
+            .filter((id) => Number.isInteger(id) && id > 0),
+    )];
+
+    for (let index = 0; index < offerIds.length; index += 100) {
+        await axios.post('/cart/import', {
+            offer_ids: offerIds.slice(index, index + 100),
+        });
+    }
+
+    localStorage.removeItem('ggdeals-cart');
+};
+
+export const useCartStore = defineStore('cart', {
+    state: () => ({
+        items: [],
+        authenticated: false,
+        loading: false,
+        error: null,
+        isOpen: false,
+    }),
+
+    getters: {
+        count: (state) => state.items.length,
+        total: (state) =>
+            state.items.reduce(
+                (sum, item) => sum + (item.available ? Math.round(item.price * 100) : 0),
+                0,
+            ) / 100,
+        hasOffer: (state) => (offerId) =>
+            state.items.some((item) => item.offerId === Number(offerId)),
+        hasUnavailable: (state) => state.items.some((item) => !item.available),
+    },
+
+    actions: {
+        applyServerCart(cart) {
+            this.items = cart.items;
+            this.authenticated = cart.authenticated;
+        },
+
+        async load() {
+            this.loading = true;
+            this.error = null;
+
+            try {
+                await importLegacyCart();
+                const { data } = await axios.get('/cart/state');
+                this.applyServerCart(data);
+
+                return true;
+            } catch (error) {
+                this.error = errorMessage(error);
+
+                return false;
+            } finally {
+                this.loading = false;
+            }
+        },
+
+        async addOffer(offer) {
+            this.error = null;
+
+            try {
+                const { data } = await axios.post('/cart/items', {
+                    offer_id: offer.offerId,
+                });
+                this.applyServerCart(data);
+
+                return true;
+            } catch (error) {
+                this.error = errorMessage(error);
+
+                return false;
+            } finally {
+                this.isOpen = true;
+            }
+        },
+
+        async removeOffer(offerId) {
+            this.error = null;
+
+            try {
+                const { data } = await axios.delete(`/cart/items/${Number(offerId)}`);
+                this.applyServerCart(data);
+            } catch (error) {
+                this.error = errorMessage(error);
+            }
+        },
+
+        async clear() {
+            this.error = null;
+
+            try {
+                const { data } = await axios.delete('/cart/items');
+                this.applyServerCart(data);
+            } catch (error) {
+                this.error = errorMessage(error);
+            }
+        },
+    },
+
+});

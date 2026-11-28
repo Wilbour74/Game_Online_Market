@@ -57,7 +57,10 @@ class KeyReportController extends Controller
         Gate::authorize('report', $order);
         $this->ensureKeyBelongsTo($order, $gameKey);
 
-        $existing = KeyReport::query()->where('game_key_id', $gameKey->id)->first();
+        $existing = KeyReport::query()
+            ->where('game_key_id', $gameKey->id)
+            ->where('key_code_hash', $gameKey->code_hash)
+            ->first();
 
         if ($existing !== null) {
             return redirect()->route('profile.reports.show', $existing)

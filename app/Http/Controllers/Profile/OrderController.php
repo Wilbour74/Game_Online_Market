@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Profile;
 
+use App\Enums\KeyReportStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\OrderListRequest;
 use App\Models\GamesKeys;
@@ -74,8 +75,9 @@ class OrderController extends Controller
                         'seller_name' => $key->user->name ?? 'ggdeals',
                         'launcher' => $key->launcher->value,
                         'launcher_label' => $key->launcher->label(),
-                        'code' => $order->isPaid() ? $key->code : null,
-                        'can_report' => $reports->canReport($order, $key, $key->keyReport !== null),
+                        // Une clé remboursée ne s'affiche plus : l'acheteur n'a plus à l'utiliser.
+                        'code' => $order->isPaid() && $key->keyReport?->status !== KeyReportStatus::REFUNDED ? $key->code : null,
+                        'can_report' => $reports->canReport($order, $key, $key->keyReport?->key_code_hash === $key->code_hash),
                         'report_url' => route('profile.orders.keys.report.create', ['order' => $order, 'gameKey' => $key]),
                         'report' => $key->keyReport === null ? null : [
                             'id' => $key->keyReport->id,

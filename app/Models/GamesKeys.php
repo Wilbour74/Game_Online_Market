@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\DB;
 
@@ -128,7 +129,7 @@ class GamesKeys extends Model
     public function scopeCountedAsSales(Builder $query): void
     {
         $query->where($query->qualifyColumn('status'), GameKeyStatus::SOLD)
-            ->whereDoesntHave('keyReport', fn (Builder $report) => $report->where('status', KeyReportStatus::REFUNDED));
+            ->whereDoesntHave('keyReports', fn (Builder $report) => $report->where('status', KeyReportStatus::REFUNDED));
     }
 
     /**
@@ -232,9 +233,18 @@ class GamesKeys extends Model
         return $this->belongsTo(User::class);
     }
 
+    /**
+     * Le signalement le plus récent de la clé (un par code : un remplacement en
+     * permet un nouveau).
+     */
     public function keyReport(): HasOne
     {
-        return $this->hasOne(KeyReport::class, 'game_key_id');
+        return $this->hasOne(KeyReport::class, 'game_key_id')->latestOfMany();
+    }
+
+    public function keyReports(): HasMany
+    {
+        return $this->hasMany(KeyReport::class, 'game_key_id');
     }
 
     public function orders(): BelongsToMany

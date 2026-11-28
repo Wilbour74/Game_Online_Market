@@ -32,6 +32,7 @@ class KeyReport extends Model
     protected $fillable = [
         'order_id',
         'game_key_id',
+        'key_code_hash',
         'buyer_id',
         'seller_id',
         'reason',
@@ -42,6 +43,17 @@ class KeyReport extends Model
         'resolved_at',
         'stripe_refund_id',
     ];
+
+    /**
+     * Le signalement retient l'empreinte du code signalé : après un remplacement,
+     * la clé porte un autre code et peut être signalée de nouveau.
+     */
+    protected static function booted(): void
+    {
+        static::creating(function (self $report): void {
+            $report->key_code_hash ??= GamesKeys::query()->whereKey($report->game_key_id)->value('code_hash');
+        });
+    }
 
     protected function casts(): array
     {

@@ -16,10 +16,18 @@ const props = defineProps({
         type: Array,
         default: () => [],
     },
+    // Filtre launcher du catalogue appliqué à la fiche, ou null.
+    launcher_filter: {
+        type: Object,
+        default: null,
+    },
 });
 
 const cart = useCartStore();
+// Le serveur range d'abord les offres du filtre : la première est la moins chère d'entre elles.
 const lowestPrice = computed(() => props.offers[0]?.paid_price ?? null);
+const filterLabel = computed(() => props.launcher_filter?.launchers.map(({ label }) => label).join(' · ') ?? '');
+const shownOffersCount = computed(() => props.launcher_filter?.matching_count ?? props.offers.length);
 const discount = computed(() => discountPercent(props.game.initial_price, lowestPrice.value));
 // Launchers des offres en vente, rangés par le serveur : « Steam · GOG ».
 const launchersLabel = computed(() => props.game.launchers.map(({ label }) => label).join(' · '));
@@ -111,7 +119,7 @@ const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
                             </svg>
                         </span>
                         <div class="min-w-0 flex-1">
-                            <p class="text-sm font-semibold text-slate-200">Clé {{ launchersLabel ? platformLabel : 'numérique' }}</p>
+                            <p class="text-sm font-semibold text-slate-200">Clé {{ platformLabel }}</p>
                             <p class="mt-0.5 text-xs text-slate-400">
                                 {{ launchersLabel ? 'Le launcher de chaque offre est indiqué à côté du vendeur.' : '' }}
                                 Le code de la clé n’est pas affiché avant l’achat.
@@ -149,7 +157,9 @@ const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
                             Prix de référence : {{ formatCurrency(game.initial_price) }}
                         </p>
                         <p class="mt-3 text-xs leading-relaxed text-slate-400">
-                            {{ offers.length }} {{ offers.length === 1 ? 'clé disponible' : 'clés disponibles' }} auprès des vendeurs.
+                            {{ shownOffersCount }} {{ shownOffersCount === 1 ? 'clé disponible' : 'clés disponibles' }}
+                            <template v-if="launcher_filter">sur {{ filterLabel }}</template>
+                            <template v-else>auprès des vendeurs</template>.
                             Le prix affiché est le montant à payer, promotion comprise.
                         </p>
 
@@ -204,6 +214,16 @@ const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
                     <h2 class="text-2xl font-extrabold">Offres des vendeurs</h2>
                     <p class="mt-1 text-sm text-slate-400">
                         {{ offers.length }} {{ offers.length === 1 ? 'clé disponible' : 'clés disponibles' }}
+                    </p>
+                    <p v-if="launcher_filter" class="mt-2 text-sm text-slate-300" data-test="launcher-filter-note">
+                        Offres {{ filterLabel }} en premier
+                        <span aria-hidden="true">·</span>
+                        <Link
+                            :href="launcher_filter.clear_url"
+                            class="font-semibold text-lime-400 underline decoration-lime-400/40 underline-offset-4 hover:text-lime-300"
+                        >
+                            voir toutes les offres
+                        </Link>
                     </p>
                 </div>
 

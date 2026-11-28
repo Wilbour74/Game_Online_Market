@@ -9,7 +9,17 @@ const props = defineProps({
         type: Object,
         required: true,
     },
+    // Launchers du filtre actif du catalogue, transmis à la fiche pour qu'elle
+    // montre les mêmes offres et le même prix « à partir de ».
+    launchers: {
+        type: Array,
+        default: () => [],
+    },
 });
+
+const showHref = computed(() => route('games.show', props.launchers.length > 0
+    ? { game: props.game.id, launchers: props.launchers }
+    : props.game.id));
 
 const hasPrice = (price) => price !== null && price !== undefined;
 
@@ -21,7 +31,7 @@ const launchersLabel = computed(() => (props.game.launchers ?? []).map(({ label 
 
 <template>
     <Link
-        :href="route('games.show', game.id)"
+        :href="showHref"
         :aria-label="`Voir les détails de ${game.name}`"
         class="block overflow-hidden rounded-xl border border-white/5 bg-[#171923] shadow-lg transition hover:-translate-y-1 hover:shadow-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime-400"
     >

@@ -457,6 +457,48 @@ class GameCatalogFiltersTest extends TestCase
         $this->assertSame([$gogCheap->id, $otherGenre->id], $this->ids(['launchers' => ['gog'], 'in_stock' => 1, 'discounted' => 1, 'price_max' => 29.99]));
     }
 
+    public function test_sort_by_discount_uses_the_prices_of_the_chosen_launchers(): void
+    {
+        // Steam : -50 %. GOG : -10 %. Le tri suit le launcher choisi.
+        $steamDeal = $this->game(['initial_price' => 40]);
+        $this->key($steamDeal, Launcher::STEAM, 20);
+        $this->key($steamDeal, Launcher::GOG, 36);
+        $gogDeal = $this->game(['initial_price' => 40]);
+        $this->key($gogDeal, Launcher::STEAM, 38);
+        $this->key($gogDeal, Launcher::GOG, 20);
+        $steamOnly = $this->game(['initial_price' => 40]);
+        $this->key($steamOnly, Launcher::STEAM, 4);
+
+        $this->assertSame([$steamOnly->id, $steamDeal->id, $gogDeal->id], $this->ids(['sort' => 'discount_desc']));
+        $this->assertSame([$gogDeal->id, $steamDeal->id], $this->ids(['launchers' => ['gog'], 'sort' => 'discount_desc']));
+        $this->assertSame([$steamOnly->id, $steamDeal->id, $gogDeal->id], $this->ids(['launchers' => ['steam'], 'sort' => 'discount_desc']));
+    }
+
+    public function test_price_bounds_follow_the_launcher_filter(): void
+    {
+        $first = $this->game();
+        $this->key($first, Launcher::STEAM, 5);
+        $this->key($first, Launcher::GOG, 30);
+        $second = $this->game();
+        $this->key($second, Launcher::STEAM, 8);
+        $this->key($second, Launcher::GOG, 50);
+
+        $bounds = function (array $query): array {
+            $bounds = [];
+            $this->get(route('games.index', $query))->assertOk()
+                ->assertInertia(function (Assert $page) use (&$bounds): void {
+                    $bounds = $page->toArray()['props']['price_bounds'];
+                });
+
+            return $bounds;
+        };
+
+        $this->assertEquals(['min' => 5, 'max' => 8], $bounds([]));
+        $this->assertEquals(['min' => 30, 'max' => 50], $bounds(['launchers' => ['gog']]));
+        $this->assertEquals(['min' => 5, 'max' => 8], $bounds(['launchers' => ['gog', 'steam']]));
+        $this->assertEquals(['min' => null, 'max' => null], $bounds(['launchers' => ['ea']]));
+    }
+
     public function test_cards_show_the_launchers_on_sale_and_follow_the_filter(): void
     {
         $game = $this->game();

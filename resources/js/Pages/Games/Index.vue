@@ -90,7 +90,7 @@
                         </EmptyState>
 
                         <div v-else class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                            <GameCard v-for="game in games.data" :key="game.id" :game="game" />
+                            <GameCard v-for="game in games.data" :key="game.id" :game="game" :launchers="filters.launchers ?? []" />
                         </div>
 
                         <Pagination class="mt-8 justify-center" :paginator="games" />

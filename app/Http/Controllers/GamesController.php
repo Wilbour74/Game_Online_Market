@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Enums\Launcher;
 use App\Enums\UserRole;
 use App\Http\Requests\CatalogRequest;
+use App\Http\Requests\GameShowRequest;
 use App\Models\Games;
 use App\Models\GamesKeys;
 use App\Models\GameType;
@@ -61,11 +62,11 @@ class GamesController extends Controller
                 ->get(['slug', 'name']),
             'launchers' => Launcher::options(),
             'can_filter_discount' => $canFilterDiscount,
-            'price_bounds' => $this->priceBounds(),
+            'price_bounds' => $this->priceBounds($filters['launchers']),
         ]);
     }
 
-    public function show(Games $game): Response
+    public function show(GameShowRequest $request, Games $game): Response
     {
         $game->load('types');
 
@@ -74,25 +75,44 @@ class GamesController extends Controller
             ->with('user:id,name,role')
             ->orderByRaw(GamesKeys::paidPriceSql().' asc')
             ->orderBy('game_key.id')
-            ->get(['id', 'game_id', 'user_id', 'launcher', 'price', 'promotion'])
-            ->map(function (GamesKeys $key): array {
-                $promotion = (int) ($key->promotion ?? 0);
+            ->get(['id', 'game_id', 'user_id', 'launcher', 'price', 'promotion']);
 
-                return [
-                    'id' => $key->id,
-                    'seller' => $key->user?->name ?? 'GGDeals',
-                    'launcher' => $key->launcher->value,
-                    'launcher_label' => $key->launcher->label(),
-                    'seller_type' => $key->user === null
-                        ? 'Stock plateforme'
-                        : ($key->user->role->includes(UserRole::SELLER) ? 'Vendeur professionnel' : 'Particulier'),
-                    'price' => (float) $key->price,
-                    'promotion' => $promotion,
-                    'paid_price' => round((float) $key->price * (100 - $promotion) / 100, 2),
-                    'available' => true,
-                ];
-            })
+        // Les launchers demandés par le catalogue, s'il en reste au jeu : sans
+        // offre sur eux, la fiche montre tout, comme sans filtre.
+        $requested = array_values(array_filter(
+            $request->launchers(),
+            fn (Launcher $launcher): bool => $offers->contains(fn (GamesKeys $key): bool => $key->launcher === $launcher),
+        ));
+
+        // Leurs offres passent en tête, chacune dans l'ordre du prix : la
+        // première reste la moins chère de celles que le filtre retient. Le tri
+        // est stable, l'ordre prix puis id de la requête est conservé.
+        $offers = $offers
+            ->sortBy(fn (GamesKeys $key): int => $requested === [] || in_array($key->launcher, $requested, true) ? 0 : 1)
             ->values();
+
+        $matching = $requested === []
+            ? $offers->count()
+            : $offers->filter(fn (GamesKeys $key): bool => in_array($key->launcher, $requested, true))->count();
+
+        $offers = $offers->map(function (GamesKeys $key) use ($requested): array {
+            $promotion = (int) ($key->promotion ?? 0);
+
+            return [
+                'id' => $key->id,
+                'seller' => $key->user?->name ?? 'GGDeals',
+                'launcher' => $key->launcher->value,
+                'launcher_label' => $key->launcher->label(),
+                'seller_type' => $key->user === null
+                    ? 'Stock plateforme'
+                    : ($key->user->role->includes(UserRole::SELLER) ? 'Vendeur professionnel' : 'Particulier'),
+                'price' => (float) $key->price,
+                'promotion' => $promotion,
+                'paid_price' => round((float) $key->price * (100 - $promotion) / 100, 2),
+                'matches_filter' => $requested === [] || in_array($key->launcher, $requested, true),
+                'available' => true,
+            ];
+        });
 
         return Inertia::render('Games/Show', [
             'game' => [
@@ -114,6 +134,12 @@ class GamesController extends Controller
                 ])->values(),
             ],
             'offers' => $offers,
+            // Filtre du catalogue appliqué à la fiche, ou null sans filtre.
+            'launcher_filter' => $requested === [] ? null : [
+                'launchers' => array_map(fn (Launcher $launcher): array => $launcher->toOption(), $requested),
+                'matching_count' => $matching,
+                'clear_url' => route('games.show', $game),
+            ],
         ]);
     }
 
@@ -255,13 +281,16 @@ class GamesController extends Controller
     /**
      * Prix le plus bas et le plus haut parmi les jeux en vente, pour guider la
      * saisie : ce sont les bornes utiles au filtre sur le prix le plus bas.
+     * Avec un filtre launcher, ce sont les prix de ces launchers, ceux que le
+     * filtre sur le prix compare.
      *
+     * @param  list<string>  $launchers
      * @return array{min: ?float, max: ?float}
      */
-    private function priceBounds(): array
+    private function priceBounds(array $launchers = []): array
     {
         $bounds = DB::query()
-            ->fromSub($this->offers(), 'offers')
+            ->fromSub($this->offers($launchers), 'offers')
             ->selectRaw('MIN(lowest_key_price) as min_price, MAX(lowest_key_price) as max_price')
             ->first();
 

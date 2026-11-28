@@ -190,6 +190,107 @@ class GameKeyLauncherTest extends TestCase
         $this->assertTrue($stock->every(fn (GamesKeys $key): bool => $key->launcher === Launcher::STEAM));
     }
 
+    public function test_a_key_created_without_launcher_falls_back_to_steam(): void
+    {
+        $game = Games::factory()->create();
+
+        $key = GamesKeys::query()->create([
+            'game_id' => $game->id,
+            'code' => 'NO-LAUNCHER-1',
+            'status' => 'available',
+            'price' => 10,
+        ]);
+
+        // Repli de la colonne : `steam`, comme les clés d'avant le launcher.
+        $this->assertSame(Launcher::STEAM, $key->fresh()->launcher);
+    }
+
+    /** @return array{0: Games, 1: GamesKeys, 2: GamesKeys, 3: GamesKeys} */
+    private function gameWithThreeLaunchers(): array
+    {
+        $game = Games::factory()->create(['initial_price' => 40]);
+        $steam = GamesKeys::factory()->create(['game_id' => $game->id, 'price' => 10]);
+        $gogDear = GamesKeys::factory()->onLauncher(Launcher::GOG)->create(['game_id' => $game->id, 'price' => 30]);
+        $gogCheap = GamesKeys::factory()->onLauncher(Launcher::GOG)->create(['game_id' => $game->id, 'price' => 25]);
+
+        return [$game, $steam, $gogDear, $gogCheap];
+    }
+
+    public function test_the_game_page_puts_the_filtered_launchers_first_and_prices_from_them(): void
+    {
+        [$game, $steam, $gogDear, $gogCheap] = $this->gameWithThreeLaunchers();
+
+        $this->get(route('games.show', ['game' => $game, 'launchers' => ['gog']]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('offers.0.id', $gogCheap->id)
+                ->where('offers.0.matches_filter', true)
+                ->where('offers.1.id', $gogDear->id)
+                ->where('offers.2.id', $steam->id)
+                ->where('offers.2.matches_filter', false)
+                ->where('launcher_filter', [
+                    'launchers' => [['value' => 'gog', 'label' => 'GOG']],
+                    'matching_count' => 2,
+                    'clear_url' => route('games.show', $game),
+                ])
+                // Tous les launchers restent listés pour le jeu.
+                ->has('game.launchers', 2));
+    }
+
+    public function test_the_game_page_without_filter_is_unchanged(): void
+    {
+        [$game, $steam, $gogDear, $gogCheap] = $this->gameWithThreeLaunchers();
+
+        $this->get(route('games.show', $game))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('offers.0.id', $steam->id)
+                ->where('offers.1.id', $gogCheap->id)
+                ->where('offers.2.id', $gogDear->id)
+                ->where('offers.0.matches_filter', true)
+                ->where('offers.2.matches_filter', true)
+                ->where('launcher_filter', null));
+    }
+
+    public function test_the_card_and_the_game_page_show_the_same_lowest_price_under_a_filter(): void
+    {
+        [$game] = $this->gameWithThreeLaunchers();
+        $query = ['launchers' => ['gog']];
+        $card = null;
+
+        $this->get(route('games.index', $query))->assertOk()
+            ->assertInertia(function (Assert $page) use (&$card): void {
+                $card = $page->toArray()['props']['games']['data'][0];
+            });
+
+        $this->assertEquals(25, $card['lowest_key_price']);
+        $this->assertSame(2, (int) $card['available_keys_count']);
+        $this->get(route('games.show', ['game' => $game, ...$query]))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('offers.0.paid_price', 25)
+                ->where('launcher_filter.matching_count', 2));
+    }
+
+    public function test_a_launcher_without_offer_on_the_game_shows_every_offer(): void
+    {
+        [$game, $steam] = $this->gameWithThreeLaunchers();
+
+        $this->get(route('games.show', ['game' => $game, 'launchers' => ['ea']]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('offers.0.id', $steam->id)
+                ->where('launcher_filter', null));
+    }
+
+    public function test_an_invalid_launcher_on_the_game_page_redirects_without_parameters(): void
+    {
+        [$game] = $this->gameWithThreeLaunchers();
+
+        $this->get(route('games.show', ['game' => $game, 'launchers' => ['nintendo']]))
+            ->assertRedirect(route('games.show', $game))
+            ->assertSessionHas('error');
+    }
+
     public function test_each_offer_of_the_game_page_shows_its_launcher(): void
     {
         $game = Games::factory()->create(['steam_id' => 620]);

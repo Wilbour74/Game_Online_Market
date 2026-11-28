@@ -11,6 +11,7 @@ import InputLabel from '@/Components/InputLabel.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import SecondaryButton from '@/Components/SecondaryButton.vue';
 import AccountLayout from '@/Layouts/AccountLayout.vue';
+import { errorId } from '@/utils/forms';
 import { formatDate } from '@/utils/format';
 import { ROLE_OPTIONS, roleLabel, sellerStatusLabel } from '@/utils/labels';
 import { Head, useForm, usePage } from '@inertiajs/vue3';
@@ -40,7 +41,7 @@ const open = ref(false);
 
 const roleForm = useForm({ role: '' });
 const suspensionForm = useForm({ suspended: false });
-const sellerForm = useForm({ decision: '' });
+const sellerForm = useForm({ decision: '', reason: '' });
 
 const close = () => {
     open.value = false;
@@ -80,6 +81,7 @@ const submitSuspension = () => {
 const openSeller = (user, decision) => {
     sellerForm.clearErrors();
     sellerForm.decision = decision;
+    sellerForm.reset('reason');
     show('seller', user);
 };
 
@@ -159,6 +161,80 @@ const submitSeller = () => {
                                 Inscrit le {{ formatDate(user.created_at) }}
                             </span>
                         </p>
+
+                        <details
+                            v-if="user.seller_profile"
+                            class="mt-3 rounded-md border border-gg-border bg-gg-raised text-sm"
+                            data-test="seller-dossier"
+                        >
+                            <summary
+                                class="gg-focus flex min-h-11 cursor-pointer items-center px-3 font-medium text-gg-ink"
+                            >
+                                Voir le dossier vendeur
+                            </summary>
+
+                            <dl class="grid gap-3 border-t border-gg-border p-3 sm:grid-cols-2">
+                                <div>
+                                    <dt class="text-gg-faint">Type de compte</dt>
+                                    <dd class="text-gg-ink">{{ user.seller_profile.type_label }}</dd>
+                                </div>
+                                <div v-if="user.seller_profile.pseudo">
+                                    <dt class="text-gg-faint">Pseudo public</dt>
+                                    <dd class="break-words text-gg-ink">{{ user.seller_profile.pseudo }}</dd>
+                                </div>
+                                <template v-if="user.seller_profile.type === 'professional'">
+                                    <div>
+                                        <dt class="text-gg-faint">Raison sociale</dt>
+                                        <dd class="break-words text-gg-ink">{{ user.seller_profile.company_name }}</dd>
+                                    </div>
+                                    <div>
+                                        <dt class="text-gg-faint">SIREN</dt>
+                                        <dd class="font-gg-mono text-gg-ink">{{ user.seller_profile.siren }}</dd>
+                                    </div>
+                                    <div>
+                                        <dt class="text-gg-faint">E-mail de contact</dt>
+                                        <dd class="break-all text-gg-ink">{{ user.seller_profile.contact_email }}</dd>
+                                    </div>
+                                </template>
+                                <div>
+                                    <dt class="text-gg-faint">Nom et prénom</dt>
+                                    <dd class="break-words text-gg-ink">
+                                        {{ user.seller_profile.firstname }} {{ user.seller_profile.lastname }}
+                                    </dd>
+                                </div>
+                                <div>
+                                    <dt class="text-gg-faint">Date de naissance</dt>
+                                    <dd class="text-gg-ink">{{ formatDate(user.seller_profile.birth_date) }}</dd>
+                                </div>
+                                <div class="sm:col-span-2">
+                                    <dt class="text-gg-faint">Adresse</dt>
+                                    <dd class="break-words text-gg-ink">{{ user.seller_profile.address }}</dd>
+                                </div>
+                                <div>
+                                    <dt class="text-gg-faint">Téléphone</dt>
+                                    <dd class="text-gg-ink">{{ user.seller_profile.phone }}</dd>
+                                </div>
+                                <div>
+                                    <dt class="text-gg-faint">IBAN</dt>
+                                    <dd class="font-gg-mono text-gg-ink">{{ user.seller_profile.iban_masked }}</dd>
+                                </div>
+                                <div v-if="user.seller_profile.rejection_reason" class="sm:col-span-2">
+                                    <dt class="text-gg-faint">Motif du dernier refus</dt>
+                                    <dd class="break-words text-gg-ink">{{ user.seller_profile.rejection_reason }}</dd>
+                                </div>
+                                <div class="sm:col-span-2">
+                                    <a
+                                        :href="user.seller_profile.document_url"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="gg-btn-secondary"
+                                    >
+                                        Ouvrir la pièce d'identité
+                                        <span class="sr-only">(nouvel onglet)</span>
+                                    </a>
+                                </div>
+                            </dl>
+                        </details>
                     </div>
 
                     <div
@@ -282,6 +358,26 @@ const submitSeller = () => {
                     La demande de {{ selected?.name }} sera refusée.
                 </template>
             </p>
+
+            <div v-if="sellerForm.decision === 'rejected'">
+                <InputLabel for="demande-motif" value="Motif du refus (affiché au demandeur)" />
+                <textarea
+                    id="demande-motif"
+                    v-model="sellerForm.reason"
+                    rows="3"
+                    maxlength="500"
+                    required
+                    class="mt-1 block w-full rounded-md bg-gg-raised text-gg-ink placeholder-gg-faint"
+                    :class="
+                        sellerForm.errors.reason
+                            ? 'border-gg-danger focus:border-gg-danger focus:ring-gg-danger'
+                            : 'border-gg-field focus:border-gg-lime focus:ring-gg-lime'
+                    "
+                    :aria-invalid="sellerForm.errors.reason ? 'true' : undefined"
+                    :aria-describedby="sellerForm.errors.reason ? errorId('demande-motif') : undefined"
+                />
+                <InputError class="mt-2" field-id="demande-motif" :message="sellerForm.errors.reason" />
+            </div>
             <InputError :message="sellerForm.errors.decision" />
         </ConfirmModal>
     </AccountLayout>

@@ -16,6 +16,11 @@ const props = defineProps({
         type: Array,
         default: () => [],
     },
+    // Vendeurs pros ayant une offre ici : raison sociale, adresse, SIREN, contact.
+    professional_sellers: {
+        type: Array,
+        default: () => [],
+    },
     // Filtre launcher du catalogue appliqué à la fiche, ou null.
     launcher_filter: {
         type: Object,
@@ -258,7 +263,17 @@ const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
                             <div class="flex items-start justify-between gap-3">
                                 <div class="min-w-0">
                                     <p class="break-words font-semibold text-slate-100">{{ offer.seller }}</p>
-                                    <p class="mt-1 text-xs text-slate-400">{{ offer.seller_type }}</p>
+                                    <p class="mt-1 text-xs text-slate-400" data-test="seller-type">{{ offer.seller_type }}</p>
+                                    <p v-if="offer.seller_ref" class="mt-1 text-xs">
+                                        <a
+                                            v-if="offer.seller_ref"
+                                            :href="`#vendeur-${offer.seller_ref}`"
+                                            class="inline-flex min-h-11 items-center font-semibold text-lime-400 underline decoration-lime-400/40 underline-offset-4 hover:text-lime-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-lime-400"
+                                        >
+                                            Qui vend ?
+                                            <span class="sr-only">{{ offer.seller }}</span>
+                                        </a>
+                                    </p>
                                     <p class="mt-2">
                                         <span class="sr-only">Launcher : </span>
                                         <span class="inline-flex rounded-full border border-white/10 bg-black/20 px-2.5 py-0.5 text-xs font-semibold text-slate-200">
@@ -305,7 +320,17 @@ const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
                                 <tr v-for="offer in offers" :key="offer.id" class="transition hover:bg-white/[0.025]">
                                     <th scope="row" class="px-5 py-4 font-semibold text-slate-100">
                                         {{ offer.seller }}
-                                        <span class="mt-1 block text-xs font-normal text-slate-400">{{ offer.seller_type }}</span>
+                                        <span class="mt-1 block text-xs font-normal text-slate-400" data-test="seller-type">{{ offer.seller_type }}</span>
+                                        <span v-if="offer.seller_ref" class="block text-xs font-normal">
+                                            <a
+                                                v-if="offer.seller_ref"
+                                                :href="`#vendeur-${offer.seller_ref}`"
+                                                class="inline-flex min-h-11 items-center font-semibold text-lime-400 underline decoration-lime-400/40 underline-offset-4 hover:text-lime-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-lime-400"
+                                            >
+                                                Qui vend ?
+                                                <span class="sr-only">{{ offer.seller }}</span>
+                                            </a>
+                                        </span>
                                     </th>
                                     <td class="whitespace-nowrap px-5 py-4">
                                         <span class="inline-flex rounded-full border border-white/10 bg-black/20 px-2.5 py-0.5 text-xs font-semibold text-slate-200">
@@ -339,6 +364,56 @@ const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
                 <div v-else class="rounded-xl border border-white/5 bg-[#171923] px-5 py-10 text-center">
                     <p class="font-semibold text-slate-200">Aucune clé en vente pour le moment.</p>
                     <p class="mt-2 text-sm text-slate-400">Revenez plus tard pour consulter les nouvelles offres.</p>
+                </div>
+            </section>
+
+            <section
+                v-if="professional_sellers.length > 0"
+                class="mt-12"
+                aria-labelledby="qui-vend"
+                data-test="who-sells"
+            >
+                <h2 id="qui-vend" class="text-2xl font-extrabold">Qui vend ?</h2>
+                <p class="mt-1 text-sm text-slate-400">
+                    Les coordonnées des vendeurs professionnels qui proposent ce jeu.
+                </p>
+
+                <div class="mt-4 grid gap-4 md:grid-cols-2">
+                    <article
+                        v-for="seller in professional_sellers"
+                        :id="`vendeur-${seller.ref}`"
+                        :key="seller.ref"
+                        class="scroll-mt-6 rounded-xl border border-white/5 bg-[#171923] p-5"
+                    >
+                        <h3 class="break-words text-lg font-bold text-slate-100">{{ seller.company_name }}</h3>
+                        <p class="mt-1 text-xs font-semibold text-lime-400">Vendeur pro</p>
+
+                        <dl class="mt-4 space-y-3 text-sm">
+                            <div>
+                                <dt class="text-xs text-slate-400">Adresse</dt>
+                                <dd class="break-words text-slate-200">{{ seller.address }}</dd>
+                            </div>
+                            <div>
+                                <dt class="text-xs text-slate-400">SIREN</dt>
+                                <dd class="font-gg-mono text-slate-200">{{ seller.siren }}</dd>
+                            </div>
+                            <div>
+                                <dt class="text-xs text-slate-400">Contact</dt>
+                                <dd class="break-all">
+                                    <a
+                                        :href="`mailto:${seller.contact_email}`"
+                                        class="text-lime-400 underline decoration-lime-400/40 underline-offset-4 hover:text-lime-300"
+                                    >
+                                        {{ seller.contact_email }}
+                                    </a>
+                                </dd>
+                            </div>
+                            <div>
+                                <dt class="text-xs text-slate-400">Engagement</dt>
+                                <dd class="text-slate-200">{{ seller.commitment }}</dd>
+                            </div>
+                        </dl>
+                    </article>
                 </div>
             </section>
 

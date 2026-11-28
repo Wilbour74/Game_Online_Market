@@ -74,6 +74,13 @@ const backUrl = computed(() => {
             </dl>
         </Panel>
 
+        <Panel v-if="order.withdrawal_waived_at">
+            <p class="text-sm text-gg-soft">
+                Renonciation à la rétractation acceptée le
+                {{ formatDateTime(order.withdrawal_waived_at) }}
+            </p>
+        </Panel>
+
         <Panel title="Articles">
             <ul class="divide-y divide-gg-border">
                 <li

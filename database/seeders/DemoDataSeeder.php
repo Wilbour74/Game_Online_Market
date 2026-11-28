@@ -11,6 +11,7 @@ use App\Models\GamesKeys;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\UserAccountService;
+use App\Support\WithdrawalWaiver;
 use Carbon\CarbonImmutable;
 use Database\Seeders\Concerns\SeedsDemoData;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -313,6 +314,8 @@ class DemoDataSeeder extends Seeder
             'total_price' => round($lines->sum('unit_price'), 2),
             'status' => $paid ? StatusEnum::PAID : StatusEnum::AWAITING_PAYMENT,
             'paid_at' => $paid ? $createdAt->addMinutes($paidAfterMinutes ?? random_int(1, 30))->min(now()) : null,
+            'withdrawal_waived_at' => $paid ? $createdAt : null,
+            'withdrawal_waiver_version' => $paid ? WithdrawalWaiver::VERSION : null,
             'created_at' => $createdAt,
             'updated_at' => $createdAt,
         ]);

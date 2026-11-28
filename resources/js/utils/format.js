@@ -77,6 +77,10 @@ export const formatShortDay = (value) => shortDay.format(toLocalDay(value));
 
 export const formatLongDay = (value) => longDay.format(toLocalDay(value));
 
+// Rang à la française : « 1re », puis « 2e », « 3e »…
+export const formatRank = (position) =>
+    position === 1 ? '1re' : `${formatNumber(position)}e`;
+
 const ratingFormat = new Intl.NumberFormat(LOCALE, {
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,

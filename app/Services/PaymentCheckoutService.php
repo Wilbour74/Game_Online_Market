@@ -10,6 +10,7 @@ use App\Models\Order;
 use App\Models\PaymentCheckout;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 class PaymentCheckoutService
 {
@@ -87,10 +88,15 @@ class PaymentCheckoutService
         ?int $amountTotal,
         ?string $currency,
     ): ?Order {
-        return DB::transaction(function () use ($checkout, $paymentIntentId, $amountTotal, $currency): ?Order {
+        $created = false;
+        $replayed = false;
+
+        $order = DB::transaction(function () use ($checkout, $paymentIntentId, $amountTotal, $currency, &$created, &$replayed): ?Order {
             $checkout = PaymentCheckout::query()->lockForUpdate()->findOrFail($checkout->id);
 
             if ($checkout->status === 'paid') {
+                $replayed = true;
+
                 return $checkout->order;
             }
 
@@ -149,8 +155,31 @@ class PaymentCheckoutService
                 'stripe_payment_intent_id' => $paymentIntentId,
             ]);
 
+            $created = true;
+
             return $order;
         });
+
+        // Un rejeu (webhook, page de succès) rappelle aussi le notifier : il est
+        // idempotent (`alreadySent` + index unique) et rattrape une notification
+        // perdue entre le commit et l'envoi.
+        if (($created || $replayed) && $order !== null) {
+            $this->notifySellers($order);
+        }
+
+        return $order;
+    }
+
+    /**
+     * Le paiement est acquis : une panne de notification ne doit pas l'annuler.
+     */
+    private function notifySellers(Order $order): void
+    {
+        try {
+            app(SaleNotifier::class)->notifyOrder($order);
+        } catch (Throwable $exception) {
+            report($exception);
+        }
     }
 
     public function release(PaymentCheckout $checkout, string $status): bool

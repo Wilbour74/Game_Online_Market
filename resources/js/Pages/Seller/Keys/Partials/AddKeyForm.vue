@@ -2,6 +2,7 @@
 import GameSearch from '@/Components/Account/GameSearch.vue';
 import LauncherField from '@/Components/Account/LauncherField.vue';
 import Panel from '@/Components/Account/Panel.vue';
+import PriceSuggestion from '@/Components/Account/PriceSuggestion.vue';
 import FormField from '@/Components/FormField.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import { useForm } from '@inertiajs/vue3';
@@ -96,6 +97,12 @@ const submit = () => {
                     :error="form.errors.promotion"
                 />
             </div>
+
+            <PriceSuggestion
+                :game-id="form.game_id"
+                :launcher="form.launcher"
+                @use="(price) => (form.price = price.toFixed(2))"
+            />
 
             <PrimaryButton :disabled="form.processing">
                 Mettre en vente

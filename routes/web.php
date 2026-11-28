@@ -14,6 +14,8 @@ use App\Http\Controllers\Profile\SellerRequestController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\Seller\GameSearchController;
 use App\Http\Controllers\Seller\KeyController as SellerKeyController;
+use App\Http\Controllers\Seller\NotificationController;
+use App\Http\Controllers\Seller\PriceSuggestionController;
 use App\Http\Controllers\Seller\StatsController;
 use App\Http\Controllers\SurpriseController;
 use Illuminate\Http\Request;
@@ -34,6 +36,9 @@ Route::get('/dashboard', fn (Request $request) => redirect($request->user()->hom
 Route::middleware('auth')->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
+    Route::patch('/profile/notifications', [ProfileController::class, 'updateNotifications'])
+        ->middleware('role:seller')
+        ->name('profile.notifications.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 
     Route::post('/profile/seller-request', [SellerRequestController::class, 'store'])->name('profile.seller-request.store');
@@ -49,7 +54,10 @@ Route::middleware('auth')->group(function () {
         Route::patch('/keys/{gameKey}', [SellerKeyController::class, 'update'])->name('keys.update');
         Route::delete('/keys/{gameKey}', [SellerKeyController::class, 'destroy'])->name('keys.destroy');
         Route::get('/games/search', GameSearchController::class)->name('games.search');
+        Route::get('/games/price-suggestion', PriceSuggestionController::class)->middleware('throttle:60,1')->name('games.price-suggestion');
         Route::get('/stats', StatsController::class)->name('stats');
+        Route::post('/notifications/read', [NotificationController::class, 'readAll'])->name('notifications.read-all');
+        Route::patch('/notifications/{notification}/read', [NotificationController::class, 'read'])->name('notifications.read');
     });
 
     Route::middleware('role:admin')->prefix('admin')->name('admin.')->group(function () {

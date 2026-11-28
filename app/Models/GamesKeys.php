@@ -120,6 +120,23 @@ class GamesKeys extends Model
         return 'ROUND(game_key.price * (100 - COALESCE(game_key.promotion, 0)) / 100, 2)';
     }
 
+    /**
+     * Les offres en vente, regroupées par jeu : nombre de clés et prix payé le
+     * plus bas. Jointe sous l'alias `offers`, elle sert à l'affichage, aux
+     * filtres et aux tris du catalogue, comme au tirage « Surprends-moi ».
+     *
+     * @return Builder<GamesKeys>
+     */
+    public static function offersByGame(): Builder
+    {
+        return static::query()
+            ->onSale()
+            ->select('game_id')
+            ->selectRaw('COUNT(*) as available_keys_count')
+            ->selectRaw('MIN('.static::paidPriceSql().') as lowest_key_price')
+            ->groupBy('game_id');
+    }
+
     public function game(): BelongsTo
     {
         return $this->belongsTo(Games::class, 'game_id');

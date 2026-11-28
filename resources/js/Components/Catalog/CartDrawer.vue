@@ -1,4 +1,5 @@
 <script setup>
+import OrderTotals from '@/Components/Catalog/OrderTotals.vue';
 import { useCartStore } from '@/stores/cart';
 import { formatCurrency } from '@/utils/format';
 import { Link } from '@inertiajs/vue3';
@@ -130,12 +131,13 @@ onBeforeUnmount(() => {
             </div>
 
             <footer v-if="cart.items.length > 0" class="space-y-3 border-t border-white/10 p-5">
-                <div class="flex items-center justify-between gap-4">
-                    <span class="font-semibold text-slate-300">Sous-total des offres disponibles</span>
-                    <span class="font-gg-mono text-lg font-bold text-lime-400">
-                        {{ formatCurrency(cart.total) }}
-                    </span>
-                </div>
+                <OrderTotals
+                    :subtotal="cart.subtotal"
+                    :savings="cart.savings"
+                    :service-fee="cart.serviceFee"
+                    :total="cart.total"
+                    subtotal-label="Sous-total des offres"
+                />
                 <p class="text-xs leading-relaxed text-slate-400">
                     Les offres seront revérifiées avant paiement et réservées pendant 30 minutes. Aucune commande ne sera créée avant la confirmation du paiement par Stripe.
                 </p>
@@ -147,7 +149,10 @@ onBeforeUnmount(() => {
                     @click="(event) => {
                         if (cart.hasUnavailable || cart.loading) {
                             event.preventDefault();
+                            return;
                         }
+
+                        emit('close');
                     }"
                 >
                     {{ cart.authenticated ? 'Continuer vers le paiement' : 'Se connecter pour continuer' }}

@@ -178,6 +178,7 @@ class DemoDataSeederTest extends TestCase
         $this->assertGreaterThanOrEqual(60, Order::query()->count());
         $this->assertTrue(Order::query()->where('status', StatusEnum::PAID)->exists());
         $this->assertTrue(Order::query()->where('status', StatusEnum::AWAITING_PAYMENT)->exists());
+        $this->assertTrue(Order::query()->where('status', StatusEnum::EXPIRED)->exists());
         $this->assertFalse(Order::query()->where('created_at', '<', now()->subDays(91))->exists());
         $this->assertTrue(Order::query()->where('status', StatusEnum::PAID)->where('paid_at', '>=', today())->exists());
         $this->assertFalse(Order::query()->whereDoesntHave('gameKeys')->exists());
@@ -244,7 +245,11 @@ class DemoDataSeederTest extends TestCase
         $this->assertFalse(GamesKeys::query()->whereDoesntHave('orders')->where('status', '!=', GameKeyStatus::AVAILABLE)->exists());
 
         foreach (Order::query()->with('gameKeys')->get() as $order) {
-            $expected = $order->isPaid() ? GameKeyStatus::SOLD : GameKeyStatus::RESERVED;
+            $expected = match ($order->status) {
+                StatusEnum::PAID => GameKeyStatus::SOLD,
+                StatusEnum::EXPIRED => GameKeyStatus::AVAILABLE,
+                default => GameKeyStatus::RESERVED,
+            };
 
             foreach ($order->gameKeys as $key) {
                 $this->assertSame($expected, $key->status);

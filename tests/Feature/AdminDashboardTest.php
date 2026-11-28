@@ -99,6 +99,7 @@ class AdminDashboardTest extends TestCase
         $this->assertSame([
             ['status' => 'paid', 'count' => 1],
             ['status' => 'awaiting payment', 'count' => 1],
+            ['status' => 'expired', 'count' => 0],
         ], $props['orders_by_status']);
 
         $longer = $this->dashboard('?period=90');

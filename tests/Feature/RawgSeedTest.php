@@ -206,7 +206,7 @@ class RawgSeedTest extends TestCase
         $accounts->close($suspended);
         $accounts->close(User::query()->where('email', 'vendeur@ggdeals.test')->sole());
         $accounts->close(User::query()->where('email', 'acheteur@ggdeals.test')->sole());
-        GamesKeys::query()->whereNotNull('user_id')->where('status', GameKeyStatus::AVAILABLE)->delete();
+        GamesKeys::query()->whereNotNull('user_id')->where('status', GameKeyStatus::AVAILABLE)->whereDoesntHave('orders')->delete();
         $counts = $this->rowCounts();
 
         $this->artisan('db:seed', ['--class' => DatabaseSeeder::class])

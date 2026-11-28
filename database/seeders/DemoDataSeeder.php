@@ -290,6 +290,11 @@ class DemoDataSeeder extends Seeder
         $this->order($buyer, $now->subDays(60), true, [$formerSeller, null]);
         $this->order($otherBuyer, $now->subDays(5), false, [$formerSeller]);
 
+        // Des checkouts abandonnés : la commande a expiré et ses clés sont revenues en vente.
+        // Seulement des clés de vendeurs : le stock ggdeals disponible reste libre de toute commande.
+        $this->order($otherBuyer, $now->subDays(4), false, [$seller, $otherSeller], expired: true);
+        $this->order($buyer, $now->subDays(12), false, [$otherSeller], expired: true);
+
         $this->fillHistory($now);
     }
 
@@ -416,11 +421,18 @@ class DemoDataSeeder extends Seeder
      * commande, et elle n'appartient à aucune autre. Le prix payé est le prix
      * remisé de la clé.
      *
+     * Une commande expirée n'a rien payé et rend ses clés disponibles, comme
+     * `orders:expire-unpaid`.
+     *
      * @param  list<User|null>  $owners  vendeur de chaque ligne, null pour le stock ggdeals
      */
-    private function order(User $buyer, CarbonImmutable $createdAt, bool $paid, array $owners, ?int $paidAfterMinutes = null): void
+    private function order(User $buyer, CarbonImmutable $createdAt, bool $paid, array $owners, ?int $paidAfterMinutes = null, bool $expired = false): void
     {
-        $status = $paid ? GameKeyStatus::SOLD : GameKeyStatus::RESERVED;
+        $status = match (true) {
+            $paid => GameKeyStatus::SOLD,
+            $expired => GameKeyStatus::AVAILABLE,
+            default => GameKeyStatus::RESERVED,
+        };
         $keys = collect($owners)->map(fn (?User $owner): GamesKeys => $owner === null
             ? $this->stockKey($this->nextStockGame(), $status, $createdAt)
             : $this->sellerKey($this->nextGame('sales'), $owner, $status, $createdAt));
@@ -433,7 +445,11 @@ class DemoDataSeeder extends Seeder
             'user_id' => $buyer->id,
             'total_price' => round($lines->sum('unit_price') + $serviceFee, 2),
             'service_fee' => $serviceFee,
-            'status' => $paid ? StatusEnum::PAID : StatusEnum::AWAITING_PAYMENT,
+            'status' => match (true) {
+                $paid => StatusEnum::PAID,
+                $expired => StatusEnum::EXPIRED,
+                default => StatusEnum::AWAITING_PAYMENT,
+            },
             'paid_at' => $paid ? $createdAt->addMinutes($paidAfterMinutes ?? random_int(1, 30))->min(now()) : null,
             'withdrawal_waived_at' => $paid ? $createdAt : null,
             'withdrawal_waiver_version' => $paid ? WithdrawalWaiver::VERSION : null,

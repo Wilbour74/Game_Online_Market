@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\ActivationController;
 use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\IdentityDocumentController;
 use App\Http\Controllers\Admin\KeyController as AdminKeyController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\UserController as AdminUserController;
@@ -35,6 +36,10 @@ Route::middleware('auth')->group(function () {
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 
+    Route::get('/profile/seller-request', [SellerRequestController::class, 'create'])->name('profile.seller-request.create');
+    Route::post('/profile/seller-request/etapes/{step}', [SellerRequestController::class, 'saveStep'])
+        ->whereIn('step', ['1', '2', '3'])
+        ->name('profile.seller-request.step');
     Route::post('/profile/seller-request', [SellerRequestController::class, 'store'])->name('profile.seller-request.store');
     Route::get('/profile/orders', [ProfileOrderController::class, 'index'])->name('profile.orders.index');
     Route::get('/profile/orders/{order}', [ProfileOrderController::class, 'show'])->name('profile.orders.show');
@@ -59,6 +64,11 @@ Route::middleware('auth')->group(function () {
         Route::delete('/keys/{gameKey}', [AdminKeyController::class, 'destroy'])->name('keys.destroy');
     });
 });
+
+// Hors du groupe `auth` : un invité reçoit 403, comme un acheteur.
+Route::get('/admin/users/{user}/identity-document', IdentityDocumentController::class)
+    ->whereNumber('user')
+    ->name('admin.users.identity-document');
 
 Route::get('/activation/{launcher}', [ActivationController::class, 'show'])->name('activation.show');
 

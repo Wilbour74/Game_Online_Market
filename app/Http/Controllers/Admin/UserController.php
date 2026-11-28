@@ -9,6 +9,7 @@ use App\Http\Requests\Admin\ReviewSellerRequestRequest;
 use App\Http\Requests\Admin\UpdateUserRoleRequest;
 use App\Http\Requests\Admin\UpdateUserSuspensionRequest;
 use App\Http\Requests\SearchRequest;
+use App\Models\SellerProfile;
 use App\Models\User;
 use App\Services\UserAccountService;
 use Illuminate\Http\RedirectResponse;
@@ -27,6 +28,7 @@ class UserController extends Controller
         $search = $request->validated('search');
 
         $query = User::query()
+            ->with('sellerProfile')
             ->when($search, fn ($query) => $query->whereContains(['name', 'firstname', 'lastname', 'email'], $search))
             ->orderByRaw('CASE WHEN seller_status = ? THEN 0 ELSE 1 END', [SellerStatus::PENDING->value])
             ->latest()
@@ -41,6 +43,7 @@ class UserController extends Controller
                 'seller_status' => $user->seller_status?->value,
                 'suspended' => $user->isSuspended(),
                 'anonymized' => $user->isAnonymized(),
+                'seller_profile' => $this->sellerProfile($user),
                 'created_at' => $user->created_at?->toIso8601String(),
             ]),
             'filters' => ['search' => $search],
@@ -71,8 +74,40 @@ class UserController extends Controller
     {
         $decision = SellerStatus::from($request->validated('decision'));
 
-        $accounts->reviewSellerRequest($user, $decision);
+        $accounts->reviewSellerRequest($user, $decision, $request->validated('reason'));
 
         return back()->with('success', $decision === SellerStatus::APPROVED ? 'Demande approuvée.' : 'Demande refusée.');
+    }
+
+    /**
+     * Le dossier complet d'un demandeur, pour l'admin seulement. L'IBAN reste
+     * masqué et la pièce d'identité s'ouvre par une route protégée.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function sellerProfile(User $user): ?array
+    {
+        $profile = $user->sellerProfile;
+
+        if ($user->isAnonymized() || ! $profile instanceof SellerProfile || ! $profile->isComplete()) {
+            return null;
+        }
+
+        return [
+            'type' => $profile->type->value,
+            'type_label' => $profile->type->label(),
+            'firstname' => $profile->firstname,
+            'lastname' => $profile->lastname,
+            'birth_date' => $profile->birth_date?->toDateString(),
+            'address' => "{$profile->address_line}, {$profile->postal_code} {$profile->city}",
+            'phone' => $profile->phone,
+            'pseudo' => $profile->pseudo,
+            'company_name' => $profile->company_name,
+            'siren' => $profile->siren,
+            'contact_email' => $profile->contact_email,
+            'iban_masked' => $profile->maskedIban(),
+            'document_url' => route('admin.users.identity-document', $user),
+            'rejection_reason' => $profile->rejection_reason,
+        ];
     }
 }

@@ -3,12 +3,16 @@
 namespace Database\Seeders;
 
 use App\Enums\GameKeyStatus;
+use App\Enums\KeyReportReason;
+use App\Enums\KeyReportStatus;
 use App\Enums\Launcher;
 use App\Enums\SellerStatus;
 use App\Enums\StatusEnum;
 use App\Enums\UserRole;
 use App\Models\Games;
 use App\Models\GamesKeys;
+use App\Models\KeyReport;
+use App\Models\KeyReportMessage;
 use App\Models\Order;
 use App\Models\SellerRating;
 use App\Models\User;
@@ -20,6 +24,8 @@ use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use RuntimeException;
 
 /**
@@ -113,6 +119,7 @@ class DemoDataSeeder extends Seeder
             $this->offers();
             $this->orders();
             $this->ratings();
+            $this->keyReports();
             $this->markedKey?->update(['code' => self::SEED_MARK]);
 
             // Par le service, pas à la main : l'anonymisation de la démo est
@@ -347,6 +354,101 @@ class DemoDataSeeder extends Seeder
                 'comment' => $pool[$index % count($pool)],
             ])->forceFill(['created_at' => $ratedAt, 'updated_at' => $ratedAt])->save();
         }
+    }
+
+    /**
+     * Deux signalements de « acheteur@ », dans le délai de garantie : un ouvert
+     * sur une clé de « vendeur@ » (avec une capture), un résolu sur une clé du
+     * stock ggdeals, tranché par un admin.
+     */
+    private function keyReports(): void
+    {
+        $buyer = $this->users['acheteur@ggdeals.test'];
+        $seller = $this->users['vendeur@ggdeals.test'];
+        $admin = $this->users['admin@ggdeals.test'];
+        $now = CarbonImmutable::now();
+
+        $orders = Order::query()
+            ->whereBelongsTo($buyer)
+            ->where('status', StatusEnum::PAID)
+            ->where('paid_at', '>=', $now->subDays(max(1, (int) config('ggdeals.guarantee_days'))))
+            ->with('gameKeys')
+            ->orderByDesc('paid_at')
+            ->orderByDesc('id')
+            ->get();
+
+        $open = $orders->first(fn (Order $order): bool => $order->gameKeys->contains('user_id', $seller->id));
+        $resolved = $orders->first(fn (Order $order): bool => $order->isNot($open) && $order->gameKeys->contains('user_id', null));
+
+        if ($open !== null) {
+            $key = $open->gameKeys->firstWhere('user_id', $seller->id);
+            $createdAt = CarbonImmutable::instance($open->paid_at)->addMinutes(20)->min($now);
+
+            $this->keyReport($open, $key, $createdAt, KeyReportReason::ALREADY_USED, KeyReportStatus::OPEN, [
+                'description' => 'Steam affiche « Cette clé a déjà été utilisée » quand je la saisis. Je n’ai jamais activé cette clé avant.',
+                'screenshot_path' => $this->demoScreenshot(),
+            ]);
+        }
+
+        if ($resolved !== null) {
+            $key = $resolved->gameKeys->firstWhere('user_id', null);
+            $createdAt = CarbonImmutable::instance($resolved->paid_at)->addMinutes(20)->min($now);
+            $report = $this->keyReport($resolved, $key, $createdAt, KeyReportReason::WRONG_LAUNCHER_OR_REGION, KeyReportStatus::REJECTED, [
+                'description' => 'La clé est refusée par mon launcher, je pense que ce n’est pas le bon.',
+                'resolved_at' => $createdAt->addHours(5)->min($now),
+            ]);
+
+            KeyReportMessage::query()->create([
+                'key_report_id' => $report->id,
+                'author_id' => $admin->id,
+                'author_role' => KeyReportMessage::ADMIN,
+                'body' => sprintf('Cette clé s’active sur %s. Après vérification, elle est valide : signalement rejeté. Si le problème continue sur le bon launcher, écris-nous depuis ce suivi.', $key->launcher->label()),
+            ])->forceFill(['created_at' => $createdAt->addHours(5)->min($now), 'updated_at' => $createdAt->addHours(5)->min($now)])->save();
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function keyReport(Order $order, GamesKeys $key, CarbonImmutable $createdAt, KeyReportReason $reason, KeyReportStatus $status, array $attributes): KeyReport
+    {
+        $report = KeyReport::query()->create([
+            'order_id' => $order->id,
+            'game_key_id' => $key->id,
+            'buyer_id' => $order->user_id,
+            'seller_id' => $key->user_id,
+            'reason' => $reason,
+            'status' => $status,
+            'respond_before' => $createdAt->addHours(KeyReport::RESPOND_WITHIN_HOURS),
+            ...$attributes,
+        ]);
+        $report->forceFill(['created_at' => $createdAt, 'updated_at' => $createdAt])->save();
+
+        return $report;
+    }
+
+    /**
+     * Fausse capture d'un message d'erreur, déposée sur le disque privé. Sans GD,
+     * le signalement de démonstration n'a simplement pas de capture.
+     */
+    private function demoScreenshot(): ?string
+    {
+        if (! function_exists('imagecreatetruecolor') || ! function_exists('imagepng')) {
+            return null;
+        }
+
+        $image = imagecreatetruecolor(560, 160);
+        imagefilledrectangle($image, 0, 0, 559, 159, imagecolorallocate($image, 27, 40, 56));
+        imagestring($image, 5, 20, 30, 'Steam - Activer un produit', imagecolorallocate($image, 200, 210, 220));
+        imagestring($image, 4, 20, 80, 'Erreur : cette cle a deja ete utilisee.', imagecolorallocate($image, 255, 120, 120));
+        ob_start();
+        imagepng($image);
+        $bytes = (string) ob_get_clean();
+
+        $path = 'demo-'.Str::lower(Str::random(16)).'.png';
+        Storage::disk(KeyReport::DISK)->put($path, $bytes);
+
+        return $path;
     }
 
     /**

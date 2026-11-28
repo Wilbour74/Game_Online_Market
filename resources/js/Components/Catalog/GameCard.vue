@@ -15,6 +15,11 @@ const props = defineProps({
         type: Array,
         default: () => [],
     },
+    // Des frais de service s'ajoutent-ils au prix de l'offre ?
+    serviceFee: {
+        type: Boolean,
+        default: false,
+    },
 });
 
 const showHref = computed(() => route('games.show', props.launchers.length > 0
@@ -90,6 +95,13 @@ const launchersLabel = computed(() => (props.game.launchers ?? []).map(({ label 
                     Aucune offre
                 </span>
             </div>
+            <p
+                v-if="serviceFee && hasPrice(game.lowest_key_price)"
+                class="mt-1 text-right text-[11px] text-slate-400"
+                data-test="card-fee-note"
+            >
+                + frais de service
+            </p>
         </div>
     </Link>
 </template>

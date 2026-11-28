@@ -10,6 +10,7 @@ use App\Models\Games;
 use App\Models\GamesKeys;
 use App\Models\GameType;
 use App\Services\SellerReputation;
+use App\Services\ServiceFee;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -59,6 +60,7 @@ class GamesController extends Controller
                 ->get(['slug', 'name']),
             'launchers' => Launcher::options(),
             'can_filter_discount' => $canFilterDiscount,
+            'service_fee_enabled' => ServiceFee::enabled(),
             'price_bounds' => $this->priceBounds($filters['launchers']),
         ]);
     }
@@ -95,6 +97,7 @@ class GamesController extends Controller
 
         $offers = $offers->map(function (GamesKeys $key) use ($requested, $reputations): array {
             $promotion = (int) ($key->promotion ?? 0);
+            $paidPrice = round((float) $key->price * (100 - $promotion) / 100, 2);
 
             return [
                 'id' => $key->id,
@@ -108,7 +111,10 @@ class GamesController extends Controller
                     : ($key->user->role->includes(UserRole::SELLER) ? 'Vendeur professionnel' : 'Particulier'),
                 'price' => (float) $key->price,
                 'promotion' => $promotion,
-                'paid_price' => round((float) $key->price * (100 - $promotion) / 100, 2),
+                'paid_price' => $paidPrice,
+                // Frais par clé et prix final, calculés côté serveur : la fiche les montre sans clic.
+                'service_fee' => ServiceFee::for($paidPrice),
+                'final_price' => ServiceFee::priceWithFee($paidPrice),
                 'matches_filter' => $requested === [] || in_array($key->launcher, $requested, true),
                 'available' => true,
             ];

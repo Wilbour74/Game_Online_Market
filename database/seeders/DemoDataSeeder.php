@@ -10,15 +10,19 @@ use App\Enums\UserRole;
 use App\Models\Games;
 use App\Models\GamesKeys;
 use App\Models\Order;
+use App\Models\SellerProfile;
 use App\Models\User;
 use App\Services\UserAccountService;
 use App\Support\WithdrawalWaiver;
 use Carbon\CarbonImmutable;
+use Database\Factories\SellerProfileFactory;
 use Database\Seeders\Concerns\SeedsDemoData;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use RuntimeException;
 
 /**
@@ -52,6 +56,19 @@ class DemoDataSeeder extends Seeder
     public const SEED_MARK = 'GGDEALS-DEMO-SEED-0001';
 
     private const HISTORY_DAYS = 90;
+
+    /** PDF d'une page, sans aucune donnée réelle : la pièce d'identité fictive de la démo. */
+    private const DEMO_DOCUMENT = "%PDF-1.1
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 120]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj
+4 0 obj<</Length 66>>stream
+BT /F1 14 Tf 20 60 Td (PIECE D'IDENTITE FICTIVE - DEMO) Tj ET
+endstream
+endobj
+5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj
+trailer<</Root 1 0 R/Size 6>>
+%%EOF";
 
     /**
      * Launchers des offres des vendeurs, à tour de rôle : Steam reste le plus
@@ -175,6 +192,71 @@ class DemoDataSeeder extends Seeder
         $this->account('Omar', 'Ancien', 'ancien.vendeur@ggdeals.test', UserRole::SELLER, SellerStatus::APPROVED);
         $this->account('Ada', 'Admin', 'admin@ggdeals.test', UserRole::ADMIN);
         $this->account('Hugo', 'Admin', 'admin2@ggdeals.test', UserRole::ADMIN);
+
+        $this->sellerProfiles();
+    }
+
+    /**
+     * Inscriptions vendeur : « vendeuse@ » est pro (NeoKeys), « vendeur@ » un
+     * particulier, « candidat@ » a un dossier pro complet en attente et
+     * « refuse@ » un refus motivé. « debutant@ » reste volontairement sans
+     * profil : c'est le vendeur d'avant l'inscription vérifiée, qui voit la
+     * bannière et ne peut pas ajouter de clé. Les pièces d'identité sont de
+     * simples PDF fictifs sur le disque privé.
+     */
+    private function sellerProfiles(): void
+    {
+        $this->profile('vendeur@ggdeals.test', SellerProfile::factory(), [
+            'firstname' => 'Victor', 'lastname' => 'Vendeur', 'birth_date' => '1992-04-18',
+            'address_line' => '8 rue des Tilleuls', 'postal_code' => '69003', 'city' => 'Lyon',
+            'phone' => '0611223344', 'pseudo' => 'VictorKeys',
+        ]);
+        $this->profile('vendeuse@ggdeals.test', SellerProfile::factory()->professional(), [
+            'firstname' => 'Sonia', 'lastname' => 'Marchand', 'birth_date' => '1987-09-02',
+            'address_line' => '25 quai de la Fosse', 'postal_code' => '44000', 'city' => 'Nantes',
+            'phone' => '0240112233', 'company_name' => 'NeoKeys', 'siren' => '732829320',
+            'contact_email' => 'contact@neokeys.test',
+        ]);
+        $this->profile('ancien.vendeur@ggdeals.test', SellerProfile::factory(), [
+            'firstname' => 'Omar', 'lastname' => 'Ancien', 'birth_date' => '1990-01-30',
+            'address_line' => '3 impasse du Port', 'postal_code' => '13002', 'city' => 'Marseille',
+            'phone' => '0622334455', 'pseudo' => 'OmarOld',
+        ]);
+        $this->profile('candidat@ggdeals.test', SellerProfile::factory()->professional(), [
+            'commitments_accepted_at' => now()->subDays(10),
+            'firstname' => 'Dana', 'lastname' => 'Candidate', 'birth_date' => '1995-11-12',
+            'address_line' => '14 avenue Foch', 'postal_code' => '67000', 'city' => 'Strasbourg',
+            'phone' => '0388112233', 'company_name' => 'Candidate Games', 'siren' => '356000000',
+            'contact_email' => 'contact@candidate-games.test',
+        ]);
+        $this->profile('refuse@ggdeals.test', SellerProfile::factory()->draft(), [
+            'firstname' => 'Rémi', 'lastname' => 'Refusé', 'pseudo' => 'RemiRefuse',
+            'rejection_reason' => 'La pièce d\'identité est illisible : dépose un scan net et complet.',
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function profile(string $email, SellerProfileFactory $factory, array $attributes): void
+    {
+        $user = $this->users[$email];
+
+        if ($user->sellerProfile()->exists()) {
+            return;
+        }
+
+        $slug = Str::before($email, '@');
+        $document = in_array($email, ['refuse@ggdeals.test'], true) ? null : "identity/demo-{$slug}.pdf";
+
+        if ($document !== null) {
+            Storage::disk(SellerProfile::DISK)->put($document, self::DEMO_DOCUMENT);
+        }
+
+        $factory->for($user)->create([
+            'identity_document_path' => $document,
+            ...$attributes,
+        ]);
     }
 
     /**

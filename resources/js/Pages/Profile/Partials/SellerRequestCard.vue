@@ -3,6 +3,14 @@ import Panel from '@/Components/Account/Panel.vue';
 import { Link, usePage } from '@inertiajs/vue3';
 import { computed } from 'vue';
 
+defineProps({
+    // Motif du dernier refus, écrit par l'admin.
+    rejectionReason: {
+        type: String,
+        default: null,
+    },
+});
+
 const page = usePage();
 const user = computed(() => page.props.auth.user);
 
@@ -34,6 +42,15 @@ const href = computed(() => route('profile.seller-request.create'));
                     Vends tes clés de jeux sur ggdeals. L'inscription se fait en
                     4 étapes et ta demande sera examinée par un administrateur.
                 </template>
+            </p>
+
+            <p
+                v-if="rejectionReason"
+                class="mt-3 rounded-md border border-l-4 border-gg-border border-l-gg-danger bg-gg-raised px-4 py-3 text-sm text-gg-ink"
+                data-test="rejection-reason"
+            >
+                <span class="font-medium">Motif du refus :</span>
+                {{ rejectionReason }}
             </p>
 
             <Link :href="href" class="gg-btn-primary mt-4">

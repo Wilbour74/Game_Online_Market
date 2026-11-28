@@ -469,6 +469,8 @@ class SellerOnboardingTest extends TestCase
         $wizard = $this->props($this->actingAs($applicant)->get('/profile/seller-request'));
         $this->assertSame('La pièce d\'identité est illisible.', $wizard['rejection_reason']);
         $this->assertSame('rejected', $wizard['status']);
+        $this->assertSame('La pièce d\'identité est illisible.', $this->props($this->actingAs($applicant)->get('/profile'))['seller_rejection_reason']);
+        $this->assertNull($this->props($this->actingAs(User::factory()->create())->get('/profile'))['seller_rejection_reason']);
         // Les engagements sont à accepter de nouveau.
         $this->assertSame(4, $wizard['furthest']);
         $this->assertNull($applicant->sellerProfile->commitments_accepted_at);

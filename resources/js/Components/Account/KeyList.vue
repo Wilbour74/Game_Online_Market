@@ -3,7 +3,7 @@ import GameThumb from '@/Components/Account/GameThumb.vue';
 import PromotionValue from '@/Components/Account/PromotionValue.vue';
 import StatusBadge from '@/Components/Account/StatusBadge.vue';
 import TableScroll from '@/Components/Account/TableScroll.vue';
-import { formatCurrency, formatDate } from '@/utils/format';
+import { formatCurrency, formatDate, formatRank } from '@/utils/format';
 
 defineProps({
     // Clés de la page courante, chacune avec `can_change` et `launcher_label`.
@@ -20,6 +20,11 @@ defineProps({
         default: false,
     },
     withSeller: {
+        type: Boolean,
+        default: false,
+    },
+    // Colonne « Position » : rang du prix payé, `position` et `offers_count`.
+    withPosition: {
         type: Boolean,
         default: false,
     },
@@ -56,6 +61,15 @@ defineProps({
                     <dt class="text-gg-faint">Promotion</dt>
                     <dd><PromotionValue :promotion="key.promotion" /></dd>
                 </div>
+                <div v-if="withPosition">
+                    <dt class="text-gg-faint">Position</dt>
+                    <dd class="font-gg-mono text-gg-ink">
+                        <template v-if="key.position">
+                            {{ formatRank(key.position) }} / {{ key.offers_count }}
+                        </template>
+                        <template v-else>—</template>
+                    </dd>
+                </div>
                 <div>
                     <dt class="text-gg-faint">Statut</dt>
                     <dd class="mt-0.5"><StatusBadge :status="key.status" /></dd>
@@ -88,6 +102,9 @@ defineProps({
                 <th scope="col">Launcher</th>
                 <th scope="col" class="text-right">Prix</th>
                 <th scope="col" class="text-right">Promotion</th>
+                <th v-if="withPosition" scope="col" class="!px-2 text-right">
+                    Position
+                </th>
                 <th scope="col">Statut</th>
                 <th scope="col">Mise en vente</th>
                 <th scope="col"><span class="sr-only">Actions</span></th>
@@ -112,6 +129,15 @@ defineProps({
                 </td>
                 <td class="text-right">
                     <PromotionValue :promotion="key.promotion" />
+                </td>
+                <td
+                    v-if="withPosition"
+                    class="whitespace-nowrap !px-2 text-right tabular-nums"
+                >
+                    <template v-if="key.position">
+                        {{ formatRank(key.position) }} / {{ key.offers_count }}
+                    </template>
+                    <template v-else>—</template>
                 </td>
                 <td><StatusBadge :status="key.status" /></td>
                 <td class="whitespace-nowrap">

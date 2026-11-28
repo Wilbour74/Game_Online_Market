@@ -38,6 +38,7 @@ class User extends Authenticatable
             'seller_requested_at' => 'datetime',
             'suspended_at' => 'datetime',
             'anonymized_at' => 'datetime',
+            'sale_emails_enabled' => 'boolean',
         ];
     }
 

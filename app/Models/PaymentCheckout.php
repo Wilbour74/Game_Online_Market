@@ -16,6 +16,8 @@ class PaymentCheckout extends Model
         'total_price',
         'status',
         'expires_at',
+        'withdrawal_waived_at',
+        'withdrawal_waiver_version',
     ];
 
     protected function casts(): array
@@ -23,6 +25,7 @@ class PaymentCheckout extends Model
         return [
             'total_price' => 'decimal:2',
             'expires_at' => 'datetime',
+            'withdrawal_waived_at' => 'datetime',
         ];
     }
 

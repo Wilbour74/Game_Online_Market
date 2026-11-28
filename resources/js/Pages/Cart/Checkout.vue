@@ -1,19 +1,36 @@
 <script setup>
 import FlashMessages from '@/Components/Account/FlashMessages.vue';
 import PublicNavbar from '@/Components/Catalog/PublicNavbar.vue';
+import Checkbox from '@/Components/Checkbox.vue';
+import InputError from '@/Components/InputError.vue';
 import { formatCurrency } from '@/utils/format';
 import { Head, Link, useForm } from '@inertiajs/vue3';
 
-defineProps({
+const props = defineProps({
     cart: {
+        type: Object,
+        required: true,
+    },
+    waiver: {
         type: Object,
         required: true,
     },
 });
 
-const form = useForm({});
+const form = useForm({
+    accepted: false,
+    // Version du texte affiche : le serveur refuse un texte devenu obsolete.
+    waiver: { version: props.waiver.version },
+});
 
-const pay = () => form.post(route('cart.payment.start'));
+const pay = () => {
+    // `aria-disabled` laisse le bouton focusable : on bloque l'envoi ici.
+    if (!form.accepted || form.processing) {
+        return;
+    }
+
+    form.post(route('cart.payment.start'));
+};
 </script>
 
 <template>
@@ -56,14 +73,54 @@ const pay = () => form.post(route('cart.payment.start'));
                 Les offres seront revérifiées et réservées pendant 32 minutes. Si tu annules le paiement, ton panier restera disponible.
             </p>
 
-            <button
-                type="button"
-                class="mt-6 w-full rounded-lg bg-lime-400 px-4 py-3 font-bold text-[#151710] transition hover:bg-lime-300 disabled:cursor-wait disabled:opacity-50"
-                :disabled="form.processing"
-                @click="pay"
-            >
-                {{ form.processing ? 'Redirection vers Stripe…' : 'Payer avec Stripe' }}
-            </button>
+            <form novalidate @submit.prevent="pay">
+                <div class="mt-6 rounded-lg border border-white/10 p-4">
+                    <div class="flex items-start gap-3">
+                        <Checkbox
+                            id="withdrawal-waiver"
+                            v-model:checked="form.accepted"
+                            class="mt-0.5 shrink-0"
+                            :aria-invalid="!!form.errors.accepted"
+                            :aria-describedby="form.errors.accepted ? 'withdrawal-waiver-erreur' : undefined"
+                        />
+                        <label for="withdrawal-waiver" class="text-sm leading-relaxed text-slate-200">
+                            {{ waiver.text }}
+                        </label>
+                    </div>
+                    <a
+                        v-if="waiver.warranty_url"
+                        :href="waiver.warranty_url"
+                        class="gg-link mt-2 ml-8 inline-block"
+                    >
+                        Ce qui est couvert
+                    </a>
+                    <InputError
+                        :message="form.errors.accepted"
+                        field-id="withdrawal-waiver"
+                        class="mt-2 ml-8"
+                    />
+                    <p v-if="form.errors['waiver.version']" role="alert" class="mt-2 ml-8 text-sm text-gg-danger">
+                        {{ form.errors['waiver.version'] }}
+                    </p>
+                </div>
+
+                <button
+                    type="submit"
+                    class="mt-4 w-full rounded-lg bg-lime-400 px-4 py-3 font-bold text-[#151710] transition"
+                    :class="form.processing
+                        ? 'cursor-wait opacity-50'
+                        : form.accepted
+                            ? 'hover:bg-lime-300'
+                            : 'cursor-not-allowed opacity-50'"
+                    :aria-disabled="!form.accepted || form.processing ? 'true' : undefined"
+                    :aria-describedby="form.accepted ? undefined : 'pay-disabled-reason'"
+                >
+                    {{ form.processing ? 'Redirection vers Stripe…' : 'Payer avec Stripe' }}
+                </button>
+                <p v-if="!form.accepted" id="pay-disabled-reason" class="mt-2 text-sm text-slate-400">
+                    Coche la case ci-dessus pour activer le paiement.
+                </p>
+            </form>
             <p v-if="form.errors.message" role="alert" class="mt-3 text-sm text-red-300">
                 {{ form.errors.message }}
             </p>

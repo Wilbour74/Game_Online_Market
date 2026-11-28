@@ -127,12 +127,12 @@ const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
                                     — à activer sur ton compte {{ launchersOr }}
                                 </template>
                             </p>
-                            <p v-if="launchersLabel" class="mt-1 flex flex-wrap gap-x-4 text-xs" data-test="activation-links">
+                            <p v-if="launchersLabel" class="mt-1 flex flex-wrap gap-x-4 text-sm" data-test="activation-links">
                                 <Link
                                     v-for="launcher in game.launchers"
                                     :key="launcher.value"
                                     :href="route('activation.show', { launcher: launcher.value })"
-                                    class="inline-flex min-h-6 items-center font-semibold text-lime-400 underline decoration-lime-400/40 underline-offset-4 hover:text-lime-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-lime-400"
+                                    class="inline-flex min-h-11 items-center font-semibold text-lime-400 underline decoration-lime-400/40 underline-offset-4 hover:text-lime-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-lime-400"
                                 >
                                     Comment activer ?
                                     <span :class="game.launchers.length > 1 ? 'ml-1' : 'sr-only'">

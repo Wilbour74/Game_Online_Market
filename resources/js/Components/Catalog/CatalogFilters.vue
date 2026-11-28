@@ -18,6 +18,11 @@ const props = defineProps({
         type: Array,
         default: () => [],
     },
+    // Liste fermée du serveur : `[{ value, label }]`.
+    launchers: {
+        type: Array,
+        default: () => [],
+    },
     canFilterDiscount: {
         type: Boolean,
         default: false,
@@ -213,6 +218,27 @@ defineExpose({
                 >
                     {{ allGenresShown ? 'Voir moins de genres' : `Voir tous les genres (${genres.length})` }}
                 </button>
+            </fieldset>
+
+            <fieldset v-if="launchers.length > 0">
+                <legend class="text-sm font-medium text-gg-soft">Launcher d'activation</legend>
+
+                <ul class="mt-2 space-y-1">
+                    <li v-for="launcher in launchers" :key="launcher.value">
+                        <label
+                            :for="`launcher-${launcher.value}`"
+                            class="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-gg-ink"
+                        >
+                            <Checkbox
+                                :id="`launcher-${launcher.value}`"
+                                :checked="form.launchers"
+                                :value="launcher.value"
+                                @update:checked="(value) => emit('update', 'launchers', value)"
+                            />
+                            {{ launcher.label }}
+                        </label>
+                    </li>
+                </ul>
             </fieldset>
 
             <fieldset>

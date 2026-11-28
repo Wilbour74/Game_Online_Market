@@ -21,6 +21,15 @@ const props = defineProps({
 const cart = useCartStore();
 const lowestPrice = computed(() => props.offers[0]?.paid_price ?? null);
 const discount = computed(() => discountPercent(props.game.initial_price, lowestPrice.value));
+// Launchers des offres en vente, rangés par le serveur : « Steam · GOG ».
+const launchersLabel = computed(() => props.game.launchers.map(({ label }) => label).join(' · '));
+const platformLabel = computed(() => {
+    if (launchersLabel.value) {
+        return `PC · ${launchersLabel.value}`;
+    }
+
+    return props.game.steam_id ? 'PC · Steam' : 'Jeu vidéo';
+});
 const offerInCart = (offerId) => cart.hasOffer(offerId);
 const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
 </script>
@@ -52,7 +61,7 @@ const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
                         />
                         <div class="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/10" />
                         <span class="absolute bottom-4 left-4 rounded-full border border-white/10 bg-black/50 px-3 py-1 text-xs font-semibold text-slate-200 backdrop-blur">
-                            {{ game.steam_id ? 'PC · Steam' : 'Jeu vidéo' }}
+                            {{ platformLabel }}
                         </span>
                     </div>
                     <div class="grid grid-cols-4 gap-3" aria-label="Galerie du jeu">
@@ -102,8 +111,11 @@ const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
                             </svg>
                         </span>
                         <div class="min-w-0 flex-1">
-                            <p class="text-sm font-semibold text-slate-200">Clé {{ game.steam_id ? 'PC · Steam' : 'numérique' }}</p>
-                            <p class="mt-0.5 text-xs text-slate-400">Le code de la clé n’est pas affiché avant l’achat.</p>
+                            <p class="text-sm font-semibold text-slate-200">Clé {{ launchersLabel ? platformLabel : 'numérique' }}</p>
+                            <p class="mt-0.5 text-xs text-slate-400">
+                                {{ launchersLabel ? 'Le launcher de chaque offre est indiqué à côté du vendeur.' : '' }}
+                                Le code de la clé n’est pas affiché avant l’achat.
+                            </p>
                         </div>
                         <a
                             v-if="game.steam_url"
@@ -171,8 +183,8 @@ const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
                 </div>
                 <dl class="grid grid-cols-2 gap-3">
                     <div class="rounded-xl border border-white/5 bg-[#171923] p-4">
-                        <dt class="text-xs text-slate-400">Plateforme</dt>
-                        <dd class="mt-2 font-semibold">{{ game.steam_id ? 'Steam' : 'Non précisée' }}</dd>
+                        <dt class="text-xs text-slate-400">Launchers d’activation</dt>
+                        <dd class="mt-2 font-semibold">{{ launchersLabel || 'Aucune offre' }}</dd>
                     </div>
                     <div class="rounded-xl border border-white/5 bg-[#171923] p-4">
                         <dt class="text-xs text-slate-400">Offres en stock</dt>
@@ -206,6 +218,12 @@ const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
                                 <div class="min-w-0">
                                     <p class="break-words font-semibold text-slate-100">{{ offer.seller }}</p>
                                     <p class="mt-1 text-xs text-slate-400">{{ offer.seller_type }}</p>
+                                    <p class="mt-2">
+                                        <span class="sr-only">Launcher : </span>
+                                        <span class="inline-flex rounded-full border border-white/10 bg-black/20 px-2.5 py-0.5 text-xs font-semibold text-slate-200">
+                                            {{ offer.launcher_label }}
+                                        </span>
+                                    </p>
                                 </div>
                                 <p class="shrink-0 font-gg-mono font-bold text-lime-400">
                                     {{ formatCurrency(offer.paid_price) }}
@@ -231,10 +249,11 @@ const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
                     </ul>
 
                     <div class="hidden overflow-x-auto sm:block">
-                        <table class="w-full min-w-[44rem] text-left text-sm">
+                        <table class="w-full min-w-[50rem] text-left text-sm">
                             <thead class="bg-[#1d202a] text-xs font-semibold text-slate-400">
                                 <tr>
                                     <th scope="col" class="px-5 py-4">Vendeur</th>
+                                    <th scope="col" class="px-5 py-4">Launcher</th>
                                     <th scope="col" class="px-5 py-4">Type d’offre</th>
                                     <th scope="col" class="px-5 py-4">Promotion</th>
                                     <th scope="col" class="px-5 py-4">Prix à payer</th>
@@ -247,6 +266,11 @@ const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
                                         {{ offer.seller }}
                                         <span class="mt-1 block text-xs font-normal text-slate-400">{{ offer.seller_type }}</span>
                                     </th>
+                                    <td class="whitespace-nowrap px-5 py-4">
+                                        <span class="inline-flex rounded-full border border-white/10 bg-black/20 px-2.5 py-0.5 text-xs font-semibold text-slate-200">
+                                            {{ offer.launcher_label }}
+                                        </span>
+                                    </td>
                                     <td class="px-5 py-4 text-slate-300">
                                         {{ offer.promotion > 0 ? 'Clé en promotion' : 'Clé standard' }}
                                     </td>

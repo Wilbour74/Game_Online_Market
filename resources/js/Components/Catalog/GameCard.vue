@@ -14,6 +14,9 @@ const props = defineProps({
 const hasPrice = (price) => price !== null && price !== undefined;
 
 const discount = computed(() => discountPercent(props.game.initial_price, props.game.lowest_key_price));
+
+// Launchers des offres en vente (ceux du filtre s'il est actif), déjà rangés par le serveur.
+const launchersLabel = computed(() => (props.game.launchers ?? []).map(({ label }) => label).join(' · '));
 </script>
 
 <template>
@@ -45,7 +48,11 @@ const discount = computed(() => discountPercent(props.game.initial_price, props.
 
         <div class="p-3">
             <p class="truncate text-xs text-slate-400">
-                {{ game.types?.map((type) => type.name).join(', ') || 'Jeu vidéo' }} · Steam
+                {{ game.types?.map((type) => type.name).join(', ') || 'Jeu vidéo' }}
+            </p>
+            <p v-if="launchersLabel" class="mt-1 truncate text-xs font-medium text-slate-200">
+                <span class="sr-only">Launchers disponibles : </span>
+                {{ launchersLabel }}
             </p>
             <p class="mt-2 text-xs text-slate-400">
                 {{ game.available_keys_count }} {{ game.available_keys_count === 1 ? 'offre' : 'offres' }}

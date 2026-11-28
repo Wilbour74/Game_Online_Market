@@ -239,6 +239,7 @@ defineExpose({
                         </label>
                     </li>
                 </ul>
+                <p class="mt-1 text-xs text-gg-soft">Seulement les jeux avec une clé en vente sur ces launchers</p>
             </fieldset>
 
             <fieldset>

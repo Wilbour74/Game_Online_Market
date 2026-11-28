@@ -36,6 +36,8 @@ defineProps({
         <select
             :id="id"
             v-model="model"
+            required
+            aria-required="true"
             class="mt-1 block min-h-11 w-full rounded-md bg-gg-raised text-gg-ink"
             :class="
                 error

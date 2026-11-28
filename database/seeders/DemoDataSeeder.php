@@ -124,6 +124,12 @@ class DemoDataSeeder extends Seeder
             $this->keyReports();
             $this->markedKey?->update(['code' => self::SEED_MARK]);
 
+            // Le signalement suit le code de la clé : on recale l'empreinte après le marquage.
+            if ($this->markedKey !== null) {
+                KeyReport::query()->where('game_key_id', $this->markedKey->id)
+                    ->update(['key_code_hash' => $this->markedKey->fresh()->code_hash]);
+            }
+
             // Par le service, pas à la main : l'anonymisation de la démo est
             // celle d'un vrai compte fermé (offres libres retirées, ventes gardées).
             app(UserAccountService::class)->close($this->users['ancien.vendeur@ggdeals.test']);
@@ -391,9 +397,9 @@ class DemoDataSeeder extends Seeder
     }
 
     /**
-     * Deux signalements de « acheteur@ », dans le délai de garantie : un ouvert
-     * sur une clé de « vendeur@ » (avec une capture), un résolu sur une clé du
-     * stock ggdeals, tranché par un admin.
+     * Signalements de « acheteur@ », dans le délai de garantie : un ouvert sur
+     * une clé de « vendeur@ » (avec une capture), un résolu sur une clé du stock
+     * ggdeals tranché par un admin, puis un contesté et un remboursé.
      */
     private function keyReports(): void
     {
@@ -416,7 +422,8 @@ class DemoDataSeeder extends Seeder
 
         if ($open !== null) {
             $key = $open->gameKeys->firstWhere('user_id', $seller->id);
-            $createdAt = CarbonImmutable::instance($open->paid_at)->addMinutes(20)->min($now);
+            // Signalé il y a 20 h au plus : les 72 h du vendeur ne sont pas écoulées.
+            $createdAt = CarbonImmutable::instance($open->paid_at)->addMinutes(20)->max($now->subHours(20))->min($now);
 
             $this->keyReport($open, $key, $createdAt, KeyReportReason::ALREADY_USED, KeyReportStatus::OPEN, [
                 'description' => 'Steam affiche « Cette clé a déjà été utilisée » quand je la saisis. Je n’ai jamais activé cette clé avant.',
@@ -439,6 +446,69 @@ class DemoDataSeeder extends Seeder
                 'body' => sprintf('Cette clé s’active sur %s. Après vérification, elle est valide : signalement rejeté. Si le problème continue sur le bon launcher, écris-nous depuis ce suivi.', $key->launcher->label()),
             ])->forceFill(['created_at' => $createdAt->addHours(5)->min($now), 'updated_at' => $createdAt->addHours(5)->min($now)])->save();
         }
+
+        $this->disputes($orders, $seller, $now);
+    }
+
+    /**
+     * Deux litiges de plus sur des clés de « vendeur@ » : un contesté (à
+     * arbitrer par l'admin) et un remboursé, avec un faux identifiant de
+     * remboursement Stripe (aucun appel réel n'est fait).
+     *
+     * @param  EloquentCollection<int, Order>  $orders
+     */
+    private function disputes(EloquentCollection $orders, User $seller, CarbonImmutable $now): void
+    {
+        $reported = KeyReport::query()->pluck('game_key_id');
+        $pick = function (bool $sellerKeyOnly) use ($orders, $seller, &$reported): ?array {
+            foreach ($orders as $order) {
+                foreach ($order->gameKeys as $key) {
+                    if ($reported->contains($key->id) || ($sellerKeyOnly && $key->user_id !== $seller->id)) {
+                        continue;
+                    }
+
+                    $reported->push($key->id);
+
+                    return [$order, $key];
+                }
+            }
+
+            return null;
+        };
+
+        if (($contested = $pick(true)) !== null) {
+            [$order, $key] = $contested;
+            $createdAt = CarbonImmutable::instance($order->paid_at)->addMinutes(30)->max($now->subHours(40))->min($now);
+            $report = $this->keyReport($order, $key, $createdAt, KeyReportReason::INVALID, KeyReportStatus::SELLER_REPLIED, [
+                'description' => 'Le launcher répond que le code n’existe pas.',
+            ]);
+            $this->reportMessage($report, KeyReportMessage::SELLER, $seller, 'Le vendeur conteste le signalement : la clé a été testée avant la vente, elle fonctionne sur Steam.', $createdAt->addHours(6)->min($now));
+        }
+
+        if (($refunded = $pick(true) ?? $pick(false)) !== null) {
+            [$order, $key] = $refunded;
+            $createdAt = CarbonImmutable::instance($order->paid_at)->addMinutes(25)->min($now);
+            $resolvedAt = $createdAt->addHours(4)->min($now);
+            $report = $this->keyReport($order, $key, $createdAt, KeyReportReason::NOT_RECEIVED, KeyReportStatus::REFUNDED, [
+                'description' => 'Je n’ai jamais reçu le code de cette clé.',
+                'resolved_at' => $resolvedAt,
+                'stripe_refund_id' => 're_demo_'.Str::lower(Str::random(16)),
+            ]);
+            $this->reportMessage($report, $key->user_id === null ? KeyReportMessage::ADMIN : KeyReportMessage::SELLER, $key->user, sprintf(
+                'Remboursement effectué : %s sont retournés à l’acheteur.',
+                number_format((float) $key->pivot->unit_price, 2, ',', ' ').' €',
+            ), $resolvedAt);
+        }
+    }
+
+    private function reportMessage(KeyReport $report, string $role, ?User $author, string $body, CarbonImmutable $at): void
+    {
+        KeyReportMessage::query()->create([
+            'key_report_id' => $report->id,
+            'author_id' => $author?->id,
+            'author_role' => $role,
+            'body' => $body,
+        ])->forceFill(['created_at' => $at, 'updated_at' => $at])->save();
     }
 
     /**
@@ -449,6 +519,7 @@ class DemoDataSeeder extends Seeder
         $report = KeyReport::query()->create([
             'order_id' => $order->id,
             'game_key_id' => $key->id,
+            'key_code_hash' => $key->code_hash,
             'buyer_id' => $order->user_id,
             'seller_id' => $key->user_id,
             'reason' => $reason,

@@ -110,23 +110,33 @@ class DemoDataSeederTest extends TestCase
             ->where('paid_at', '>=', now()->subDays(7))->whereDoesntHave('ratings')->exists());
     }
 
-    public function test_the_buyer_has_one_open_and_one_resolved_key_report_within_the_guarantee(): void
+    public function test_the_buyer_has_open_contested_refunded_and_rejected_key_reports_within_the_guarantee(): void
     {
         $buyer = $this->user('acheteur');
         $reports = KeyReport::query()->with('order')->get();
 
-        $this->assertCount(2, $reports);
+        $this->assertCount(4, $reports);
         $this->assertTrue($reports->every(fn (KeyReport $report): bool => $report->buyer_id === $buyer->id
             && $report->order->user_id === $buyer->id
             && $report->order->isPaid()
             && $report->order->paid_at->gte(now()->subDays(14))));
 
-        $open = $reports->sole(fn (KeyReport $report): bool => ! $report->status->isResolved());
-        $resolved = $reports->sole(fn (KeyReport $report): bool => $report->status->isResolved());
+        $open = $reports->sole(fn (KeyReport $report): bool => $report->status === KeyReportStatus::OPEN);
+        $resolved = $reports->sole(fn (KeyReport $report): bool => $report->status === KeyReportStatus::REJECTED);
+        $contested = $reports->sole(fn (KeyReport $report): bool => $report->status === KeyReportStatus::SELLER_REPLIED);
+        $refunded = $reports->sole(fn (KeyReport $report): bool => $report->status === KeyReportStatus::REFUNDED);
 
         $this->assertSame(KeyReportStatus::OPEN, $open->status);
         $this->assertSame($this->user('vendeur')->id, $open->seller_id);
         $this->assertTrue($open->respond_before->equalTo($open->created_at->addHours(72)));
+        // Le litige en cours de « vendeur@ » n'est pas déjà échu : la commande planifiée ne le rembourse pas.
+        $this->assertTrue($open->respond_before->isFuture());
+        $this->assertSame($this->user('vendeur')->id, $contested->seller_id);
+        $this->assertSame(1, $contested->messages()->count());
+        $this->assertStringStartsWith('re_demo_', $refunded->stripe_refund_id);
+        $this->assertNotNull($refunded->resolved_at);
+        $this->assertSame(1, $refunded->messages()->count());
+        $this->assertSame(4, $reports->pluck('game_key_id')->unique()->count());
         $this->assertNull($resolved->seller_id);
         $this->assertSame(KeyReportStatus::REJECTED, $resolved->status);
         $this->assertNotNull($resolved->resolved_at);
@@ -134,8 +144,14 @@ class DemoDataSeederTest extends TestCase
 
         // L'acheteur les retrouve dans « Mes signalements », et la capture n'est lisible que par les bonnes personnes.
         $this->actingAs($buyer)->get('/profile/reports')->assertOk()
-            ->assertInertia(fn ($page) => $page->has('reports.data', 2));
+            ->assertInertia(fn ($page) => $page->has('reports.data', 4));
         $this->actingAs($buyer)->get("/profile/reports/{$open->id}")->assertOk();
+
+        // « vendeur@ » retrouve ses litiges, et l'admin celui à trancher.
+        $this->actingAs($this->user('vendeur'))->get('/seller/disputes')->assertOk()
+            ->assertInertia(fn ($page) => $page->has('disputes.data', 3)->where('dispute_counts.seller', 1));
+        $this->actingAs($this->user('admin'))->get('/admin/disputes')->assertOk()
+            ->assertInertia(fn ($page) => $page->has('disputes.data', 1)->where('disputes.data.0.id', $contested->id));
 
         if ($open->screenshot_path !== null) {
             Storage::disk(KeyReport::DISK)->assertExists($open->screenshot_path);

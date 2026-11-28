@@ -5,6 +5,11 @@ const STATUS_LABELS = {
     paid: 'Payée',
     'awaiting payment': 'En attente de paiement',
     expired: 'Expirée',
+    open: 'Ouvert',
+    seller_replied: 'Réponse du vendeur',
+    refunded: 'Remboursé',
+    replaced: 'Clé remplacée',
+    rejected: 'Rejeté',
 };
 
 const ROLE_LABELS = {

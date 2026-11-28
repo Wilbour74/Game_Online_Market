@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ActivationController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\KeyController as AdminKeyController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
@@ -57,6 +58,8 @@ Route::middleware('auth')->group(function () {
         Route::delete('/keys/{gameKey}', [AdminKeyController::class, 'destroy'])->name('keys.destroy');
     });
 });
+
+Route::get('/activation/{launcher}', [ActivationController::class, 'show'])->name('activation.show');
 
 Route::get('/games', [GamesController::class, 'index'])->name('games.index');
 Route::get('/games/{game}', [GamesController::class, 'show'])->name('games.show');

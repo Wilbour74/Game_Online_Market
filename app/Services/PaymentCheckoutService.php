@@ -84,11 +84,14 @@ class PaymentCheckoutService
         ?string $currency,
     ): ?Order {
         $created = false;
+        $replayed = false;
 
-        $order = DB::transaction(function () use ($checkout, $paymentIntentId, $amountTotal, $currency, &$created): ?Order {
+        $order = DB::transaction(function () use ($checkout, $paymentIntentId, $amountTotal, $currency, &$created, &$replayed): ?Order {
             $checkout = PaymentCheckout::query()->lockForUpdate()->findOrFail($checkout->id);
 
             if ($checkout->status === 'paid') {
+                $replayed = true;
+
                 return $checkout->order;
             }
 
@@ -151,10 +154,10 @@ class PaymentCheckoutService
             return $order;
         });
 
-        // Seul le passage qui crée la commande prévient les vendeurs : un second
-        // webhook, la page de succès ou l'annulation d'un checkout déjà payé
-        // reviennent par `status === 'paid'` sans rien envoyer.
-        if ($created && $order !== null) {
+        // Un rejeu (webhook, page de succès) rappelle aussi le notifier : il est
+        // idempotent (`alreadySent` + index unique) et rattrape une notification
+        // perdue entre le commit et l'envoi.
+        if (($created || $replayed) && $order !== null) {
             $this->notifySellers($order);
         }
 

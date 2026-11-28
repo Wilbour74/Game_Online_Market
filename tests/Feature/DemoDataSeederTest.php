@@ -200,7 +200,8 @@ class DemoDataSeederTest extends TestCase
     {
         $this->assertFalse(GamesKeys::query()->whereNull('user_id')->where('launcher', '!=', Launcher::STEAM)->exists());
 
-        $onSale = GamesKeys::query()->onSale()->whereNotNull('user_id')->get()->map(fn (GamesKeys $key): string => $key->launcher->value)->unique();
+        // « vendeur@ » est le compte de démonstration : ses offres couvrent à elles seules les cinq launchers.
+        $onSale = GamesKeys::query()->onSale()->where('user_id', $this->user('vendeur')->id)->get()->map(fn (GamesKeys $key): string => $key->launcher->value)->unique();
         $this->assertCount(count(Launcher::cases()), $onSale, 'offres en vente');
         // Steam reste le launcher le plus courant des offres des vendeurs.
         $counts = GamesKeys::query()->whereNotNull('user_id')->get()->countBy(fn (GamesKeys $key): string => $key->launcher->value);

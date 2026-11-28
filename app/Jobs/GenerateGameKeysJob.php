@@ -79,7 +79,7 @@ class GenerateGameKeysJob implements ShouldBeUnique, ShouldQueue
             for ($index = $keys->count(); $index < $targetCount; $index++) {
                 GamesKeys::query()->create([
                     'game_id' => $game->id,
-                    // Le stock est chiffré à partir de l'AppID Steam du jeu.
+                    // Le prix du stock vient de CheapShark, à partir de l'AppID Steam.
                     'launcher' => Launcher::STEAM,
                     'price' => $priceWithMargin,
                     'code' => Str::upper(Str::random(32)),

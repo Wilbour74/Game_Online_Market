@@ -20,6 +20,10 @@ const props = defineProps({
         type: Array,
         default: () => [10, 20, 30],
     },
+    launchers: {
+        type: Array,
+        default: () => [],
+    },
     can_filter_discount: {
         type: Boolean,
         default: false,
@@ -34,11 +38,20 @@ const props = defineProps({
 // s'affiche dès que le serveur répond.
 const ROLL_DURATION = 1600;
 
+// Cartes de la bande : un tour d'animation en compte au moins ce nombre, pour
+// que la bande remplisse la fenêtre sans trou, même avec peu de jaquettes.
+const MIN_REEL_CARDS = 5;
+
+// Durée de défilement d'une carte : un tour de dix jaquettes dure 3 s, quelle
+// que soit la taille de la bande.
+const SECONDS_PER_CARD = 0.3;
+
 const cart = useCartStore();
 
 const form = reactive({
     genre: '',
     budget: '',
+    launcher: '',
     discounted: false,
 });
 
@@ -46,6 +59,7 @@ const form = reactive({
 const status = ref('idle');
 const game = ref(null);
 const notice = ref('');
+const cartError = ref('');
 const message = ref('');
 const announcement = ref('');
 const stage = ref(null);
@@ -63,6 +77,11 @@ const budgetOptions = computed(() => [
     ...props.budgets.map((budget) => ({ value: String(budget), label: `${budget} € maximum` })),
 ]);
 
+const launcherOptions = computed(() => [
+    { value: '', label: 'Tous' },
+    ...props.launchers,
+]);
+
 // Le prix du marché n'est barré que s'il est battu : la règle du catalogue.
 const discount = computed(() =>
     game.value ? discountPercent(game.value.initial_price, game.value.lowest_key_price) : null,
@@ -73,8 +92,19 @@ const discount = computed(() =>
 const busy = ref(false);
 const rolling = computed(() => status.value === 'rolling');
 
-// Deux fois la bande : la boucle d'animation est sans coupure.
-const reelCards = computed(() => [...props.reel, ...props.reel]);
+// Un tour de bande : les jaquettes répétées jusqu'à `MIN_REEL_CARDS` cartes, ou
+// des cartes vides sans jaquette. Le tour est affiché deux fois : la boucle
+// d'animation est sans coupure.
+const reelSet = computed(() => {
+    const covers = props.reel.length > 0
+        ? props.reel
+        : Array.from({ length: MIN_REEL_CARDS }, (_, index) => ({ id: `empty-${index}`, image: null }));
+    const repeats = Math.ceil(MIN_REEL_CARDS / covers.length);
+
+    return Array.from({ length: repeats }, () => covers).flat();
+});
+const reelCards = computed(() => [...reelSet.value, ...reelSet.value]);
+const reelCycle = computed(() => `${(reelSet.value.length * SECONDS_PER_CARD).toFixed(1)}s`);
 
 const reducedMotion = () =>
     typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -92,6 +122,10 @@ const query = () => {
 
     if (form.budget) {
         params.budget = form.budget;
+    }
+
+    if (form.launcher) {
+        params.launcher = form.launcher;
     }
 
     if (form.discounted && props.can_filter_discount) {
@@ -145,6 +179,7 @@ const roll = async () => {
 
     busy.value = true;
     notice.value = '';
+    cartError.value = '';
     message.value = '';
 
     // Sans animation, l'ancien résultat reste affiché jusqu'au nouveau.
@@ -204,9 +239,15 @@ const roll = async () => {
     announce(`${spokenResult(data.game)}${data.reset ? ` ${data.message}` : ''}`);
 };
 
-const addToCart = () => {
-    if (game.value?.offer_id) {
-        cart.addOffer({ offerId: game.value.offer_id });
+const addToCart = async () => {
+    if (!game.value?.offer_id) {
+        return;
+    }
+
+    cartError.value = '';
+
+    if (!await cart.addOffer({ offerId: game.value.offer_id })) {
+        cartError.value = cart.error;
     }
 };
 
@@ -229,7 +270,7 @@ onBeforeUnmount(() => {
             </p>
 
             <form
-                class="mt-8 grid gap-4 rounded-xl border border-white/10 bg-[#171923] p-4 sm:grid-cols-2 sm:p-6 lg:grid-cols-[1fr_1fr_auto_auto] lg:items-end"
+                class="mt-8 grid gap-4 rounded-xl border border-white/10 bg-[#171923] p-4 sm:grid-cols-2 sm:p-6 lg:grid-cols-[1fr_1fr_1fr_auto_auto] lg:items-end"
                 aria-label="Filtres du tirage"
                 @submit.prevent="roll"
             >
@@ -241,6 +282,11 @@ onBeforeUnmount(() => {
                 <div class="flex flex-col gap-1">
                     <InputLabel for="surprise-budget" value="Budget" />
                     <SelectInput id="surprise-budget" v-model="form.budget" :options="budgetOptions" />
+                </div>
+
+                <div v-if="launchers.length > 0" class="flex flex-col gap-1">
+                    <InputLabel for="surprise-launcher" value="Launcher" />
+                    <SelectInput id="surprise-launcher" v-model="form.launcher" :options="launcherOptions" />
                 </div>
 
                 <label
@@ -266,21 +312,14 @@ onBeforeUnmount(() => {
                 :aria-busy="busy ? 'true' : 'false'"
             >
                 <div v-if="rolling" class="surprise-window" data-testid="surprise-reel">
-                    <div class="surprise-strip" aria-hidden="true">
+                    <div class="surprise-strip" :style="{ '--surprise-cycle': reelCycle }" aria-hidden="true">
                         <div
                             v-for="(card, index) in reelCards"
                             :key="`${card.id}-${index}`"
-                            class="surprise-card"
+                            class="surprise-card bg-gradient-to-br from-slate-700 to-slate-950"
                         >
-                            <img :src="card.image" alt="" class="h-full w-full object-cover" />
+                            <img v-if="card.image" :src="card.image" alt="" class="h-full w-full object-cover" />
                         </div>
-                        <template v-if="reel.length === 0">
-                            <div
-                                v-for="placeholder in 8"
-                                :key="`placeholder-${placeholder}`"
-                                class="surprise-card bg-gradient-to-br from-slate-700 to-slate-950"
-                            />
-                        </template>
                     </div>
                 </div>
 
@@ -312,7 +351,7 @@ onBeforeUnmount(() => {
                                 {{ game.name }}
                             </h2>
                             <p class="mt-1 text-sm text-gg-soft">
-                                {{ game.types.map((type) => type.name).join(', ') || 'Jeu vidéo' }} · Steam
+                                {{ [game.types.map((type) => type.name).join(', ') || 'Jeu vidéo', game.launcher_label].filter(Boolean).join(' · ') }}
                             </p>
                         </div>
 
@@ -336,6 +375,14 @@ onBeforeUnmount(() => {
                         <p class="-mt-2 text-xs text-gg-faint">
                             {{ game.available_keys_count }}
                             {{ game.available_keys_count === 1 ? 'offre' : 'offres' }}
+                        </p>
+
+                        <p
+                            v-if="cartError"
+                            role="alert"
+                            class="rounded-md border border-red-400/40 bg-red-400/10 px-3 py-2 text-sm text-red-300"
+                        >
+                            {{ cartError }}
                         </p>
 
                         <div class="mt-auto flex flex-wrap gap-3">
@@ -384,7 +431,7 @@ onBeforeUnmount(() => {
     display: flex;
     width: max-content;
     gap: 1rem;
-    animation: surprise-scroll 0.8s linear infinite;
+    animation: surprise-scroll var(--surprise-cycle, 3s) linear infinite;
 }
 
 .surprise-card {

@@ -97,7 +97,7 @@ const launchersLabel = computed(() => (props.game.launchers ?? []).map(({ label 
             </div>
             <p
                 v-if="serviceFee && hasPrice(game.lowest_key_price)"
-                class="mt-1 text-right text-[11px] text-slate-400"
+                class="mt-1 text-right text-xs text-slate-400"
                 data-test="card-fee-note"
             >
                 + frais de service

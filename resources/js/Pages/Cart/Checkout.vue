@@ -69,7 +69,7 @@ const pay = () => {
             </ul>
 
             <OrderTotals
-                class="mt-4 border-t border-white/10 pt-5"
+                class="mt-4"
                 :subtotal="cart.subtotal"
                 :savings="cart.savings"
                 :service-fee="cart.service_fee"

@@ -303,6 +303,82 @@ class ServiceFeeTest extends TestCase
         $this->assertSame('1.37', Order::query()->firstOrFail()->service_fee);
     }
 
+    public function test_a_non_zero_minimum_goes_from_the_cart_to_stripe_and_the_webhook(): void
+    {
+        $this->setFee(5, 0.30);
+        $buyer = User::factory()->create();
+
+        // 2,00 : 5 % = 0,10, le minimum de 0,30 s'applique. 10,00 : 5 % = 0,50 l'emporte.
+        foreach ([2.0, 10.0] as $price) {
+            $key = GamesKeys::factory()->create(['price' => $price, 'promotion' => 0]);
+            $this->actingAs($buyer)->postJson(route('cart.items.store'), ['offer_id' => $key->id])->assertOk();
+        }
+
+        $state = $this->actingAs($buyer)->getJson(route('cart.state'))->assertOk()->json();
+        $this->assertEquals(12.0, $state['subtotal']);
+        $this->assertSame(0.8, $state['service_fee']);
+        $this->assertSame(12.8, $state['total']);
+
+        $checkout = $this->reserveFor($buyer);
+        $checkout->update(['stripe_session_id' => 'cs_test_min']);
+        $this->assertSame('0.80', $checkout->service_fee);
+        $this->assertSame('12.80', $checkout->total_price);
+
+        $lines = app(StripePaymentService::class)->lineItems($checkout);
+        $sent = array_sum(array_map(fn (array $line): int => $line['price_data']['unit_amount'] * $line['quantity'], $lines));
+        $this->assertSame(1280, $sent);
+        $this->assertSame(80, end($lines)['price_data']['unit_amount']);
+
+        $this->mock(StripePaymentService::class, function (MockInterface $mock) use ($checkout): void {
+            $mock->shouldReceive('verifyWebhook')->once()->andReturn([
+                'type' => 'checkout.session.completed',
+                'session' => [
+                    'id' => 'cs_test_min',
+                    'payment_status' => 'paid',
+                    'payment_intent' => 'pi_test_min',
+                    'checkout_id' => (string) $checkout->id,
+                    'amount_total' => 1280,
+                    'currency' => 'eur',
+                ],
+            ]);
+        });
+
+        $this->post(route('stripe.webhook'), [], ['Stripe-Signature' => 'sig'])->assertOk();
+
+        $order = Order::query()->firstOrFail();
+        $this->assertSame('0.80', $order->service_fee);
+        $this->assertSame('12.80', $order->total_price);
+    }
+
+    public function test_a_replayed_webhook_keeps_a_single_order_with_the_right_fee(): void
+    {
+        [, $checkout] = $this->reservedCart();
+        $checkout->update(['stripe_session_id' => 'cs_test_replay']);
+
+        $this->mock(StripePaymentService::class, function (MockInterface $mock) use ($checkout): void {
+            $mock->shouldReceive('verifyWebhook')->twice()->andReturn([
+                'type' => 'checkout.session.completed',
+                'session' => [
+                    'id' => 'cs_test_replay',
+                    'payment_status' => 'paid',
+                    'payment_intent' => 'pi_test_replay',
+                    'checkout_id' => (string) $checkout->id,
+                    'amount_total' => 2871,
+                    'currency' => 'eur',
+                ],
+            ]);
+        });
+
+        $this->post(route('stripe.webhook'), [], ['Stripe-Signature' => 'sig'])->assertOk();
+        $this->post(route('stripe.webhook'), [], ['Stripe-Signature' => 'sig'])->assertOk();
+
+        $this->assertSame(1, Order::query()->count());
+        $order = Order::query()->firstOrFail();
+        $this->assertSame('1.37', $order->service_fee);
+        $this->assertSame('28.71', $order->total_price);
+        $this->assertSame(2, $order->gameKeys()->count());
+    }
+
     public function test_seller_revenue_and_admin_volume_exclude_the_fee_and_the_admin_sees_the_fees_apart(): void
     {
         $seller = User::factory()->seller()->create();

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\Launcher;
 use App\Http\Requests\SurpriseRequest;
 use App\Models\Games;
 use App\Models\GamesKeys;
@@ -28,6 +29,7 @@ class SurpriseController extends Controller
                 ->orderBy('name')
                 ->get(['slug', 'name']),
             'budgets' => SurpriseRequest::BUDGETS,
+            'launchers' => Launcher::options(),
             'can_filter_discount' => Games::query()->whereNotNull('initial_price')->exists(),
             'reel' => $this->reel(),
         ]);
@@ -44,11 +46,16 @@ class SurpriseController extends Controller
             ->inRandomOrder()
             ->first();
 
-        // Tout ce qui correspond a déjà été tiré : la liste repart de zéro.
+        // Tout ce qui correspond a déjà été tiré : la liste repart de zéro, pour
+        // ces jeux seulement. Ceux vus sous d'autres filtres restent exclus.
         if ($game === null && $seen !== []) {
             $game = $this->candidates($filters)->inRandomOrder()->first();
-            $seen = [];
-            $reset = $game !== null;
+
+            if ($game !== null) {
+                $matching = $this->candidates($filters)->whereIn('games.id', $seen)->pluck('games.id')->all();
+                $seen = array_values(array_diff($seen, $matching));
+                $reset = true;
+            }
         }
 
         if ($game === null) {
@@ -62,7 +69,7 @@ class SurpriseController extends Controller
         $request->session()->put(self::SEEN_KEY, [...$seen, $game->id]);
 
         return response()->json([
-            'game' => $this->payload($game),
+            'game' => $this->payload($game, $filters['launcher']),
             'reset' => $reset,
             'message' => $reset ? 'Tu as tout vu ! On repart de zéro.' : null,
         ]);
@@ -70,15 +77,16 @@ class SurpriseController extends Controller
 
     /**
      * Jeux en vente qui respectent les filtres, avec leur prix payé le plus bas :
-     * mêmes définitions que le catalogue.
+     * mêmes définitions que le catalogue. Avec un launcher, seules ses offres
+     * comptent, pour le budget comme pour la promotion.
      *
-     * @param  array{genre: ?string, budget: ?int, discounted: bool}  $filters
+     * @param  array{genre: ?string, budget: ?int, launcher: ?string, discounted: bool}  $filters
      * @return Builder<Games>
      */
     private function candidates(array $filters): Builder
     {
         return Games::query()
-            ->joinSub(GamesKeys::offersByGame(), 'offers', 'offers.game_id', '=', 'games.id')
+            ->joinSub(GamesKeys::offersByGame($filters['launcher'] ? [$filters['launcher']] : []), 'offers', 'offers.game_id', '=', 'games.id')
             ->select('games.*')
             ->addSelect('offers.lowest_key_price', 'offers.available_keys_count')
             ->with('types')
@@ -100,13 +108,13 @@ class SurpriseController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function payload(Games $game): array
+    private function payload(Games $game, ?string $launcher): array
     {
+        // La meilleure offre est celle du launcher choisi : « Ajouter au panier »
+        // ne doit pas viser un autre launcher que celui qui a été demandé.
         $offer = $game->keys()
-            ->onSale()
-            ->orderByRaw(GamesKeys::paidPriceSql().' asc')
-            ->orderBy('game_key.id')
-            ->first(['game_key.id']);
+            ->cheapestOffers($launcher ? [$launcher] : [])
+            ->first(['game_key.id', 'game_key.launcher']);
 
         return [
             'id' => $game->id,
@@ -117,6 +125,7 @@ class SurpriseController extends Controller
             'lowest_key_price' => (float) $game->lowest_key_price,
             'available_keys_count' => (int) $game->available_keys_count,
             'offer_id' => $offer?->id,
+            'launcher_label' => $offer?->launcher->label(),
             'url' => route('games.show', $game, false),
         ];
     }

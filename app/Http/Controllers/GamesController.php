@@ -67,10 +67,8 @@ class GamesController extends Controller
         $game->load('types');
 
         $offers = $game->keys()
-            ->onSale()
+            ->cheapestOffers()
             ->with('user:id,name,role')
-            ->orderByRaw(GamesKeys::paidPriceSql().' asc')
-            ->orderBy('game_key.id')
             ->get(['id', 'game_id', 'user_id', 'launcher', 'price', 'promotion']);
 
         // Les launchers demandés par le catalogue, s'il en reste au jeu : sans

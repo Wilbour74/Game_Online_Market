@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\Launcher;
 use App\Models\Games;
 use App\Models\GamesKeys;
 use App\Models\GameType;
@@ -225,6 +226,142 @@ class SurpriseTest extends TestCase
         $response = $this->draw(['genre' => 'action']);
         $this->assertSame($first->id, $response['game']['id']);
         $this->assertTrue($response['reset']);
+        // Le second, hors filtre, reste vu ; le premier vient d'être retiré.
+        $this->assertSame([$second->id, $first->id], session('surprise.seen'));
+    }
+
+    public function test_a_reset_under_a_filter_keeps_games_seen_outside_of_it(): void
+    {
+        $rpg = $this->genre('RPG');
+        $action = $this->genre('Action');
+        $inRpg = $this->game();
+        $inRpg->types()->attach($rpg);
+        $inAction = $this->game();
+        $inAction->types()->attach($action);
+        $unseen = $this->game();
+
+        $this->withSession(['surprise.seen' => [$inRpg->id, $inAction->id]]);
+
+        // Tous les RPG ont été vus : la remise à zéro ne concerne qu'eux.
+        $response = $this->draw(['genre' => 'rpg']);
+        $this->assertTrue($response['reset']);
+        $this->assertSame($inRpg->id, $response['game']['id']);
+        $this->assertSame([$inAction->id, $inRpg->id], session('surprise.seen'));
+
+        // Filtre retiré : le jeu d'action déjà vu reste exclu.
+        $next = $this->draw();
+        $this->assertFalse($next['reset']);
+        $this->assertSame($unseen->id, $next['game']['id']);
+        $this->assertSame([$inAction->id, $inRpg->id, $unseen->id], session('surprise.seen'));
+    }
+
+    public function test_a_single_matching_game_is_drawn_again_with_a_reset_each_time(): void
+    {
+        $only = $this->game();
+        $this->game([], [50]);
+
+        $first = $this->draw(['budget' => 10]);
+        $this->assertSame($only->id, $first['game']['id']);
+        $this->assertFalse($first['reset']);
+
+        foreach (range(1, 3) as $ignored) {
+            $again = $this->draw(['budget' => 10]);
+            $this->assertSame($only->id, $again['game']['id']);
+            $this->assertTrue($again['reset']);
+            $this->assertSame([$only->id], session('surprise.seen'));
+        }
+    }
+
+    public function test_a_budget_of_thirty_alone_keeps_games_up_to_thirty(): void
+    {
+        $cheap = $this->game([], [5]);
+        $exactly = $this->game([], [30]);
+        $promoted = $this->game([], [[55, 50]]);
+        $this->game([], [30.01]);
+        $this->game([], [[100, 10]]);
+
+        $ids = [];
+        foreach (range(1, 3) as $ignored) {
+            $ids[] = $this->draw(['budget' => 30])['game']['id'];
+        }
+
+        $this->assertEqualsCanonicalizing([$cheap->id, $exactly->id, $promoted->id], $ids);
+    }
+
+    public function test_a_tampered_session_list_is_ignored(): void
+    {
+        $game = $this->game();
+
+        $this->withSession(['surprise.seen' => ['abc', 1.5, null, [$game->id], (string) $game->id, true]]);
+        $this->assertSame($game->id, $this->draw()['game']['id']);
+        $this->assertSame([$game->id], session('surprise.seen'));
+
+        $this->withSession(['surprise.seen' => 'pas une liste']);
+        $response = $this->draw();
+        $this->assertSame($game->id, $response['game']['id']);
+        $this->assertFalse($response['reset']);
+    }
+
+    public function test_the_launcher_filter_only_draws_games_with_an_offer_on_it(): void
+    {
+        $onGog = $this->game([], []);
+        GamesKeys::factory()->onLauncher(Launcher::GOG)->create(['game_id' => $onGog->id, 'price' => 10]);
+        $both = $this->game([], []);
+        GamesKeys::factory()->create(['game_id' => $both->id, 'price' => 10]);
+        GamesKeys::factory()->onLauncher(Launcher::GOG)->create(['game_id' => $both->id, 'price' => 20]);
+        $this->game();
+        $soldOnGog = $this->game([], []);
+        GamesKeys::factory()->onLauncher(Launcher::GOG)->sold()->create(['game_id' => $soldOnGog->id, 'price' => 5]);
+
+        $ids = [];
+        foreach (range(1, 2) as $ignored) {
+            $ids[] = $this->draw(['launcher' => 'gog'])['game']['id'];
+        }
+
+        $this->assertEqualsCanonicalizing([$onGog->id, $both->id], $ids);
+    }
+
+    public function test_the_offer_and_prices_follow_the_chosen_launcher(): void
+    {
+        $game = $this->game([], []);
+        $steam = GamesKeys::factory()->create(['game_id' => $game->id, 'price' => 8]);
+        $gog = GamesKeys::factory()->onLauncher(Launcher::GOG)->create(['game_id' => $game->id, 'price' => 20]);
+        GamesKeys::factory()->onLauncher(Launcher::GOG)->create(['game_id' => $game->id, 'price' => 25]);
+
+        $any = $this->draw()['game'];
+        $this->assertSame($steam->id, $any['offer_id']);
+        $this->assertSame('Steam', $any['launcher_label']);
+        $this->assertSame(3, $any['available_keys_count']);
+
+        $this->flushSession();
+        $onGog = $this->draw(['launcher' => 'gog'])['game'];
+        $this->assertSame($gog->id, $onGog['offer_id']);
+        $this->assertSame('GOG', $onGog['launcher_label']);
+        $this->assertEquals(20.0, $onGog['lowest_key_price']);
+        $this->assertSame(2, $onGog['available_keys_count']);
+    }
+
+    public function test_the_budget_compares_the_prices_of_the_chosen_launcher(): void
+    {
+        $game = $this->game([], []);
+        GamesKeys::factory()->create(['game_id' => $game->id, 'price' => 5]);
+        GamesKeys::factory()->onLauncher(Launcher::EPIC)->create(['game_id' => $game->id, 'price' => 25]);
+
+        $this->assertSame($game->id, $this->draw(['budget' => 10])['game']['id']);
+        $this->assertSame($game->id, $this->draw(['budget' => 10, 'launcher' => 'steam'])['game']['id']);
+        $this->assertNull($this->draw(['budget' => 10, 'launcher' => 'epic'])['game']);
+        $this->assertSame($game->id, $this->draw(['budget' => 30, 'launcher' => 'epic'])['game']['id']);
+    }
+
+    public function test_the_launcher_is_case_insensitive_and_listed_on_the_page(): void
+    {
+        $game = $this->game([], []);
+        GamesKeys::factory()->onLauncher(Launcher::UBISOFT)->create(['game_id' => $game->id, 'price' => 5]);
+
+        $this->assertSame($game->id, $this->draw(['launcher' => 'UBISOFT'])['game']['id']);
+
+        $this->get(route('surprise.index'))
+            ->assertInertia(fn (Assert $page) => $page->where('launchers', Launcher::options()));
     }
 
     public function test_without_any_matching_game_a_message_is_returned(): void
@@ -281,6 +418,8 @@ class SurpriseTest extends TestCase
             'budget négatif' => [['budget' => -10], 'budget'],
             'genre inconnu' => [['genre' => 'inconnu'], 'genre'],
             'genre en tableau' => [['genre' => ['action']], 'genre'],
+            'launcher inconnu' => [['launcher' => 'origin'], 'launcher'],
+            'launcher en tableau' => [['launcher' => ['steam']], 'launcher'],
             'promotion invalide' => [['discounted' => 0], 'discounted'],
         ];
     }

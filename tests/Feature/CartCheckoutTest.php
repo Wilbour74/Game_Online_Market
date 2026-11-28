@@ -14,7 +14,6 @@ use App\Services\StripePaymentService;
 use App\Support\WithdrawalWaiver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Config;
-use Illuminate\Support\Facades\Route;
 use Inertia\Testing\AssertableInertia as Assert;
 use Mockery\MockInterface;
 use Tests\TestCase;
@@ -81,7 +80,7 @@ class CartCheckoutTest extends TestCase
                 ->where('cart.total', 15)
                 ->where('waiver.text', WithdrawalWaiver::TEXT)
                 ->where('waiver.version', WithdrawalWaiver::VERSION)
-                ->where('waiver.warranty_url', null));
+                ->where('waiver.warranty_url', route('warranty')));
 
         $this->assertDatabaseCount('orders', 0);
         $this->assertSame(GameKeyStatus::AVAILABLE, $key->fresh()->status);
@@ -264,7 +263,7 @@ class CartCheckoutTest extends TestCase
             ->assertJsonValidationErrors('accepted');
     }
 
-    public function test_the_checkout_page_exposes_the_exact_waiver_text_and_hides_the_warranty_link(): void
+    public function test_the_checkout_page_exposes_the_exact_waiver_text_and_the_warranty_link(): void
     {
         $key = GamesKeys::factory()->create();
         $buyer = User::factory()->create();
@@ -274,13 +273,7 @@ class CartCheckoutTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Cart/Checkout')
                 ->where('waiver.text', 'Je demande la livraison immédiate de mes clés et je renonce à mon droit de rétractation de 14 jours. La garantie ggdeals reste valable.')
-                ->where('waiver.warranty_url', null));
-
-        Route::get('/garantie', fn () => 'ok')->name('warranty');
-        app('router')->getRoutes()->refreshNameLookups();
-
-        $this->get(route('cart.checkout'))
-            ->assertInertia(fn (Assert $page) => $page->where('waiver.warranty_url', route('warranty')));
+                ->where('waiver.warranty_url', route('warranty')));
     }
 
     public function test_guest_cart_is_transferred_into_the_account_cart_after_user_choice(): void

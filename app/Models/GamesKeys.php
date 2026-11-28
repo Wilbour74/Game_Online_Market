@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\GameKeyStatus;
+use App\Enums\Launcher;
 use Database\Factories\GamesKeysFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -22,6 +23,7 @@ class GamesKeys extends Model
         'status',
         'user_id',
         'game_id',
+        'launcher',
         'promotion',
         'price',
     ];
@@ -33,6 +35,7 @@ class GamesKeys extends Model
         return [
             'code' => 'encrypted',
             'status' => GameKeyStatus::class,
+            'launcher' => Launcher::class,
             'promotion' => 'integer',
             'price' => 'decimal:2',
         ];
@@ -125,12 +128,14 @@ class GamesKeys extends Model
      * plus bas. Jointe sous l'alias `offers`, elle sert à l'affichage, aux
      * filtres et aux tris du catalogue, comme au tirage « Surprends-moi ».
      *
+     * @param  list<string>  $launchers  vide pour tous les launchers
      * @return Builder<GamesKeys>
      */
-    public static function offersByGame(): Builder
+    public static function offersByGame(array $launchers = []): Builder
     {
         return static::query()
             ->onSale()
+            ->when($launchers !== [], fn (Builder $query) => $query->whereIn('launcher', $launchers))
             ->select('game_id')
             ->selectRaw('COUNT(*) as available_keys_count')
             ->selectRaw('MIN('.static::paidPriceSql().') as lowest_key_price')

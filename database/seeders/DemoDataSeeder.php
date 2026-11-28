@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Enums\GameKeyStatus;
+use App\Enums\Launcher;
 use App\Enums\SellerStatus;
 use App\Enums\StatusEnum;
 use App\Enums\UserRole;
@@ -11,6 +12,7 @@ use App\Models\GamesKeys;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\UserAccountService;
+use App\Support\WithdrawalWaiver;
 use Carbon\CarbonImmutable;
 use Database\Seeders\Concerns\SeedsDemoData;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -50,6 +52,24 @@ class DemoDataSeeder extends Seeder
     public const SEED_MARK = 'GGDEALS-DEMO-SEED-0001';
 
     private const HISTORY_DAYS = 90;
+
+    /**
+     * Launchers des offres des vendeurs, à tour de rôle : Steam reste le plus
+     * courant, et les offres en vente de « vendeur@ » couvrent déjà les cinq
+     * launchers (filtre du catalogue, guide d'activation). Le stock ggdeals
+     * reste sur Steam, comme GenerateGameKeysJob.
+     *
+     * @var list<Launcher>
+     */
+    private const SELLER_LAUNCHERS = [
+        Launcher::STEAM,
+        Launcher::EPIC,
+        Launcher::STEAM,
+        Launcher::GOG,
+        Launcher::EA,
+        Launcher::STEAM,
+        Launcher::UBISOFT,
+    ];
 
     /** @var array<string, User> */
     private array $users = [];
@@ -313,6 +333,8 @@ class DemoDataSeeder extends Seeder
             'total_price' => round($lines->sum('unit_price'), 2),
             'status' => $paid ? StatusEnum::PAID : StatusEnum::AWAITING_PAYMENT,
             'paid_at' => $paid ? $createdAt->addMinutes($paidAfterMinutes ?? random_int(1, 30))->min(now()) : null,
+            'withdrawal_waived_at' => $paid ? $createdAt : null,
+            'withdrawal_waiver_version' => $paid ? WithdrawalWaiver::VERSION : null,
             'created_at' => $createdAt,
             'updated_at' => $createdAt,
         ]);
@@ -335,6 +357,7 @@ class DemoDataSeeder extends Seeder
         return GamesKeys::factory()->create([
             'game_id' => $game->id,
             'user_id' => null,
+            'launcher' => Launcher::STEAM,
             'status' => $status,
             'price' => $this->stockPrices[$game->id],
             'promotion' => null,
@@ -345,16 +368,18 @@ class DemoDataSeeder extends Seeder
 
     /**
      * Prix proche du prix CheapShark (± 15 %), avec une promotion de 5 à 80 %
-     * sur une offre sur trois.
+     * sur une offre sur trois, et un launcher pris dans SELLER_LAUNCHERS.
      */
     private function sellerKey(Games $game, User $seller, GameKeyStatus $status, CarbonImmutable $createdAt): GamesKeys
     {
+        $launcher = self::SELLER_LAUNCHERS[$this->sellerKeyCount % count(self::SELLER_LAUNCHERS)];
         $promoted = $this->sellerKeyCount++ % 3 === 0;
         $listedAt = $status === GameKeyStatus::AVAILABLE ? $createdAt : $createdAt->subDays(random_int(1, 20));
 
         return GamesKeys::factory()->create([
             'game_id' => $game->id,
             'user_id' => $seller->id,
+            'launcher' => $launcher,
             'status' => $status,
             'price' => max(0.99, round($this->referencePrice($game) * random_int(85, 115) / 100, 2)),
             'promotion' => $promoted ? random_int(1, 16) * 5 : null,

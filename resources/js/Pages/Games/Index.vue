@@ -33,6 +33,7 @@
                     ref="filtersPanel"
                     :form="form"
                     :genres="genres"
+                    :launchers="launchers"
                     :can-filter-discount="can_filter_discount"
                     :price-bounds="price_bounds"
                     :price-errors="priceErrors"
@@ -105,7 +106,7 @@
                         </EmptyState>
 
                         <div v-else class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                            <GameCard v-for="game in games.data" :key="game.id" :game="game" />
+                            <GameCard v-for="game in games.data" :key="game.id" :game="game" :launchers="filters.launchers ?? []" />
                         </div>
 
                         <Pagination class="mt-8 justify-center" :paginator="games" />
@@ -147,6 +148,10 @@ const props = defineProps({
         type: Array,
         default: () => [],
     },
+    launchers: {
+        type: Array,
+        default: () => [],
+    },
     can_filter_discount: {
         type: Boolean,
         default: false,
@@ -184,6 +189,7 @@ const sortOptions = computed(() =>
 const fromFilters = (filters) => ({
     search: filters.search ?? '',
     genres: [...(filters.genres ?? [])],
+    launchers: [...(filters.launchers ?? [])],
     price_min: filters.price_min ?? '',
     price_max: filters.price_max ?? '',
     in_stock: Boolean(filters.in_stock),
@@ -202,6 +208,7 @@ let lastPriceField = 'price_min';
 const toQuery = (state) => ({
     search: state.search.trim() || null,
     genres: state.genres.length > 0 ? [...state.genres] : null,
+    launchers: state.launchers.length > 0 ? [...state.launchers] : null,
     price_min: state.price_min === '' ? null : Number(state.price_min),
     price_max: state.price_max === '' ? null : Number(state.price_max),
     // `false` partirait en « in_stock=false », refusé par le serveur.
@@ -211,7 +218,11 @@ const toQuery = (state) => ({
 });
 
 const fingerprint = (query) =>
-    JSON.stringify({ ...query, genres: query.genres ? [...query.genres].sort() : null });
+    JSON.stringify({
+        ...query,
+        genres: query.genres ? [...query.genres].sort() : null,
+        launchers: query.launchers ? [...query.launchers].sort() : null,
+    });
 
 const appliedQuery = () => toQuery(fromFilters(props.filters));
 
@@ -428,6 +439,7 @@ const activeFiltersCount = computed(() => {
 
     return (query.search ? 1 : 0)
         + (query.genres?.length ?? 0)
+        + (query.launchers?.length ?? 0)
         + (query.price_min !== null || query.price_max !== null ? 1 : 0)
         + (query.in_stock ? 1 : 0)
         + (query.discounted ? 1 : 0);

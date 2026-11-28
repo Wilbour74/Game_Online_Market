@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\GameKeyStatus;
+use App\Enums\Launcher;
 use App\Enums\SellerStatus;
 use App\Enums\StatusEnum;
 use App\Enums\UserRole;
@@ -193,6 +194,30 @@ class DemoDataSeederTest extends TestCase
         $pending = $buyer->orders()->where('status', StatusEnum::AWAITING_PAYMENT)->firstOrFail();
         $lines = $this->props($this->get("/profile/orders/{$pending->id}")->assertOk())['order']['lines'];
         $this->assertNull($lines[0]['code']);
+    }
+
+    public function test_the_stock_is_on_steam_and_seller_offers_cover_every_launcher(): void
+    {
+        $this->assertFalse(GamesKeys::query()->whereNull('user_id')->where('launcher', '!=', Launcher::STEAM)->exists());
+
+        // « vendeur@ » est le compte de démonstration : ses offres couvrent à elles seules les cinq launchers.
+        $onSale = GamesKeys::query()->onSale()->where('user_id', $this->user('vendeur')->id)->get()->map(fn (GamesKeys $key): string => $key->launcher->value)->unique();
+        $this->assertCount(count(Launcher::cases()), $onSale, 'offres en vente');
+        // Steam reste le launcher le plus courant des offres des vendeurs.
+        $counts = GamesKeys::query()->whereNotNull('user_id')->get()->countBy(fn (GamesKeys $key): string => $key->launcher->value);
+        $this->assertSame('steam', $counts->sortDesc()->keys()->first());
+
+        // Le filtre du catalogue a de quoi répondre pour chaque launcher.
+        foreach (Launcher::cases() as $launcher) {
+            $games = $this->props($this->get(route('games.index', ['launchers' => [$launcher->value]]))->assertOk())['games'];
+            $this->assertGreaterThan(0, $games['total'], $launcher->value);
+        }
+
+        // Les commandes payées de l'acheteur couvrent chaque launcher (guide d'activation).
+        $bought = $this->user('acheteur')->orders()->where('status', StatusEnum::PAID)->with('gameKeys')->get()
+            ->flatMap(fn (Order $order) => $order->gameKeys->map(fn (GamesKeys $key): string => $key->launcher->value))
+            ->unique();
+        $this->assertCount(count(Launcher::cases()), $bought, 'clés achetées par acheteur@');
     }
 
     public function test_key_statuses_prices_and_dates_follow_the_orders(): void

@@ -40,7 +40,7 @@ class CartService
     {
         $items = $cart->items()
             ->with([
-                'gameKey:id,game_id,user_id,price,promotion',
+                'gameKey:id,game_id,user_id,launcher,price,promotion',
                 'gameKey.game:id,name,image',
                 'gameKey.user:id,name',
             ])
@@ -75,6 +75,9 @@ class CartService
                     'gameName' => $key->game->name,
                     'gameImage' => $key->game->image,
                     'seller' => $isAvailable ? ($key->user?->name ?? 'GGDeals') : null,
+                    // Toujours renvoyé, même indisponible : il aide à reconnaître la ligne.
+                    'launcher' => $key->launcher->value,
+                    'launcherLabel' => $key->launcher->label(),
                     'price' => $price,
                     'promotion' => $promotion,
                     'available' => $isAvailable,

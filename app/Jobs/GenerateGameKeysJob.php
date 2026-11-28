@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Enums\GameKeyStatus;
+use App\Enums\Launcher;
 use App\Models\Games;
 use App\Models\GamesKeys;
 use App\Services\CheapSharkPriceResolver;
@@ -61,6 +62,7 @@ class GenerateGameKeysJob implements ShouldBeUnique, ShouldQueue
             $keys = GamesKeys::query()
                 ->where('game_id', $game->id)
                 ->whereNull('user_id')
+                ->where('launcher', Launcher::STEAM)
                 ->where('status', GameKeyStatus::AVAILABLE)
                 ->whereDoesntHave('orders')
                 ->orderBy('id')
@@ -77,6 +79,8 @@ class GenerateGameKeysJob implements ShouldBeUnique, ShouldQueue
             for ($index = $keys->count(); $index < $targetCount; $index++) {
                 GamesKeys::query()->create([
                     'game_id' => $game->id,
+                    // Le prix du stock vient de CheapShark, à partir de l'AppID Steam.
+                    'launcher' => Launcher::STEAM,
                     'price' => $priceWithMargin,
                     'code' => Str::upper(Str::random(32)),
                     'status' => GameKeyStatus::AVAILABLE,

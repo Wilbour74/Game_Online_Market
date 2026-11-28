@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StartPaymentRequest;
 use App\Models\PaymentCheckout;
 use App\Services\CartService;
 use App\Services\PaymentCheckoutService;
 use App\Services\StripePaymentService;
-use Illuminate\Http\Request;
+use App\Support\WithdrawalWaiver;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Inertia\Inertia;
 use Stripe\Exception\ApiErrorException;
@@ -17,7 +19,7 @@ use Symfony\Component\HttpFoundation\Response;
 class PaymentController extends Controller
 {
     public function start(
-        Request $request,
+        StartPaymentRequest $request,
         CartService $cartService,
         PaymentCheckoutService $checkoutService,
         StripePaymentService $stripe,
@@ -32,6 +34,7 @@ class PaymentController extends Controller
         $checkout = $checkoutService->reserveCart(
             $cartService->current($request),
             $request->user(),
+            WithdrawalWaiver::VERSION,
         );
 
         if ($checkout === null) {

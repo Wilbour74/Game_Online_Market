@@ -74,6 +74,13 @@ const backUrl = computed(() => {
             </dl>
         </Panel>
 
+        <Panel v-if="order.withdrawal_waived_at">
+            <p class="text-sm text-gg-soft">
+                Renonciation à la rétractation acceptée le
+                {{ formatDateTime(order.withdrawal_waived_at) }}
+            </p>
+        </Panel>
+
         <Panel title="Articles">
             <ul class="divide-y divide-gg-border">
                 <li
@@ -89,7 +96,8 @@ const backUrl = computed(() => {
                                 {{ line.game_name }}
                             </p>
                             <p class="text-sm text-gg-faint">
-                                Vendu par {{ line.seller_name }}
+                                <span class="text-gg-ink">À activer sur {{ line.launcher_label }}</span>
+                                · Vendu par {{ line.seller_name }}
                             </p>
                         </div>
 

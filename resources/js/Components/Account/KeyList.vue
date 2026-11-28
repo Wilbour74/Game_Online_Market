@@ -6,7 +6,7 @@ import TableScroll from '@/Components/Account/TableScroll.vue';
 import { formatCurrency, formatDate } from '@/utils/format';
 
 defineProps({
-    // Clés de la page courante, chacune avec `can_change`.
+    // Clés de la page courante, chacune avec `can_change` et `launcher_label`.
     keys: {
         type: Array,
         required: true,
@@ -42,6 +42,10 @@ defineProps({
             </div>
 
             <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+                <div class="col-span-2">
+                    <dt class="text-gg-faint">Launcher</dt>
+                    <dd class="text-gg-ink">{{ key.launcher_label }}</dd>
+                </div>
                 <div>
                     <dt class="text-gg-faint">Prix</dt>
                     <dd class="font-gg-mono text-gg-ink">
@@ -76,11 +80,12 @@ defineProps({
         </li>
     </ul>
 
-    <TableScroll :label="label" min-width="50rem" class="hidden xl:block">
+    <TableScroll :label="label" min-width="56rem" class="hidden xl:block">
         <thead>
             <tr>
                 <th scope="col">Jeu</th>
                 <th v-if="withSeller" scope="col">Vendeur</th>
+                <th scope="col">Launcher</th>
                 <th scope="col" class="text-right">Prix</th>
                 <th scope="col" class="text-right">Promotion</th>
                 <th scope="col">Statut</th>
@@ -101,6 +106,7 @@ defineProps({
                 <td v-if="withSeller" class="break-words">
                     {{ key.seller_name }}
                 </td>
+                <td class="whitespace-nowrap">{{ key.launcher_label }}</td>
                 <td class="whitespace-nowrap text-right font-gg-mono">
                     {{ formatCurrency(key.price) }}
                 </td>

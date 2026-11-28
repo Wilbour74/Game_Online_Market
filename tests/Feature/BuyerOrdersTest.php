@@ -96,14 +96,31 @@ class BuyerOrdersTest extends TestCase
 
         $this->assertSame('Profile/Orders/Show', $this->pageName($response));
         $payload = $this->props($response)['order'];
-        $this->assertSame(['id', 'created_at', 'paid_at', 'expires_at', 'total_price', 'status', 'lines'], array_keys($payload));
+        $this->assertSame(['id', 'created_at', 'paid_at', 'expires_at', 'withdrawal_waived_at', 'total_price', 'status', 'lines'], array_keys($payload));
         $line = $payload['lines'][0];
-        $this->assertSame(['id', 'game_name', 'game_image', 'unit_price', 'seller_name', 'code'], array_keys($line));
+        $this->assertSame(['id', 'game_name', 'game_image', 'unit_price', 'seller_name', 'launcher', 'launcher_label', 'code'], array_keys($line));
         $this->assertSame('Portal', $line['game_name']);
         $this->assertSame('portal.jpg', $line['game_image']);
         $this->assertSame(24.5, (float) $line['unit_price']);
         $this->assertSame('Vera Vendeuse', $line['seller_name']);
         $this->assertSame($key->code, $line['code']);
+    }
+
+    public function test_the_order_detail_exposes_the_withdrawal_waiver_date_only_when_one_was_accepted(): void
+    {
+        $buyer = User::factory()->create();
+        $legacy = Order::factory()->paid()->create(['user_id' => $buyer->id]);
+        $waived = Order::factory()->paid()->create([
+            'user_id' => $buyer->id,
+            'withdrawal_waived_at' => '2026-11-28 10:15:00',
+            'withdrawal_waiver_version' => '2026-11-28',
+        ]);
+
+        $this->assertNull($this->props($this->actingAs($buyer)->get("/profile/orders/{$legacy->id}"))['order']['withdrawal_waived_at']);
+        $this->assertStringStartsWith(
+            '2026-11-28T10:15:00',
+            $this->props($this->actingAs($buyer)->get("/profile/orders/{$waived->id}"))['order']['withdrawal_waived_at'],
+        );
     }
 
     public function test_an_admin_reads_the_code_of_their_own_paid_order_only(): void

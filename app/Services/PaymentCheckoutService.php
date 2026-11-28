@@ -13,9 +13,9 @@ use Illuminate\Support\Facades\DB;
 
 class PaymentCheckoutService
 {
-    public function reserveCart(Cart $cart, User $user): ?PaymentCheckout
+    public function reserveCart(Cart $cart, User $user, string $waiverVersion): ?PaymentCheckout
     {
-        return DB::transaction(function () use ($cart, $user): ?PaymentCheckout {
+        return DB::transaction(function () use ($cart, $user, $waiverVersion): ?PaymentCheckout {
             $lockedCart = Cart::query()->lockForUpdate()->findOrFail($cart->id);
             $offerIds = $lockedCart->items()
                 ->orderBy('game_key_id')
@@ -59,6 +59,8 @@ class PaymentCheckoutService
                 'total_price' => $totalCents / 100,
                 'status' => 'pending',
                 'expires_at' => now()->addMinutes($minutes),
+                'withdrawal_waived_at' => now(),
+                'withdrawal_waiver_version' => $waiverVersion,
             ]);
 
             foreach ($keys as $key) {
@@ -79,8 +81,7 @@ class PaymentCheckoutService
         ?string $paymentIntentId,
         ?int $amountTotal,
         ?string $currency,
-    ): ?Order
-    {
+    ): ?Order {
         return DB::transaction(function () use ($checkout, $paymentIntentId, $amountTotal, $currency): ?Order {
             $checkout = PaymentCheckout::query()->lockForUpdate()->findOrFail($checkout->id);
 
@@ -115,6 +116,8 @@ class PaymentCheckoutService
                 'total_price' => $checkout->total_price,
                 'status' => StatusEnum::PAID,
                 'paid_at' => now(),
+                'withdrawal_waived_at' => $checkout->withdrawal_waived_at,
+                'withdrawal_waiver_version' => $checkout->withdrawal_waiver_version,
             ]);
 
             $prices = $items->mapWithKeys(fn ($item): array => [

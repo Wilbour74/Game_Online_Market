@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\CartService;
+use App\Support\WithdrawalWaiver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -91,7 +92,10 @@ class CartController extends Controller
             );
         }
 
-        return Inertia::render('Cart/Checkout', ['cart' => $state]);
+        return Inertia::render('Cart/Checkout', [
+            'cart' => $state,
+            'waiver' => WithdrawalWaiver::payload(),
+        ]);
     }
 
     public function resolve(Request $request, CartService $cart): RedirectResponse

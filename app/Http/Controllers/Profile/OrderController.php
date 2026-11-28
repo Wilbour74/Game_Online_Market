@@ -49,6 +49,7 @@ class OrderController extends Controller
                 'created_at' => $order->created_at?->toIso8601String(),
                 'paid_at' => $order->paid_at?->toIso8601String(),
                 'expires_at' => $order->expires_at?->toIso8601String(),
+                'withdrawal_waived_at' => $order->withdrawal_waived_at?->toIso8601String(),
                 'total_price' => (float) $order->total_price,
                 'status' => $order->status->value,
                 'lines' => $order->gameKeys
@@ -58,6 +59,8 @@ class OrderController extends Controller
                         'game_image' => $key->game->image,
                         'unit_price' => (float) $key->pivot->unit_price,
                         'seller_name' => $key->user->name ?? 'ggdeals',
+                        'launcher' => $key->launcher->value,
+                        'launcher_label' => $key->launcher->label(),
                         'code' => $order->isPaid() ? $key->code : null,
                     ])
                     ->values(),

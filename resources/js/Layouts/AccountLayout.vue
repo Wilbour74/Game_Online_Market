@@ -53,6 +53,12 @@ const sections = [
                 match: 'seller.keys.*',
             },
             { label: 'Statistiques', name: 'seller.stats', match: 'seller.stats' },
+            {
+                label: 'Litiges',
+                name: 'seller.disputes.index',
+                match: 'seller.disputes.*',
+                count: 'seller',
+            },
         ],
     },
     {
@@ -75,6 +81,12 @@ const sections = [
                 match: 'admin.orders.*',
             },
             { label: 'Offres', name: 'admin.keys.index', match: 'admin.keys.*' },
+            {
+                label: 'Litiges',
+                name: 'admin.disputes.index',
+                match: 'admin.disputes.*',
+                count: 'admin',
+            },
         ],
     },
 ];
@@ -82,6 +94,13 @@ const sections = [
 const visibleSections = computed(() =>
     sections.filter((section) => section.roles.includes(user.value?.role)),
 );
+
+// Pastille « (n) » des litiges : ceux qui attendent le vendeur, ou l'admin.
+const linkLabel = (link) => {
+    const count = link.count ? (page.props.dispute_counts?.[link.count] ?? null) : null;
+
+    return count === null ? link.label : `${link.label} (${count})`;
+};
 
 const menuOpen = ref(false);
 
@@ -187,7 +206,7 @@ onMounted(() => {
                                             : undefined
                                     "
                                 >
-                                    {{ link.label }}
+                                    {{ linkLabel(link) }}
                                 </Link>
                             </li>
                         </ul>

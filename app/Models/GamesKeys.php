@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\DB;
 
 class GamesKeys extends Model
 {
@@ -152,6 +153,52 @@ class GamesKeys extends Model
     public static function paidPriceSql(): string
     {
         return 'ROUND(game_key.price * (100 - COALESCE(game_key.promotion, 0)) / 100, 2)';
+    }
+
+    /**
+     * Position de chaque clé donnée parmi les offres en vente du même jeu et du
+     * même launcher, au prix payé croissant. À prix égal, la plus ancienne
+     * passe devant (`created_at`, puis `id`). Une seule requête, quel que soit
+     * le nombre de clés : les rangs viennent de fonctions de fenêtre, calculées
+     * sur les offres des couples jeu/launcher de la page, puis réduites aux
+     * clés demandées. Une clé qui n'est pas en vente n'a pas de position.
+     *
+     * @param  iterable<GamesKeys>  $keys
+     * @return array<int, array{position: int, total: int}> indexé par id de clé
+     */
+    public static function positionsFor(iterable $keys): array
+    {
+        $ids = [];
+        $games = [];
+        $launchers = [];
+
+        foreach ($keys as $key) {
+            $ids[] = $key->id;
+            $games[$key->game_id] = true;
+            $launchers[$key->launcher->value] = true;
+        }
+
+        if ($ids === []) {
+            return [];
+        }
+
+        $partition = 'PARTITION BY game_key.game_id, game_key.launcher';
+
+        $ranked = static::query()
+            ->onSale()
+            ->whereIn('game_key.game_id', array_keys($games))
+            ->whereIn('game_key.launcher', array_keys($launchers))
+            ->selectRaw('game_key.id')
+            ->selectRaw("ROW_NUMBER() OVER ({$partition} ORDER BY ".static::paidPriceSql().', game_key.created_at, game_key.id) as position')
+            ->selectRaw("COUNT(*) OVER ({$partition}) as total");
+
+        $positions = [];
+
+        foreach (DB::query()->fromSub($ranked, 'ranked')->whereIn('id', $ids)->get() as $row) {
+            $positions[(int) $row->id] = ['position' => (int) $row->position, 'total' => (int) $row->total];
+        }
+
+        return $positions;
     }
 
     /**

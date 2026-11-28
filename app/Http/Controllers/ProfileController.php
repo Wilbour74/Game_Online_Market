@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\UserRole;
 use App\Http\Requests\ProfileUpdateRequest;
 use App\Services\UserAccountService;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
@@ -22,6 +23,9 @@ class ProfileController extends Controller
         return Inertia::render('Profile/Edit', [
             'mustVerifyEmail' => $request->user() instanceof MustVerifyEmail,
             'status' => session('status'),
+            'saleEmailsEnabled' => $request->user()->hasRole(UserRole::SELLER)
+                ? $request->user()->sale_emails_enabled
+                : null,
         ]);
     }
 
@@ -33,6 +37,19 @@ class ProfileController extends Controller
         $accounts->updateProfile($request->user(), $request->validated());
 
         return Redirect::route('profile.edit')->with('success', 'Profil mis à jour.');
+    }
+
+    /**
+     * Coupe ou rétablit les e-mails de vente. Les notifications dans l'espace
+     * vendeur ne sont pas concernées.
+     */
+    public function updateNotifications(Request $request): RedirectResponse
+    {
+        $validated = $request->validate(['sale_emails_enabled' => ['required', 'boolean']]);
+
+        $request->user()->forceFill($validated)->save();
+
+        return Redirect::route('profile.edit')->with('success', 'Préférences de notification enregistrées.');
     }
 
     /**

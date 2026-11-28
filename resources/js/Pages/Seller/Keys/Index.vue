@@ -90,7 +90,7 @@ const openRemove = (key) => {
         />
 
         <template v-else>
-            <KeyList :keys="keys.data" label="Liste de mes clés" with-image>
+            <KeyList :keys="keys.data" label="Liste de mes clés" with-image with-position>
                 <template #actions="{ gameKey }">
                     <SecondaryButton @click="openEdit(gameKey)">
                         Modifier

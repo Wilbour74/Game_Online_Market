@@ -7,6 +7,7 @@ let initialLoad = true;
 <script setup>
 import FlashMessages from '@/Components/Account/FlashMessages.vue';
 import GgLogo from '@/Components/Account/GgLogo.vue';
+import NotificationBell from '@/Components/Account/NotificationBell.vue';
 import { Link, usePage } from '@inertiajs/vue3';
 import { computed, onMounted, ref } from 'vue';
 
@@ -120,6 +121,8 @@ onMounted(() => {
                 </Link>
 
                 <div class="flex min-w-0 items-center gap-2 sm:gap-4">
+                    <NotificationBell />
+
                     <Link
                         href="/"
                         class="gg-focus hidden min-h-11 shrink-0 items-center rounded-md px-2 text-sm text-gg-soft hover:text-gg-ink sm:inline-flex"

@@ -305,6 +305,8 @@ class SellerKeysTest extends TestCase
             return $count;
         };
 
+        // Premier passage : le profil vendeur se charge une fois sur l'utilisateur de la session.
+        $queries();
         $before = $queries();
         GamesKeys::factory()->count(8)->forSeller($seller)->create();
 

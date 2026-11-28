@@ -88,7 +88,7 @@ const pickFile = (event) => {
                         :href="route('activation.show', { launcher: line.launcher })"
                         target="_blank"
                         rel="noopener"
-                        class="gg-link"
+                        class="gg-focus rounded-sm text-gg-ink underline underline-offset-2 hover:text-gg-lime"
                     >
                         Voir le guide d’activation {{ line.launcher_label }}
                         <span class="sr-only">(s’ouvre dans un nouvel onglet)</span>

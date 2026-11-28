@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
@@ -22,6 +23,8 @@ class User extends Authenticatable
     use HasFactory, Notifiable;
 
     public const ANONYMIZED_EMAIL_DOMAIN = 'anonymized.invalid';
+
+    public const ANONYMIZED_NAME = 'Utilisateur supprimé';
 
     /**
      * Get the attributes that should be cast.
@@ -49,6 +52,38 @@ class User extends Authenticatable
     public function gameKeys(): HasMany
     {
         return $this->hasMany(GamesKeys::class);
+    }
+
+    public function sellerProfile(): HasOne
+    {
+        return $this->hasOne(SellerProfile::class);
+    }
+
+    /**
+     * Le seul nom d'un vendeur visible des autres : le pseudo d'un particulier,
+     * la raison sociale d'un pro. Jamais le nom et le prénom du compte.
+     */
+    public function sellerPublicName(): string
+    {
+        if ($this->isAnonymized()) {
+            return self::ANONYMIZED_NAME;
+        }
+
+        return $this->sellerProfile?->publicName() ?? "Vendeur n° {$this->id}";
+    }
+
+    /**
+     * Un vendeur sans profil complet garde son rôle mais ne peut plus ajouter
+     * de clé. Les admins ne vendent pas : ils ne sont pas concernés.
+     */
+    public function needsSellerProfile(): bool
+    {
+        return $this->role === UserRole::SELLER && ! $this->hasCompleteSellerProfile();
+    }
+
+    public function hasCompleteSellerProfile(): bool
+    {
+        return $this->sellerProfile?->isComplete() ?? false;
     }
 
     public static function fullName(string $firstname, string $lastname): string

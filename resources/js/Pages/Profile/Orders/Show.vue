@@ -89,7 +89,8 @@ const backUrl = computed(() => {
                                 {{ line.game_name }}
                             </p>
                             <p class="text-sm text-gg-faint">
-                                Vendu par {{ line.seller_name }}
+                                <span class="text-gg-ink">À activer sur {{ line.launcher_label }}</span>
+                                · Vendu par {{ line.seller_name }}
                             </p>
                         </div>
 

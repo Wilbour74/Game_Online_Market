@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\GameKeyStatus;
+use App\Enums\Launcher;
 use Database\Factories\GamesKeysFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -22,6 +23,7 @@ class GamesKeys extends Model
         'status',
         'user_id',
         'game_id',
+        'launcher',
         'promotion',
         'price',
     ];
@@ -33,6 +35,7 @@ class GamesKeys extends Model
         return [
             'code' => 'encrypted',
             'status' => GameKeyStatus::class,
+            'launcher' => Launcher::class,
             'promotion' => 'integer',
             'price' => 'decimal:2',
         ];

@@ -133,6 +133,7 @@ onBeforeUnmount(() => {
                         :href="route('seller.notifications.read', item.id)"
                         method="patch"
                         as="button"
+                        @click="close()"
                         class="gg-focus flex min-h-11 w-full items-start gap-3 px-4 py-3 text-left hover:bg-gg-raised"
                     >
                         <span

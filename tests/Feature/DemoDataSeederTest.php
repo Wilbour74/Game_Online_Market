@@ -255,7 +255,7 @@ class DemoDataSeederTest extends TestCase
                 );
             }
 
-            $this->assertEqualsWithDelta((float) $order->total_price, $order->gameKeys->sum(fn (GamesKeys $key): float => (float) $key->pivot->unit_price), 0.001);
+            $this->assertEqualsWithDelta((float) $order->total_price, $order->gameKeys->sum(fn (GamesKeys $key): float => (float) $key->pivot->unit_price) + (float) $order->service_fee, 0.001);
 
             if ($order->isPaid()) {
                 $this->assertNotNull($order->paid_at);

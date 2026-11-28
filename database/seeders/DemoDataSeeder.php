@@ -12,6 +12,7 @@ use App\Models\GamesKeys;
 use App\Models\Order;
 use App\Models\SellerRating;
 use App\Models\User;
+use App\Services\ServiceFee;
 use App\Services\UserAccountService;
 use App\Support\WithdrawalWaiver;
 use Carbon\CarbonImmutable;
@@ -390,9 +391,13 @@ class DemoDataSeeder extends Seeder
             : $this->sellerKey($this->nextGame('sales'), $owner, $status, $createdAt));
         $lines = $keys->mapWithKeys(fn (GamesKeys $key): array => [$key->id => ['unit_price' => $this->salePrice($key)]]);
 
+        // Les frais de service s'ajoutent aux prix des clés, comme à un vrai paiement.
+        $serviceFee = ServiceFee::totalCents($lines->pluck('unit_price')) / 100;
+
         $order = Order::factory()->create([
             'user_id' => $buyer->id,
-            'total_price' => round($lines->sum('unit_price'), 2),
+            'total_price' => round($lines->sum('unit_price') + $serviceFee, 2),
+            'service_fee' => $serviceFee,
             'status' => $paid ? StatusEnum::PAID : StatusEnum::AWAITING_PAYMENT,
             'paid_at' => $paid ? $createdAt->addMinutes($paidAfterMinutes ?? random_int(1, 30))->min(now()) : null,
             'withdrawal_waived_at' => $paid ? $createdAt : null,

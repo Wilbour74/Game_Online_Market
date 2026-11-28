@@ -117,7 +117,7 @@ class SurpriseController extends Controller
             'lowest_key_price' => (float) $game->lowest_key_price,
             'available_keys_count' => (int) $game->available_keys_count,
             'offer_id' => $offer?->id,
-            'url' => route('games.show', $game),
+            'url' => route('games.show', $game, false),
         ];
     }
 

@@ -86,7 +86,7 @@ class SurpriseTest extends TestCase
         $this->assertEquals(40.0, $response['game']['initial_price']);
         $this->assertSame(2, $response['game']['available_keys_count']);
         $this->assertSame($cheapest->id, $response['game']['offer_id']);
-        $this->assertSame(route('games.show', $game), $response['game']['url']);
+        $this->assertSame(route('games.show', $game, false), $response['game']['url']);
         $this->assertFalse($response['reset']);
         $this->assertNull($response['message']);
     }

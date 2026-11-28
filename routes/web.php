@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ActivationController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\KeyController as AdminKeyController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
@@ -14,6 +15,7 @@ use App\Http\Controllers\Seller\GameSearchController;
 use App\Http\Controllers\Seller\KeyController as SellerKeyController;
 use App\Http\Controllers\Seller\NotificationController;
 use App\Http\Controllers\Seller\StatsController;
+use App\Http\Controllers\SurpriseController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -64,8 +66,15 @@ Route::middleware('auth')->group(function () {
     });
 });
 
+Route::get('/activation/{launcher}', [ActivationController::class, 'show'])->name('activation.show');
+
 Route::get('/games', [GamesController::class, 'index'])->name('games.index');
 Route::get('/games/{game}', [GamesController::class, 'show'])->name('games.show');
+
+Route::get('/surprise', [SurpriseController::class, 'index'])->name('surprise.index');
+Route::get('/surprise/draw', [SurpriseController::class, 'draw'])
+    ->middleware('throttle:30,1')
+    ->name('surprise.draw');
 
 Route::get('/cart/state', [CartController::class, 'state'])->name('cart.state');
 Route::post('/cart/items', [CartController::class, 'store'])->name('cart.items.store');

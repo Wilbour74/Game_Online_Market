@@ -38,7 +38,7 @@ class HandleInertiaRequests extends Middleware
             'auth' => [
                 'user' => $this->authUser($request->user()),
             ],
-            'disputes' => fn (): ?array => $this->disputeCounts($request->user()),
+            'dispute_counts' => fn (): ?array => $this->disputeCounts($request->user()),
             'flash' => fn (): array => [
                 'success' => $request->session()->get('success'),
                 'error' => $request->session()->get('error'),

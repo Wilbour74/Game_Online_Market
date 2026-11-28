@@ -205,6 +205,11 @@ class DisputeService
         return (int) round($amount * 100);
     }
 
+    public function stripeIsConfigured(): bool
+    {
+        return $this->stripe->isConfigured();
+    }
+
     private function refundLocked(KeyReport $locked, string $role, ?User $actor, string $format): void
     {
         $refundId = $this->createStripeRefund($locked);

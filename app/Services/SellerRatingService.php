@@ -21,7 +21,8 @@ class SellerRatingService
 
     /**
      * Vendeurs d'une commande, sans doublon. Le stock ggdeals n'a pas de vendeur
-     * et ne se note pas.
+     * et ne se note pas, et un vendeur n'est jamais noté sur sa propre commande :
+     * sinon il achèterait ses clés pour se mettre cinq étoiles.
      *
      * @return Collection<int, int>
      */
@@ -29,6 +30,7 @@ class SellerRatingService
     {
         return $order->gameKeys()
             ->whereNotNull('game_key.user_id')
+            ->where('game_key.user_id', '!=', $order->user_id)
             ->distinct()
             ->pluck('game_key.user_id')
             ->map(fn ($id): int => (int) $id)
@@ -46,6 +48,10 @@ class SellerRatingService
             return null;
         }
 
+        // La fermeture se compte depuis l'ouverture (paiement + 2 j), pas depuis le
+        // paiement : l'acheteur garde donc les 30 jours promis pour noter et
+        // modifier sa note, même s'il attend la fin du délai d'activation. La
+        // fenêtre complète va de paiement + 2 j à paiement + 32 j.
         $opensAt = CarbonImmutable::instance($order->paid_at)->addDays(self::OPENS_AFTER_DAYS);
 
         return ['opens_at' => $opensAt, 'closes_at' => $opensAt->addDays(self::EDITABLE_DAYS)];

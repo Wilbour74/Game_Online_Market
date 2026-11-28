@@ -7,6 +7,7 @@ use App\Models\GamesKeys;
 use App\Models\Order;
 use App\Models\SellerRating;
 use App\Models\User;
+use App\Services\SellerReputation;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -167,6 +168,35 @@ class SellerRatingTest extends TestCase
         $stockOnly = $this->orderOf($buyer, [null]);
         $props = $this->props($this->actingAs($buyer)->get("/profile/orders/{$stockOnly->id}")->assertOk());
         $this->assertSame([], $props['order']['seller_ratings']);
+    }
+
+    public function test_a_seller_cannot_rate_himself_on_his_own_order(): void
+    {
+        $seller = User::factory()->seller()->create();
+        $other = User::factory()->seller()->create();
+        $order = $this->orderOf($seller, [$seller, $other]);
+
+        $this->rate($seller, $order, $seller, ['rating' => 5])->assertNotFound();
+        $this->assertSame(0, SellerRating::query()->count());
+
+        $props = $this->props($this->actingAs($seller)->get("/profile/orders/{$order->id}")->assertOk());
+        $this->assertSame([$other->id], array_column($props['order']['seller_ratings'], 'seller_id'));
+
+        $this->rate($seller, $order, $other, ['rating' => 4])->assertSessionHasNoErrors();
+        $this->assertSame(1, SellerRating::query()->count());
+    }
+
+    public function test_sending_the_same_rating_twice_does_not_create_a_duplicate(): void
+    {
+        $buyer = User::factory()->create();
+        $seller = User::factory()->seller()->create();
+        $order = $this->orderOf($buyer, [$seller]);
+
+        $this->rate($buyer, $order, $seller, ['rating' => 4, 'comment' => 'Top'])->assertSessionHasNoErrors();
+        $this->rate($buyer, $order, $seller, ['rating' => 4, 'comment' => 'Top'])->assertSessionHasNoErrors();
+
+        $rating = SellerRating::query()->sole();
+        $this->assertSame([4, 'Top'], [$rating->rating, $rating->comment]);
     }
 
     public function test_a_rating_is_impossible_on_an_order_that_is_not_the_buyers(): void
@@ -427,5 +457,27 @@ class SellerRatingTest extends TestCase
         $this->assertSame('Utilisateur supprimé', $reputation['comments'][0]['buyer']);
         $this->assertSame('Décevant', $reputation['comments'][0]['comment']);
         $this->assertStringNotContainsString('Dupont', json_encode($reputation));
+    }
+
+    public function test_an_anonymized_seller_keeps_the_received_ratings_and_the_pages_still_work(): void
+    {
+        $seller = User::factory()->seller()->create(['name' => 'Marc Vendeur']);
+        $buyer = User::factory()->create();
+        $order = $this->orderOf($buyer, [$seller]);
+        $this->rate($buyer, $order, $seller, ['rating' => 4, 'comment' => 'Sérieux'])->assertSessionHasNoErrors();
+        $this->rated($seller, [5, 3]);
+
+        $this->actingAs($seller)->delete('/profile', ['password' => 'password'])->assertSessionHasNoErrors();
+
+        $this->assertNotNull($seller->fresh()->anonymized_at);
+        $this->assertSame(3, SellerRating::query()->where('seller_id', $seller->id)->count());
+
+        $reputation = app(SellerReputation::class)->forSellers([$seller->id])[$seller->id];
+        $this->assertSame(3, $reputation['ratings_count']);
+        $this->assertSame(4.0, $reputation['average']);
+
+        $props = $this->props($this->actingAs($buyer)->get("/profile/orders/{$order->id}")->assertOk());
+        $this->assertSame('Utilisateur supprimé', $props['order']['seller_ratings'][0]['seller_name']);
+        $this->assertSame(4, $props['order']['seller_ratings'][0]['rating']);
     }
 }

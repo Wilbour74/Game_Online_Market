@@ -16,7 +16,7 @@ class SellerRatingController extends Controller
      */
     public function update(SellerRatingRequest $request, SellerRatingService $ratings, Order $order, User $seller): RedirectResponse
     {
-        // Un vendeur étranger à la commande, ou le stock ggdeals : rien à noter.
+        // Vendeur étranger à la commande, stock ggdeals, ou acheteur lui-même vendeur : rien à noter.
         abort_unless($ratings->sellerIds($order)->contains($seller->id), 404);
 
         $ratings->rate($order, $seller, (int) $request->validated('rating'), $request->validated('comment'));

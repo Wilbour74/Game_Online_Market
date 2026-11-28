@@ -93,8 +93,10 @@ class OrderController extends Controller
             default => 'open',
         };
 
+        $sellerIds = $ratings->sellerIds($order);
+
         return $order->gameKeys
-            ->whereNotNull('user_id')
+            ->whereIn('user_id', $sellerIds->all())
             ->groupBy('user_id')
             ->map(fn ($keys, int $sellerId): array => [
                 'seller_id' => $sellerId,

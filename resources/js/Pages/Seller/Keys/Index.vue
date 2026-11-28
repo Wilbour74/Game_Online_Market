@@ -2,6 +2,7 @@
 import ConfirmModal from '@/Components/Account/ConfirmModal.vue';
 import EmptyState from '@/Components/Account/EmptyState.vue';
 import KeyList from '@/Components/Account/KeyList.vue';
+import LauncherField from '@/Components/Account/LauncherField.vue';
 import Pagination from '@/Components/Account/Pagination.vue';
 import RemoveKeyModal from '@/Components/Account/RemoveKeyModal.vue';
 import StatusFilter from '@/Components/Account/StatusFilter.vue';
@@ -23,6 +24,10 @@ defineProps({
         type: Object,
         required: true,
     },
+    launchers: {
+        type: Array,
+        required: true,
+    },
 });
 
 const selected = ref(null);
@@ -30,6 +35,7 @@ const editing = ref(false);
 const removing = ref(false);
 
 const editForm = useForm({
+    launcher: '',
     price: '',
     promotion: '',
 }).transform((data) => ({
@@ -40,6 +46,7 @@ const editForm = useForm({
 const openEdit = (key) => {
     selected.value = key;
     editForm.clearErrors();
+    editForm.launcher = key.launcher;
     editForm.price = key.price;
     editForm.promotion = key.promotion ?? '';
     editing.value = true;
@@ -64,7 +71,7 @@ const openRemove = (key) => {
     <Head title="Mes clés" />
 
     <AccountLayout title="Mes clés">
-        <AddKeyForm />
+        <AddKeyForm :launchers="launchers" />
 
         <StatusFilter
             route-name="seller.keys.index"
@@ -109,6 +116,13 @@ const openRemove = (key) => {
             @confirm="update"
         >
             <p class="break-words">{{ selected?.game_name }}</p>
+
+            <LauncherField
+                id="cle-launcher"
+                v-model="editForm.launcher"
+                :launchers="launchers"
+                :error="editForm.errors.launcher"
+            />
 
             <FormField
                 id="cle-prix"

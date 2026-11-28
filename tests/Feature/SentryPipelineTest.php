@@ -85,6 +85,7 @@ class SentryPipelineTest extends TestCase
             ->post('/seller/keys', [
                 'game_id' => Games::factory()->create()->id,
                 'code' => self::CODE,
+                'launcher' => 'steam',
                 'price' => 12.5,
             ])
             ->assertServerError();

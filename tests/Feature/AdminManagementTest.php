@@ -217,7 +217,7 @@ class AdminManagementTest extends TestCase
         $props = $this->props($response);
         $this->assertSame([$wanted->id], array_column($props['keys']['data'], 'id'));
         $this->assertSame(
-            ['id', 'game_name', 'seller_name', 'price', 'promotion', 'status', 'created_at', 'can_change'],
+            ['id', 'game_name', 'seller_name', 'launcher', 'launcher_label', 'price', 'promotion', 'status', 'created_at', 'can_change'],
             array_keys($props['keys']['data'][0]),
         );
         $this->assertSame('Sam Seller', $props['keys']['data'][0]['seller_name']);

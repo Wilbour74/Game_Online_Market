@@ -31,8 +31,8 @@ class SaleNotificationSeedTest extends TestCase
         $this->assertSame(6, $seller->notifications()->count());
         $this->assertSame(3, $seller->unreadNotifications()->count());
         $this->assertSame(3, $seller->readNotifications()->count());
-        $this->assertSame(6, $seller->notifications()->distinct()->count('order_id'));
-        $this->assertSame([SaleNotification::class], $seller->notifications()->distinct()->pluck('type')->all());
+        $this->assertSame(6, $seller->notifications->pluck('order_id')->unique()->count());
+        $this->assertSame([SaleNotification::class], $seller->notifications->pluck('type')->unique()->values()->all());
         $this->assertSame(6, DB::table('notifications')->count());
 
         $keys = $seller->notifications->first()->data;

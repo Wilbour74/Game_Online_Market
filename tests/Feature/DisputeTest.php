@@ -796,4 +796,115 @@ class DisputeTest extends TestCase
 
         $this->assertTrue(Order::query()->findOrFail($report->order_id)->isPaid());
     }
+
+    // --- Signaler la clé de remplacement ------------------------------------
+
+    public function test_the_buyer_can_report_the_replacement_key_once(): void
+    {
+        $seller = $this->seller();
+        $report = $this->dispute($seller);
+        $order = $report->order;
+        $key = $report->gameKey;
+
+        $this->actingAs($seller)->post("/seller/disputes/{$report->id}/replace", ['code' => 'REPL-ACE-0001'])->assertSessionHasNoErrors();
+
+        $form = "/profile/orders/{$order->id}/keys/{$key->id}/report";
+        $this->actingAs($report->buyer)->get($form)->assertOk();
+        $this->actingAs($report->buyer)->post($form, ['reason' => 'invalid', 'description' => 'Le nouveau code est invalide aussi.'])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(2, KeyReport::query()->where('game_key_id', $key->id)->count());
+        $this->assertNotSame(
+            $report->fresh()->key_code_hash,
+            KeyReport::query()->where('game_key_id', $key->id)->latest('id')->first()->key_code_hash,
+        );
+
+        // Le nouveau code ne se signale qu'une fois lui aussi.
+        $this->actingAs($report->buyer)->post($form, ['reason' => 'invalid', 'description' => 'Encore.'])
+            ->assertSessionHasErrors('report');
+        $this->assertSame(2, KeyReport::query()->where('game_key_id', $key->id)->count());
+    }
+
+    public function test_the_order_offers_a_new_report_after_a_replacement_and_keeps_the_old_one_listed(): void
+    {
+        $seller = $this->seller();
+        $report = $this->dispute($seller);
+
+        $this->actingAs($report->buyer)->get("/profile/orders/{$report->order_id}")
+            ->assertInertia(fn (Assert $page) => $page->where('order.lines.0.can_report', false)->where('order.lines.0.report.id', $report->id));
+
+        $this->actingAs($seller)->post("/seller/disputes/{$report->id}/replace", ['code' => 'REPL-ACE-0002']);
+
+        $this->actingAs($report->buyer)->get("/profile/orders/{$report->order_id}")
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('order.lines.0.can_report', true)
+                ->where('order.lines.0.report.status', 'replaced')
+                ->where('order.lines.0.code', 'REPL-ACE-0002'));
+    }
+
+    public function test_the_code_of_a_refunded_key_is_no_longer_shown_on_the_order(): void
+    {
+        $report = $this->dispute($this->seller());
+        $this->expectRefund($this->fakeStripe(), $report);
+
+        $this->actingAs($report->seller)->post("/seller/disputes/{$report->id}/refund");
+
+        $response = $this->actingAs($report->buyer)->get("/profile/orders/{$report->order_id}")
+            ->assertInertia(fn (Assert $page) => $page->where('order.lines.0.code', null)->where('order.lines.0.can_report', false));
+        $this->assertStringNotContainsString($report->gameKey->code, $response->getContent());
+    }
+
+    public function test_a_refunded_key_that_was_replaced_before_still_leaves_the_sales(): void
+    {
+        $seller = $this->seller();
+        $report = $this->dispute($seller, ['status' => KeyReportStatus::REPLACED, 'resolved_at' => now()]);
+        $second = KeyReport::factory()->create([
+            'order_id' => $report->order_id,
+            'game_key_id' => $report->game_key_id,
+            'key_code_hash' => 'new-hash',
+            'buyer_id' => $report->buyer_id,
+            'seller_id' => $seller->id,
+            'status' => KeyReportStatus::REFUNDED,
+            'resolved_at' => now(),
+        ]);
+
+        $this->assertSame(0, GamesKeys::query()->countedAsSales()->whereKey($report->game_key_id)->count());
+        $this->assertSame('new-hash', $second->key_code_hash);
+    }
+
+    // --- Policy ------------------------------------------------------------
+
+    public function test_the_policy_abilities_are_split_by_role(): void
+    {
+        $seller = $this->seller();
+        $report = $this->dispute($seller);
+        $stock = $this->dispute(null);
+        $admin = User::factory()->admin()->create();
+        $other = $this->seller();
+
+        $this->assertTrue($seller->can('respond', $report));
+        $this->assertFalse($other->can('respond', $report));
+        $this->assertFalse($admin->can('respond', $report));
+        $this->assertFalse($seller->can('respond', $stock));
+        $this->assertFalse($report->buyer->can('respond', $report));
+
+        $this->assertTrue($admin->can('arbitrate', $report));
+        $this->assertTrue($admin->can('arbitrate', $stock));
+        $this->assertFalse($seller->can('arbitrate', $report));
+        $this->assertFalse($report->buyer->can('arbitrate', $report));
+
+        $this->assertTrue($admin->can('viewAny', KeyReport::class));
+        $this->assertFalse($seller->can('viewAny', KeyReport::class));
+
+        // La page de suivi reste celle de l'acheteur ; le vendeur et l'admin passent par leurs listes.
+        $this->assertTrue($report->buyer->can('view', $report));
+        $this->assertFalse($seller->can('view', $report));
+        $this->assertTrue($seller->can('viewScreenshot', $report));
+        $this->assertTrue($admin->can('viewScreenshot', $report));
+        $this->assertFalse($other->can('viewScreenshot', $report));
+
+        $report->update(['status' => KeyReportStatus::REJECTED]);
+        $this->assertFalse($seller->fresh()->can('respond', $report->fresh()));
+        $this->assertFalse($admin->can('arbitrate', $report->fresh()));
+    }
 }

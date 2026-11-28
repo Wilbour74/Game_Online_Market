@@ -31,6 +31,8 @@ const shownOffersCount = computed(() => props.launcher_filter?.matching_count ??
 const discount = computed(() => discountPercent(props.game.initial_price, lowestPrice.value));
 // Launchers des offres en vente, rangés par le serveur : « Steam · GOG ».
 const launchersLabel = computed(() => props.game.launchers.map(({ label }) => label).join(' · '));
+// « Steam », « Steam ou GOG » : le compte sur lequel activer la clé.
+const launchersOr = computed(() => props.game.launchers.map(({ label }) => label).join(' ou '));
 const platformLabel = computed(() => {
     if (launchersLabel.value) {
         return `PC · ${launchersLabel.value}`;
@@ -119,7 +121,26 @@ const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
                             </svg>
                         </span>
                         <div class="min-w-0 flex-1">
-                            <p class="text-sm font-semibold text-slate-200">Clé {{ platformLabel }}</p>
+                            <p class="text-sm font-semibold text-slate-200">
+                                Clé {{ platformLabel }}
+                                <template v-if="launchersLabel">
+                                    — à activer sur ton compte {{ launchersOr }}
+                                </template>
+                            </p>
+                            <p v-if="launchersLabel" class="mt-1 flex flex-wrap gap-x-4 text-xs" data-test="activation-links">
+                                <Link
+                                    v-for="launcher in game.launchers"
+                                    :key="launcher.value"
+                                    :href="route('activation.show', { launcher: launcher.value })"
+                                    class="inline-flex min-h-6 items-center font-semibold text-lime-400 underline decoration-lime-400/40 underline-offset-4 hover:text-lime-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-lime-400"
+                                >
+                                    Comment activer ?
+                                    <span :class="game.launchers.length > 1 ? 'ml-1' : 'sr-only'">
+                                        <template v-if="game.launchers.length > 1">({{ launcher.label }})</template>
+                                        <template v-else>sur {{ launcher.label }}</template>
+                                    </span>
+                                </Link>
+                            </p>
                             <p class="mt-0.5 text-xs text-slate-400">
                                 {{ launchersLabel ? 'Le launcher de chaque offre est indiqué à côté du vendeur.' : '' }}
                                 Le code de la clé n’est pas affiché avant l’achat.

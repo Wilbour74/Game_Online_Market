@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Enums\Launcher;
 use App\Models\GameType;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Validation\Rule;
@@ -29,6 +30,8 @@ class CatalogRequest extends ListingRequest
             'genres' => ['nullable', 'array', 'max:'.self::MAX_GENRES],
             // L'existence est vérifiée dans `after()`, en une seule requête.
             'genres.*' => ['required', 'string', 'distinct'],
+            'launchers' => ['nullable', 'array', 'max:'.count(Launcher::cases())],
+            'launchers.*' => ['required', 'string', 'distinct', Rule::enum(Launcher::class)],
             'price_min' => $price,
             'price_max' => $price,
             'in_stock' => ['nullable', Rule::in(['1'])],
@@ -51,6 +54,12 @@ class CatalogRequest extends ListingRequest
             'genres.*.required' => 'Les genres choisis sont invalides.',
             'genres.*.string' => 'Les genres choisis sont invalides.',
             'genres.*.distinct' => 'Un genre est choisi deux fois.',
+            'launchers.array' => 'Les launchers choisis sont invalides.',
+            'launchers.max' => 'Les launchers choisis sont invalides.',
+            'launchers.*.required' => 'Les launchers choisis sont invalides.',
+            'launchers.*.string' => 'Les launchers choisis sont invalides.',
+            'launchers.*.distinct' => 'Un launcher est choisi deux fois.',
+            'launchers.*.enum' => 'Un des launchers choisis n\'existe pas.',
             'price_min.*' => self::PRICE_MESSAGE,
             'price_max.*' => self::PRICE_MESSAGE,
             'in_stock.in' => 'Le filtre « En stock » est invalide.',
@@ -103,28 +112,34 @@ class CatalogRequest extends ListingRequest
     }
 
     /**
-     * Les slugs sont en minuscules : `GENRE-1` désigne le même genre, et les
-     * filtres renvoyés à la page gardent la forme canonique. Les espaces de la
-     * recherche sont déjà retirés par le middleware `TrimStrings`.
+     * Les slugs et les launchers sont en minuscules : `GENRE-1` désigne le même
+     * genre, `Steam` le même launcher, et les filtres renvoyés à la page gardent
+     * la forme canonique. Les espaces de la recherche sont déjà retirés par le
+     * middleware `TrimStrings`.
      */
     protected function prepareForValidation(): void
     {
-        $genres = $this->input('genres');
+        foreach (['genres', 'launchers'] as $field) {
+            $values = $this->input($field);
 
-        if (is_array($genres)) {
-            $this->merge([
-                'genres' => array_map(
-                    fn (mixed $slug): mixed => is_string($slug) ? mb_strtolower($slug) : $slug,
-                    $genres,
-                ),
-            ]);
+            if (is_array($values)) {
+                $this->merge([
+                    $field => array_map(
+                        fn (mixed $value): mixed => is_string($value) ? mb_strtolower($value) : $value,
+                        $values,
+                    ),
+                ]);
+            }
         }
     }
 
     /**
      * Filtres validés et normalisés, pour la requête et pour remplir le formulaire.
      *
-     * @return array{search: ?string, genres: list<string>, price_min: ?float, price_max: ?float, in_stock: bool, discounted: bool, sort: ?string}
+     * Les launchers suivent l'ordre d'affichage, quel que soit l'ordre des cases
+     * cochées : une même sélection donne une seule URL.
+     *
+     * @return array{search: ?string, genres: list<string>, launchers: list<string>, price_min: ?float, price_max: ?float, in_stock: bool, discounted: bool, sort: ?string}
      */
     public function filters(): array
     {
@@ -135,6 +150,10 @@ class CatalogRequest extends ListingRequest
         return [
             'search' => $search === null || $search === '' ? null : $search,
             'genres' => array_values($this->validated('genres') ?? []),
+            'launchers' => array_map(
+                fn (Launcher $launcher): string => $launcher->value,
+                Launcher::sorted($this->validated('launchers') ?? []),
+            ),
             'price_min' => $price('price_min'),
             'price_max' => $price('price_max'),
             'in_stock' => $this->validated('in_stock') !== null,

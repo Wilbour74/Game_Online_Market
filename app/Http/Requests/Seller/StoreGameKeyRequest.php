@@ -9,7 +9,7 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class StoreGameKeyRequest extends FormRequest
 {
-    use GameKeyPriceRules;
+    use GameKeyOfferRules;
 
     public const DUPLICATE_MESSAGE = 'Cette clé est déjà présente sur la plateforme.';
 
@@ -33,7 +33,7 @@ class StoreGameKeyRequest extends FormRequest
                     }
                 },
             ],
-            ...$this->priceRules(),
+            ...$this->offerRules(),
         ];
     }
 
@@ -49,7 +49,7 @@ class StoreGameKeyRequest extends FormRequest
             'code.required' => 'Le code de la clé est obligatoire.',
             'code.string' => 'Le code de la clé doit être un texte.',
             'code.max' => 'Le code de la clé ne doit pas dépasser 64 caractères.',
-            ...$this->priceMessages(),
+            ...$this->offerMessages(),
         ];
     }
 }

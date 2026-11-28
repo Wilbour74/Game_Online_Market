@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\GameKeyStatus;
+use App\Enums\Launcher;
 use App\Models\Games;
 use App\Models\GamesKeys;
 use App\Models\User;
@@ -20,6 +21,7 @@ class SellerKeysTest extends TestCase
         return [
             'game_id' => Games::factory()->create()->id,
             'code' => 'AAAA-BBBB-CCCC',
+            'launcher' => 'gog',
             'price' => 19.99,
             'promotion' => 10,
             ...$overrides,
@@ -43,6 +45,7 @@ class SellerKeysTest extends TestCase
         $this->assertSame('AAAA-BBBB-CCCC', $key->code);
         $this->assertSame('19.99', $key->price);
         $this->assertSame(10, $key->promotion);
+        $this->assertSame(Launcher::GOG, $key->launcher);
     }
 
     public function test_status_and_owner_cannot_be_forced_at_creation(): void
@@ -147,10 +150,12 @@ class SellerKeysTest extends TestCase
 
         $row = collect($keys['data'])->firstWhere('id', $mine->id);
         $this->assertSame(
-            ['id', 'game_id', 'game_name', 'game_image', 'price', 'promotion', 'status', 'created_at', 'can_change'],
+            ['id', 'game_id', 'game_name', 'game_image', 'launcher', 'launcher_label', 'price', 'promotion', 'status', 'created_at', 'can_change'],
             array_keys($row),
         );
         $this->assertSame('Hades', $row['game_name']);
+        $this->assertSame('steam', $row['launcher']);
+        $this->assertSame('Steam', $row['launcher_label']);
         $this->assertSame(12.5, (float) $row['price']);
         $this->assertSame('available', $row['status']);
         $this->assertNoKeyCodeIn($response, $mine, $foreign);
@@ -180,7 +185,7 @@ class SellerKeysTest extends TestCase
         $key = GamesKeys::factory()->forSeller($seller)->create(['promotion' => 15]);
 
         $this->actingAs($seller)
-            ->patch("/seller/keys/{$key->id}", ['price' => 9.5, 'promotion' => null])
+            ->patch("/seller/keys/{$key->id}", ['launcher' => 'steam', 'price' => 9.5, 'promotion' => null])
             ->assertSessionHas('success');
 
         $key->refresh();
@@ -196,7 +201,7 @@ class SellerKeysTest extends TestCase
             $key = GamesKeys::factory()->forSeller($seller)->create(['status' => $status, 'price' => 20]);
 
             $this->actingAs($seller)
-                ->patch("/seller/keys/{$key->id}", ['price' => 1])
+                ->patch("/seller/keys/{$key->id}", ['launcher' => 'epic', 'price' => 1])
                 ->assertSessionHas('error');
             $this->actingAs($seller)
                 ->delete("/seller/keys/{$key->id}")

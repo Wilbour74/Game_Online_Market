@@ -7,7 +7,7 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class UpdateGameKeyRequest extends FormRequest
 {
-    use GameKeyPriceRules;
+    use GameKeyOfferRules;
 
     public function authorize(): bool
     {
@@ -19,7 +19,7 @@ class UpdateGameKeyRequest extends FormRequest
      */
     public function rules(): array
     {
-        return $this->priceRules();
+        return $this->offerRules();
     }
 
     /**
@@ -27,6 +27,6 @@ class UpdateGameKeyRequest extends FormRequest
      */
     public function messages(): array
     {
-        return $this->priceMessages();
+        return $this->offerMessages();
     }
 }

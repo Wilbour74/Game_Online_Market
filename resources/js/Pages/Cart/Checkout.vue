@@ -57,7 +57,10 @@ const pay = () => {
                         />
                         <div class="min-w-0">
                             <p class="truncate font-semibold">{{ item.gameName }}</p>
-                            <p class="mt-1 text-sm text-slate-400">Vendu par {{ item.seller }}</p>
+                            <p class="mt-1 text-sm text-slate-400">
+                                <span class="text-slate-200"><span class="sr-only">Launcher : </span>{{ item.launcherLabel }}</span>
+                                · Vendu par {{ item.seller }}
+                            </p>
                         </div>
                     </div>
                     <span class="shrink-0 font-gg-mono font-bold text-lime-400">{{ formatCurrency(item.price) }}</span>

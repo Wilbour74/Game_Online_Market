@@ -98,6 +98,9 @@ onBeforeUnmount(() => {
                             >
                                 {{ item.gameName }}
                             </Link>
+                            <p class="mt-1 truncate text-xs text-slate-300">
+                                <span class="sr-only">Launcher : </span>{{ item.launcherLabel }}
+                            </p>
                             <p v-if="item.available" class="mt-1 truncate text-xs text-slate-400">Vendu par {{ item.seller }}</p>
                             <p v-else class="mt-1 text-xs font-medium text-amber-300">Cette offre n’est plus disponible</p>
                             <p v-if="item.available" class="mt-2 font-gg-mono font-bold text-lime-400">{{ formatCurrency(item.price) }}</p>

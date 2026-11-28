@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\Launcher;
 use App\Http\Requests\CatalogRequest;
 use App\Models\Games;
 use App\Models\GamesKeys;
@@ -336,6 +337,7 @@ class GameCatalogFiltersTest extends TestCase
                 ->where('filters', [
                     'search' => 'zelda',
                     'genres' => ['rpg'],
+                    'launchers' => [],
                     'price_min' => null,
                     'price_max' => 20,
                     'in_stock' => true,
@@ -360,6 +362,7 @@ class GameCatalogFiltersTest extends TestCase
                 ->where('filters', [
                     'search' => null,
                     'genres' => [],
+                    'launchers' => [],
                     'price_min' => null,
                     'price_max' => null,
                     'in_stock' => false,
@@ -369,6 +372,172 @@ class GameCatalogFiltersTest extends TestCase
                 ->where('genres', [])
                 ->where('can_filter_discount', false)
                 ->where('price_bounds', ['min' => null, 'max' => null]));
+    }
+
+    private function key(Games $game, Launcher $launcher, float $price, array $attributes = []): GamesKeys
+    {
+        return GamesKeys::factory()->onLauncher($launcher)->create(['game_id' => $game->id, 'price' => $price, ...$attributes]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $query
+     * @return array<int, array<string, mixed>> cartes de la page, par id
+     */
+    private function cards(array $query = []): array
+    {
+        $cards = [];
+
+        $this->get(route('games.index', $query))
+            ->assertOk()
+            ->assertInertia(function (Assert $page) use (&$cards): void {
+                $cards = array_column($page->toArray()['props']['games']['data'], null, 'id');
+            });
+
+        return $cards;
+    }
+
+    public function test_launchers_keep_games_with_a_key_on_sale_on_one_of_them(): void
+    {
+        $steam = $this->game();
+        $this->key($steam, Launcher::STEAM, 10);
+        $gog = $this->game();
+        $this->key($gog, Launcher::GOG, 10);
+        $both = $this->game();
+        $this->key($both, Launcher::STEAM, 10);
+        $this->key($both, Launcher::GOG, 12);
+        $epic = $this->game();
+        $this->key($epic, Launcher::EPIC, 10);
+        $this->game();
+
+        $this->assertSame([$gog->id, $both->id], $this->ids(['launchers' => ['gog']]));
+        // OU entre les launchers cochés.
+        $this->assertSame([$steam->id, $gog->id, $both->id], $this->ids(['launchers' => ['gog', 'steam']]));
+        $this->assertSame([$epic->id], $this->ids(['launchers' => ['epic']]));
+        $this->assertSame([], $this->ids(['launchers' => ['ea', 'ubisoft']]));
+    }
+
+    public function test_the_launcher_filter_only_counts_keys_on_sale(): void
+    {
+        $suspended = User::factory()->seller()->suspended()->create();
+        $anonymized = User::factory()->seller()->create(['anonymized_at' => now()]);
+        $game = $this->game();
+        $this->key($game, Launcher::GOG, 5, ['status' => 'reserved']);
+        $this->key($game, Launcher::GOG, 5, ['status' => 'sold']);
+        $this->key($game, Launcher::GOG, 5, ['user_id' => $suspended->id]);
+        $this->key($game, Launcher::GOG, 5, ['user_id' => $anonymized->id]);
+        GamesKeys::factory()->onLauncher(Launcher::GOG)->create(['game_id' => $game->id, 'price' => null]);
+        $this->key($game, Launcher::STEAM, 20);
+
+        $this->assertSame([], $this->ids(['launchers' => ['gog']]));
+        $this->assertSame([Launcher::STEAM->toOption()], $this->cards()[$game->id]['launchers']);
+
+        $this->key($game, Launcher::GOG, 30, ['user_id' => User::factory()->seller()->create()->id]);
+
+        $this->assertSame([$game->id], $this->ids(['launchers' => ['gog']]));
+    }
+
+    public function test_the_launcher_filter_combines_with_the_other_filters(): void
+    {
+        $action = $this->genre('Action');
+        // Moins de 20 € sur Steam seulement : sur GOG, il coûte 30 €.
+        $steamCheap = $this->game(['name' => 'Space One', 'initial_price' => 40]);
+        $steamCheap->types()->attach($action);
+        $this->key($steamCheap, Launcher::STEAM, 5);
+        $this->key($steamCheap, Launcher::GOG, 30);
+        $gogCheap = $this->game(['name' => 'Space Two', 'initial_price' => 40]);
+        $gogCheap->types()->attach($action);
+        $this->key($gogCheap, Launcher::GOG, 10);
+        $otherGenre = $this->game(['name' => 'Space Three', 'initial_price' => 40]);
+        $this->key($otherGenre, Launcher::GOG, 10);
+
+        $this->assertSame([$gogCheap->id], $this->ids(['launchers' => ['gog'], 'price_max' => 20, 'genres' => ['action']]));
+        $this->assertSame([$steamCheap->id, $gogCheap->id], $this->ids(['launchers' => ['gog', 'steam'], 'price_max' => 20, 'genres' => ['action']]));
+        $this->assertSame([$gogCheap->id, $otherGenre->id], $this->ids(['launchers' => ['gog'], 'price_max' => 20, 'search' => 'space']));
+        $this->assertSame([$gogCheap->id, $otherGenre->id, $steamCheap->id], $this->ids(['launchers' => ['gog'], 'sort' => 'price_asc']));
+        $this->assertSame([$gogCheap->id, $otherGenre->id], $this->ids(['launchers' => ['gog'], 'in_stock' => 1, 'discounted' => 1, 'price_max' => 29.99]));
+    }
+
+    public function test_sort_by_discount_uses_the_prices_of_the_chosen_launchers(): void
+    {
+        // Steam : -50 %. GOG : -10 %. Le tri suit le launcher choisi.
+        $steamDeal = $this->game(['initial_price' => 40]);
+        $this->key($steamDeal, Launcher::STEAM, 20);
+        $this->key($steamDeal, Launcher::GOG, 36);
+        $gogDeal = $this->game(['initial_price' => 40]);
+        $this->key($gogDeal, Launcher::STEAM, 38);
+        $this->key($gogDeal, Launcher::GOG, 20);
+        $steamOnly = $this->game(['initial_price' => 40]);
+        $this->key($steamOnly, Launcher::STEAM, 4);
+
+        $this->assertSame([$steamOnly->id, $steamDeal->id, $gogDeal->id], $this->ids(['sort' => 'discount_desc']));
+        $this->assertSame([$gogDeal->id, $steamDeal->id], $this->ids(['launchers' => ['gog'], 'sort' => 'discount_desc']));
+        $this->assertSame([$steamOnly->id, $steamDeal->id, $gogDeal->id], $this->ids(['launchers' => ['steam'], 'sort' => 'discount_desc']));
+    }
+
+    public function test_price_bounds_follow_the_launcher_filter(): void
+    {
+        $first = $this->game();
+        $this->key($first, Launcher::STEAM, 5);
+        $this->key($first, Launcher::GOG, 30);
+        $second = $this->game();
+        $this->key($second, Launcher::STEAM, 8);
+        $this->key($second, Launcher::GOG, 50);
+
+        $bounds = function (array $query): array {
+            $bounds = [];
+            $this->get(route('games.index', $query))->assertOk()
+                ->assertInertia(function (Assert $page) use (&$bounds): void {
+                    $bounds = $page->toArray()['props']['price_bounds'];
+                });
+
+            return $bounds;
+        };
+
+        $this->assertEquals(['min' => 5, 'max' => 8], $bounds([]));
+        $this->assertEquals(['min' => 30, 'max' => 50], $bounds(['launchers' => ['gog']]));
+        $this->assertEquals(['min' => 5, 'max' => 8], $bounds(['launchers' => ['gog', 'steam']]));
+        $this->assertEquals(['min' => null, 'max' => null], $bounds(['launchers' => ['ea']]));
+    }
+
+    public function test_cards_show_the_launchers_on_sale_and_follow_the_filter(): void
+    {
+        $game = $this->game();
+        $this->key($game, Launcher::GOG, 30);
+        $this->key($game, Launcher::STEAM, 5);
+        $this->key($game, Launcher::STEAM, 6);
+        $this->key($game, Launcher::EA, 1, ['status' => 'reserved']);
+        $withoutOffer = $this->game();
+
+        $cards = $this->cards();
+        $this->assertSame([
+            ['value' => 'steam', 'label' => 'Steam'],
+            ['value' => 'gog', 'label' => 'GOG'],
+        ], $cards[$game->id]['launchers']);
+        $this->assertSame(3, $cards[$game->id]['available_keys_count']);
+        $this->assertSame([], $cards[$withoutOffer->id]['launchers']);
+
+        // Filtrée sur GOG, la carte décrit les seules offres GOG.
+        $card = $this->cards(['launchers' => ['gog']])[$game->id];
+        $this->assertSame([['value' => 'gog', 'label' => 'GOG']], $card['launchers']);
+        $this->assertSame(1, $card['available_keys_count']);
+        $this->assertEquals(30, $card['lowest_key_price']);
+    }
+
+    public function test_launchers_ignore_case_and_come_back_in_display_order(): void
+    {
+        foreach (range(1, 13) as $i) {
+            $this->key($this->game(), Launcher::GOG, 10);
+        }
+
+        $this->get(route('games.index', ['launchers' => ['GOG', 'Steam']]))
+            ->assertOk()
+            ->assertInertia(function (Assert $page): void {
+                $page->where('filters.launchers', ['steam', 'gog'])
+                    ->where('launchers', Launcher::options());
+
+                parse_str((string) parse_url($page->toArray()['props']['games']['next_page_url'], PHP_URL_QUERY), $query);
+                $this->assertSame(['launchers' => ['steam', 'gog'], 'page' => '2'], $query);
+            });
     }
 
     /**
@@ -386,6 +555,12 @@ class GameCatalogFiltersTest extends TestCase
             'genre inexistant' => [['genres' => ['nope']], 'Un des genres choisis n\'existe pas.'],
             'genres hors liste' => [['genres' => 'action'], 'Les genres choisis sont invalides.'],
             'genre en double' => [['genres' => ['action', 'Action']], 'Un genre est choisi deux fois.'],
+            'launcher inconnu' => [['launchers' => ['battlenet']], 'Un des launchers choisis n\'existe pas.'],
+            'launchers hors liste' => [['launchers' => 'steam'], 'Les launchers choisis sont invalides.'],
+            'launcher en double' => [['launchers' => ['steam', 'Steam']], 'Un launcher est choisi deux fois.'],
+            'launcher vide' => [['launchers' => ['']], 'Les launchers choisis sont invalides.'],
+            'launcher imbriqué' => [['launchers' => [['steam']]], 'Les launchers choisis sont invalides.'],
+            'trop de launchers' => [['launchers' => ['steam', 'epic', 'gog', 'ea', 'ubisoft', 'steam']], 'Les launchers choisis sont invalides.'],
             'en stock à 0' => [['in_stock' => '0'], 'Le filtre « En stock » est invalide.'],
             'en stock à true' => [['in_stock' => 'true'], 'Le filtre « En stock » est invalide.'],
             'réduction à 2' => [['discounted' => '2'], 'Le filtre « En réduction » est invalide.'],
@@ -529,7 +704,7 @@ class GameCatalogFiltersTest extends TestCase
         $count = function (): int {
             DB::flushQueryLog();
             DB::enableQueryLog();
-            $this->get(route('games.index', ['genres' => ['action'], 'price_max' => 100, 'sort' => 'price_asc']))->assertOk();
+            $this->get(route('games.index', ['genres' => ['action'], 'launchers' => ['steam', 'gog'], 'price_max' => 100, 'sort' => 'price_asc']))->assertOk();
             DB::disableQueryLog();
 
             return count(DB::getQueryLog());
@@ -541,6 +716,7 @@ class GameCatalogFiltersTest extends TestCase
         foreach (range(1, 15) as $i) {
             $game = $this->game(['initial_price' => 30], [10, [20, 10]]);
             $game->types()->attach($action);
+            $this->key($game, Launcher::GOG, 15);
         }
 
         $this->assertSame($withOneGame, $count());

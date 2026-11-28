@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Seller;
 
 use App\Enums\GameKeyStatus;
+use App\Enums\Launcher;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Seller\KeyListRequest;
 use App\Http\Requests\Seller\StoreGameKeyRequest;
@@ -39,6 +40,8 @@ class KeyController extends Controller
                 'game_id' => $key->game_id,
                 'game_name' => $key->game->name,
                 'game_image' => $key->game->image,
+                'launcher' => $key->launcher->value,
+                'launcher_label' => $key->launcher->label(),
                 'price' => $key->price === null ? null : (float) $key->price,
                 'promotion' => $key->promotion,
                 'status' => $key->status->value,
@@ -46,6 +49,7 @@ class KeyController extends Controller
                 'can_change' => $key->canBeChanged(),
             ]),
             'filters' => ['status' => $status],
+            'launchers' => Launcher::options(),
         ]);
     }
 
@@ -67,6 +71,7 @@ class KeyController extends Controller
     public function update(UpdateGameKeyRequest $request, GamesKeys $gameKey, GameKeyInventory $inventory): RedirectResponse
     {
         $updated = $inventory->update($gameKey, [
+            'launcher' => $request->validated('launcher'),
             'price' => $request->validated('price'),
             'promotion' => $request->validated('promotion'),
         ]);

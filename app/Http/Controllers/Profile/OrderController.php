@@ -59,6 +59,8 @@ class OrderController extends Controller
                         'game_image' => $key->game->image,
                         'unit_price' => (float) $key->pivot->unit_price,
                         'seller_name' => $key->user->name ?? 'ggdeals',
+                        'launcher' => $key->launcher->value,
+                        'launcher_label' => $key->launcher->label(),
                         'code' => $order->isPaid() ? $key->code : null,
                     ])
                     ->values(),

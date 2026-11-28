@@ -98,7 +98,7 @@ class BuyerOrdersTest extends TestCase
         $payload = $this->props($response)['order'];
         $this->assertSame(['id', 'created_at', 'paid_at', 'expires_at', 'withdrawal_waived_at', 'total_price', 'status', 'lines'], array_keys($payload));
         $line = $payload['lines'][0];
-        $this->assertSame(['id', 'game_name', 'game_image', 'unit_price', 'seller_name', 'code'], array_keys($line));
+        $this->assertSame(['id', 'game_name', 'game_image', 'unit_price', 'seller_name', 'launcher', 'launcher_label', 'code'], array_keys($line));
         $this->assertSame('Portal', $line['game_name']);
         $this->assertSame('portal.jpg', $line['game_image']);
         $this->assertSame(24.5, (float) $line['unit_price']);

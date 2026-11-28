@@ -5,17 +5,22 @@ namespace Tests\Feature;
 use App\Enums\GameKeyStatus;
 use App\Enums\Launcher;
 use App\Enums\SellerStatus;
+use App\Enums\SellerType;
 use App\Enums\StatusEnum;
 use App\Enums\UserRole;
 use App\Models\Games;
 use App\Models\GamesKeys;
 use App\Models\Order;
+use App\Models\SellerProfile;
 use App\Models\User;
+use App\Rules\Iban;
+use App\Rules\Siren;
 use Carbon\CarbonImmutable;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Tests\Support\BuildsSales;
 use Tests\Support\FakesSeedApis;
 use Tests\TestCase;
@@ -31,6 +36,8 @@ class DemoDataSeederTest extends TestCase
     {
         parent::setUp();
 
+        // Les pièces d'identité fictives de la démo ne vont pas sur le vrai disque.
+        Storage::fake(SellerProfile::DISK);
         $this->fakeSeedApis();
         $this->seed(DatabaseSeeder::class);
     }
@@ -63,6 +70,41 @@ class DemoDataSeederTest extends TestCase
         $this->assertSame(SellerStatus::APPROVED, $this->user('debutant')->seller_status);
         $this->assertTrue($this->user('suspendu')->isSuspended());
         $this->assertSame(1, User::query()->where('seller_status', SellerStatus::PENDING)->count());
+    }
+
+    public function test_seller_profiles_match_the_demo_story(): void
+    {
+        $neokeys = $this->user('vendeuse')->sellerProfile;
+        $this->assertSame(SellerType::PROFESSIONAL, $neokeys->type);
+        $this->assertSame('NeoKeys', $neokeys->company_name);
+        $this->assertTrue(Siren::isValid($neokeys->siren));
+        $this->assertTrue($neokeys->isComplete());
+
+        $individual = $this->user('vendeur')->sellerProfile;
+        $this->assertSame(SellerType::INDIVIDUAL, $individual->type);
+        $this->assertNotNull($individual->pseudo);
+        $this->assertTrue($individual->isComplete());
+
+        // Dossier complet en attente, avec sa pièce sur le disque privé.
+        $candidate = $this->user('candidat');
+        $this->assertTrue($candidate->hasCompleteSellerProfile());
+        $this->assertSame(SellerStatus::PENDING, $candidate->seller_status);
+        $this->assertTrue(Iban::isValid($candidate->sellerProfile->iban));
+        Storage::disk(SellerProfile::DISK)->assertExists($candidate->sellerProfile->identity_document_path);
+
+        // Refus motivé, que le demandeur voit.
+        $refused = $this->user('refuse')->sellerProfile;
+        $this->assertNotNull($refused->rejection_reason);
+        $this->assertFalse($refused->isComplete());
+
+        // Vendeur d'avant l'inscription vérifiée : bannière, ajout de clé bloqué.
+        $beginner = $this->user('debutant');
+        $this->assertNull($beginner->sellerProfile);
+        $this->assertTrue($beginner->needsSellerProfile());
+
+        // Le compte fermé par le service n'a plus aucune donnée d'identité.
+        $this->assertSame(0, SellerProfile::query()->whereIn('user_id', User::query()->whereNotNull('anonymized_at')->pluck('id'))->count());
+        Storage::disk(SellerProfile::DISK)->assertMissing('identity/demo-ancien.vendeur.pdf');
     }
 
     public function test_the_anonymized_account_was_closed_by_the_service_and_keeps_its_sales(): void

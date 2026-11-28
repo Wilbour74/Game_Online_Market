@@ -16,6 +16,7 @@ use App\Models\KeyReportMessage;
 use App\Models\Order;
 use App\Models\SellerRating;
 use App\Models\User;
+use App\Notifications\SaleNotification;
 use App\Services\UserAccountService;
 use App\Support\WithdrawalWaiver;
 use Carbon\CarbonImmutable;
@@ -118,6 +119,7 @@ class DemoDataSeeder extends Seeder
             $this->accounts();
             $this->offers();
             $this->orders();
+            $this->saleNotifications();
             $this->ratings();
             $this->keyReports();
             $this->markedKey?->update(['code' => self::SEED_MARK]);
@@ -294,6 +296,38 @@ class DemoDataSeeder extends Seeder
         $this->order($otherBuyer, $now->subDays(5), false, [$formerSeller]);
 
         $this->fillHistory($now);
+    }
+
+    /**
+     * Les six dernières ventes de « vendeur@ » : trois non lues, trois lues.
+     * Les lignes sont écrites à la main, pas par `notify()` : la seed ne doit
+     * ni envoyer d'e-mail ni empiler de travaux dans la file d'attente.
+     */
+    private function saleNotifications(): void
+    {
+        $seller = $this->users['vendeur@ggdeals.test'];
+        $orders = Order::query()
+            ->where('status', StatusEnum::PAID)
+            ->whereHas('gameKeys', fn ($keys) => $keys->where('game_key.user_id', $seller->id))
+            ->orderByDesc('paid_at')
+            ->orderByDesc('id')
+            ->limit(6)
+            ->get();
+
+        foreach ($orders as $index => $order) {
+            $notification = SaleNotification::forSeller($order, $seller);
+            $paidAt = $order->paid_at;
+
+            $seller->notifications()->create([
+                'id' => (string) Str::uuid(),
+                'type' => SaleNotification::class,
+                'data' => $notification->toDatabase($seller),
+                'order_id' => $order->id,
+                'read_at' => $index < 3 ? null : $paidAt->copy()->addHours(2)->min(now()),
+                'created_at' => $paidAt,
+                'updated_at' => $paidAt,
+            ]);
+        }
     }
 
     /**

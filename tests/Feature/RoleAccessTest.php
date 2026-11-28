@@ -20,6 +20,7 @@ class RoleAccessTest extends TestCase
         return [
             'liste des clés' => ['get', '/seller/keys'],
             'recherche de jeux' => ['get', '/seller/games/search?q=a'],
+            'prix suggéré' => ['get', '/seller/games/price-suggestion'],
             'ajout de clé' => ['post', '/seller/keys'],
             'modification de clé' => ['patch', '/seller/keys/{key}'],
             'retrait de clé' => ['delete', '/seller/keys/{key}'],

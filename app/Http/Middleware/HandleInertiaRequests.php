@@ -2,15 +2,16 @@
 
 namespace App\Http\Middleware;
 
-use App\Enums\KeyReportStatus;
 use App\Enums\UserRole;
-use App\Models\KeyReport;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
 class HandleInertiaRequests extends Middleware
 {
+    /** Lignes de vente gardées par notification dans la prop partagée. */
+    private const BELL_LINES = 3;
+
     /**
      * The root template that is loaded on the first page visit.
      *
@@ -38,7 +39,7 @@ class HandleInertiaRequests extends Middleware
             'auth' => [
                 'user' => $this->authUser($request->user()),
             ],
-            'dispute_counts' => fn (): ?array => $this->disputeCounts($request->user()),
+            'sellerNotifications' => fn (): ?array => $this->sellerNotifications($request->user()),
             'flash' => fn (): array => [
                 'success' => $request->session()->get('success'),
                 'error' => $request->session()->get('error'),
@@ -47,20 +48,32 @@ class HandleInertiaRequests extends Middleware
     }
 
     /**
-     * Pastilles du menu : litiges qui attendent le vendeur connecté (`open`), et
-     * ceux qu'un admin doit trancher. Évalué seulement par les pages de compte.
+     * Cloche de l'espace vendeur : nombre de non lues et dix dernières ventes.
      *
-     * @return array{seller: int, admin: int}|null
+     * @return array{unread: int, items: list<array<string, mixed>>}|null
      */
-    private function disputeCounts(?User $user): ?array
+    private function sellerNotifications(?User $user): ?array
     {
         if ($user === null || ! $user->hasRole(UserRole::SELLER)) {
             return null;
         }
 
         return [
-            'seller' => KeyReport::query()->where('seller_id', $user->id)->where('status', KeyReportStatus::OPEN)->count(),
-            'admin' => $user->isAdmin() ? KeyReport::query()->toArbitrate()->count() : 0,
+            'unread' => $user->unreadNotifications()->count(),
+            'items' => $user->notifications()
+                ->latest()
+                ->limit(10)
+                ->get()
+                ->map(fn ($notification): array => [
+                    'id' => $notification->id,
+                    'count' => (int) ($notification->data['count'] ?? 0),
+                    'earnings' => (float) ($notification->data['earnings'] ?? 0),
+                    'lines' => array_slice($notification->data['lines'] ?? [], 0, self::BELL_LINES),
+                    'more' => max(0, count($notification->data['lines'] ?? []) - self::BELL_LINES),
+                    'read' => $notification->read_at !== null,
+                    'created_at' => $notification->created_at->toIso8601String(),
+                ])
+                ->all(),
         ];
     }
 

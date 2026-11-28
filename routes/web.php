@@ -15,6 +15,7 @@ use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\Seller\GameSearchController;
 use App\Http\Controllers\Seller\KeyController as SellerKeyController;
 use App\Http\Controllers\Seller\NotificationController;
+use App\Http\Controllers\Seller\PriceSuggestionController;
 use App\Http\Controllers\Seller\StatsController;
 use App\Http\Controllers\SurpriseController;
 use Illuminate\Http\Request;
@@ -53,6 +54,7 @@ Route::middleware('auth')->group(function () {
         Route::patch('/keys/{gameKey}', [SellerKeyController::class, 'update'])->name('keys.update');
         Route::delete('/keys/{gameKey}', [SellerKeyController::class, 'destroy'])->name('keys.destroy');
         Route::get('/games/search', GameSearchController::class)->name('games.search');
+        Route::get('/games/price-suggestion', PriceSuggestionController::class)->middleware('throttle:60,1')->name('games.price-suggestion');
         Route::get('/stats', StatsController::class)->name('stats');
         Route::post('/notifications/read', [NotificationController::class, 'readAll'])->name('notifications.read-all');
         Route::patch('/notifications/{notification}/read', [NotificationController::class, 'read'])->name('notifications.read');

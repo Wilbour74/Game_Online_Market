@@ -9,6 +9,7 @@ use App\Http\Requests\GameShowRequest;
 use App\Models\Games;
 use App\Models\GamesKeys;
 use App\Models\GameType;
+use App\Services\SellerReputation;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -62,7 +63,7 @@ class GamesController extends Controller
         ]);
     }
 
-    public function show(GameShowRequest $request, Games $game): Response
+    public function show(GameShowRequest $request, Games $game, SellerReputation $reputation): Response
     {
         $game->load('types');
 
@@ -89,12 +90,17 @@ class GamesController extends Controller
             ? $offers->count()
             : $offers->filter(fn (GamesKeys $key): bool => in_array($key->launcher, $requested, true))->count();
 
-        $offers = $offers->map(function (GamesKeys $key) use ($requested): array {
+        // Note et ventes de tous les vendeurs de la fiche, en une requête.
+        $reputations = $reputation->forSellers($offers->pluck('user_id'));
+
+        $offers = $offers->map(function (GamesKeys $key) use ($requested, $reputations): array {
             $promotion = (int) ($key->promotion ?? 0);
 
             return [
                 'id' => $key->id,
                 'seller' => $key->user?->name ?? 'GGDeals',
+                // Le stock ggdeals n'a pas de vendeur à noter.
+                'seller_reputation' => $key->user_id === null ? null : ($reputations[$key->user_id] ?? null),
                 'launcher' => $key->launcher->value,
                 'launcher_label' => $key->launcher->label(),
                 'seller_type' => $key->user === null

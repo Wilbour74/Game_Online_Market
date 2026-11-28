@@ -17,7 +17,9 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Notifications\DatabaseNotification;
+use Illuminate\Notifications\Events\NotificationSending;
 use Illuminate\Notifications\SendQueuedNotifications;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
@@ -178,7 +180,6 @@ class SaleNotificationTest extends TestCase
 
     public function test_the_other_completion_paths_do_not_send_twice(): void
     {
-        Notification::fake();
         $seller = User::factory()->seller()->create();
         $checkout = $this->checkout([[$this->key($seller, 'Alpha'), 10.0]]);
 
@@ -186,7 +187,58 @@ class SaleNotificationTest extends TestCase
         $this->complete($checkout->fresh());
         $this->complete($checkout);
 
-        Notification::assertSentToTimes($seller, SaleNotification::class, 1);
+        $this->assertSame(1, $seller->notifications()->count());
+    }
+
+    public function test_a_failing_seller_does_not_stop_the_others_from_being_notified(): void
+    {
+        $first = User::factory()->seller()->create();
+        $second = User::factory()->seller()->create();
+        $third = User::factory()->seller()->create();
+        $order = $this->paidOrder([
+            [$this->key($first, 'Alpha'), 10.0],
+            [$this->key($second, 'Beta'), 10.0],
+            [$this->key($third, 'Gamma'), 10.0],
+        ]);
+        Event::listen(NotificationSending::class, function (NotificationSending $event) use ($first): void {
+            if ($event->notifiable->is($first)) {
+                throw new \RuntimeException('boom');
+            }
+        });
+
+        app(SaleNotifier::class)->notifyOrder($order);
+
+        $this->assertSame(0, $first->notifications()->count());
+        $this->assertSame(1, $second->notifications()->count());
+        $this->assertSame(1, $third->notifications()->count());
+    }
+
+    public function test_a_webhook_replay_sends_a_notification_lost_after_the_commit(): void
+    {
+        $seller = User::factory()->seller()->create();
+        $checkout = $this->checkout([[$this->key($seller, 'Alpha'), 10.0]]);
+        $this->complete($checkout);
+        $seller->notifications()->delete();
+        $this->assertSame(0, $seller->notifications()->count());
+
+        $this->mock(StripePaymentService::class, function (MockInterface $mock) use ($checkout): void {
+            $mock->shouldReceive('verifyWebhook')->twice()->andReturn([
+                'type' => 'checkout.session.completed',
+                'session' => [
+                    'id' => 'cs_sale',
+                    'payment_status' => 'paid',
+                    'payment_intent' => 'pi_sale',
+                    'checkout_id' => (string) $checkout->id,
+                    'amount_total' => 1000,
+                    'currency' => 'eur',
+                ],
+            ]);
+        });
+
+        $this->post(route('stripe.webhook'), [], ['Stripe-Signature' => 'x'])->assertOk();
+        $this->post(route('stripe.webhook'), [], ['Stripe-Signature' => 'x'])->assertOk();
+
+        $this->assertSame(1, $seller->notifications()->count());
     }
 
     public function test_a_failing_notification_does_not_cancel_the_payment(): void
@@ -299,9 +351,21 @@ class SaleNotificationTest extends TestCase
 
         $this->assertSame(1, $props['unread']);
         $this->assertSame([$read->id, $unread->id], array_column($props['items'], 'id'));
-        $this->assertSame(['id', 'count', 'earnings', 'lines', 'read', 'created_at'], array_keys($props['items'][0]));
+        $this->assertSame(['id', 'count', 'earnings', 'lines', 'more', 'read', 'created_at'], array_keys($props['items'][0]));
         $this->assertTrue($props['items'][0]['read']);
         $this->assertFalse($props['items'][1]['read']);
+    }
+
+    public function test_the_bell_props_keep_three_lines_and_count_the_others(): void
+    {
+        $seller = User::factory()->seller()->create();
+        $lines = array_map(fn (int $i): array => ['game' => "Jeu $i", 'launcher' => 'Steam', 'price' => 10.0], range(1, 5));
+        $seller->notifyNow(new SaleNotification(1, $lines));
+
+        $item = $this->props($this->actingAs($seller)->get(route('seller.stats')))['sellerNotifications']['items'][0];
+
+        $this->assertCount(3, $item['lines']);
+        $this->assertSame(2, $item['more']);
     }
 
     public function test_buyers_and_guests_get_no_bell(): void

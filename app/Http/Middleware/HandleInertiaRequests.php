@@ -9,6 +9,9 @@ use Inertia\Middleware;
 
 class HandleInertiaRequests extends Middleware
 {
+    /** Lignes de vente gardées par notification dans la prop partagée. */
+    private const BELL_LINES = 3;
+
     /**
      * The root template that is loaded on the first page visit.
      *
@@ -65,7 +68,8 @@ class HandleInertiaRequests extends Middleware
                     'id' => $notification->id,
                     'count' => (int) ($notification->data['count'] ?? 0),
                     'earnings' => (float) ($notification->data['earnings'] ?? 0),
-                    'lines' => $notification->data['lines'] ?? [],
+                    'lines' => array_slice($notification->data['lines'] ?? [], 0, self::BELL_LINES),
+                    'more' => max(0, count($notification->data['lines'] ?? []) - self::BELL_LINES),
                     'read' => $notification->read_at !== null,
                     'created_at' => $notification->created_at->toIso8601String(),
                 ])

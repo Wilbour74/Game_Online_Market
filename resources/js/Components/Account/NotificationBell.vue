@@ -21,7 +21,7 @@ const label = computed(() =>
 const summary = (item) => {
     const games = item.lines
         .map((line) => (line.launcher ? `${line.game} (${line.launcher})` : line.game))
-        .join(', ');
+        .join(', ') + (item.more > 0 ? ` +${item.more} autres` : '');
 
     return item.count > 1 ? `${item.count} clés vendues : ${games}` : `Clé vendue : ${games}`;
 };

@@ -46,7 +46,7 @@ Route::middleware('auth')->group(function () {
         Route::patch('/keys/{gameKey}', [SellerKeyController::class, 'update'])->name('keys.update');
         Route::delete('/keys/{gameKey}', [SellerKeyController::class, 'destroy'])->name('keys.destroy');
         Route::get('/games/search', GameSearchController::class)->name('games.search');
-        Route::get('/games/price-suggestion', PriceSuggestionController::class)->name('games.price-suggestion');
+        Route::get('/games/price-suggestion', PriceSuggestionController::class)->middleware('throttle:60,1')->name('games.price-suggestion');
         Route::get('/stats', StatsController::class)->name('stats');
     });
 

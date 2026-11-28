@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Order;
 use App\Models\User;
 use App\Notifications\SaleNotification;
+use Throwable;
 
 class SaleNotifier
 {
@@ -31,8 +32,15 @@ class SaleNotifier
 
             $notification = SaleNotification::forSeller($order, $seller);
 
-            if ($notification !== null) {
+            if ($notification === null) {
+                continue;
+            }
+
+            // Un envoi qui échoue ne doit pas priver les autres vendeurs.
+            try {
                 $seller->notify($notification);
+            } catch (Throwable $exception) {
+                report($exception);
             }
         }
     }

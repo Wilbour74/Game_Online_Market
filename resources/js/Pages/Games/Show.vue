@@ -1,6 +1,7 @@
 <script setup>
 import FlashMessages from '@/Components/Account/FlashMessages.vue';
 import PublicNavbar from '@/Components/Catalog/PublicNavbar.vue';
+import SellerReputation from '@/Components/Catalog/SellerReputation.vue';
 import { useCartStore } from '@/stores/cart';
 import { discountBadge, discountPercent, discountSpoken } from '@/utils/discount';
 import { formatCurrency } from '@/utils/format';
@@ -259,6 +260,9 @@ const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
                                 <div class="min-w-0">
                                     <p class="break-words font-semibold text-slate-100">{{ offer.seller }}</p>
                                     <p class="mt-1 text-xs text-slate-400">{{ offer.seller_type }}</p>
+                                    <p v-if="offer.seller_reputation" class="mt-1 text-xs text-slate-300">
+                                        <SellerReputation :reputation="offer.seller_reputation" />
+                                    </p>
                                     <p class="mt-2">
                                         <span class="sr-only">Launcher : </span>
                                         <span class="inline-flex rounded-full border border-white/10 bg-black/20 px-2.5 py-0.5 text-xs font-semibold text-slate-200">
@@ -306,6 +310,9 @@ const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
                                     <th scope="row" class="px-5 py-4 font-semibold text-slate-100">
                                         {{ offer.seller }}
                                         <span class="mt-1 block text-xs font-normal text-slate-400">{{ offer.seller_type }}</span>
+                                        <span v-if="offer.seller_reputation" class="mt-1 block text-xs font-normal text-slate-300">
+                                            <SellerReputation :reputation="offer.seller_reputation" />
+                                        </span>
                                     </th>
                                     <td class="whitespace-nowrap px-5 py-4">
                                         <span class="inline-flex rounded-full border border-white/10 bg-black/20 px-2.5 py-0.5 text-xs font-semibold text-slate-200">

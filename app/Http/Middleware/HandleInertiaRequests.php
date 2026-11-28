@@ -2,12 +2,16 @@
 
 namespace App\Http\Middleware;
 
+use App\Enums\UserRole;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
 class HandleInertiaRequests extends Middleware
 {
+    /** Lignes de vente gardées par notification dans la prop partagée. */
+    private const BELL_LINES = 3;
+
     /**
      * The root template that is loaded on the first page visit.
      *
@@ -35,10 +39,41 @@ class HandleInertiaRequests extends Middleware
             'auth' => [
                 'user' => $this->authUser($request->user()),
             ],
+            'sellerNotifications' => fn (): ?array => $this->sellerNotifications($request->user()),
             'flash' => fn (): array => [
                 'success' => $request->session()->get('success'),
                 'error' => $request->session()->get('error'),
             ],
+        ];
+    }
+
+    /**
+     * Cloche de l'espace vendeur : nombre de non lues et dix dernières ventes.
+     *
+     * @return array{unread: int, items: list<array<string, mixed>>}|null
+     */
+    private function sellerNotifications(?User $user): ?array
+    {
+        if ($user === null || ! $user->hasRole(UserRole::SELLER)) {
+            return null;
+        }
+
+        return [
+            'unread' => $user->unreadNotifications()->count(),
+            'items' => $user->notifications()
+                ->latest()
+                ->limit(10)
+                ->get()
+                ->map(fn ($notification): array => [
+                    'id' => $notification->id,
+                    'count' => (int) ($notification->data['count'] ?? 0),
+                    'earnings' => (float) ($notification->data['earnings'] ?? 0),
+                    'lines' => array_slice($notification->data['lines'] ?? [], 0, self::BELL_LINES),
+                    'more' => max(0, count($notification->data['lines'] ?? []) - self::BELL_LINES),
+                    'read' => $notification->read_at !== null,
+                    'created_at' => $notification->created_at->toIso8601String(),
+                ])
+                ->all(),
         ];
     }
 

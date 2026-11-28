@@ -38,12 +38,18 @@ class User extends Authenticatable
             'seller_requested_at' => 'datetime',
             'suspended_at' => 'datetime',
             'anonymized_at' => 'datetime',
+            'sale_emails_enabled' => 'boolean',
         ];
     }
 
     public function orders(): HasMany
     {
         return $this->hasMany(Order::class);
+    }
+
+    public function receivedRatings(): HasMany
+    {
+        return $this->hasMany(SellerRating::class, 'seller_id');
     }
 
     public function gameKeys(): HasMany

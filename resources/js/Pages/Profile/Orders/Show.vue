@@ -3,6 +3,7 @@ import ActivationGuideButton from '@/Components/Account/ActivationGuideButton.vu
 import CopyButton from '@/Components/Account/CopyButton.vue';
 import GameThumb from '@/Components/Account/GameThumb.vue';
 import Panel from '@/Components/Account/Panel.vue';
+import SellerRatingForm from '@/Components/Account/SellerRatingForm.vue';
 import StatusBadge from '@/Components/Account/StatusBadge.vue';
 import AccountLayout from '@/Layouts/AccountLayout.vue';
 import { formatCurrency, formatDateTime } from '@/utils/format';
@@ -135,6 +136,20 @@ const backUrl = computed(() => {
                     />
                 </li>
             </ul>
+        </Panel>
+
+        <Panel
+            v-if="order.seller_ratings.length > 0"
+            title="Noter les vendeurs"
+            description="Ta note aide les autres acheteurs à choisir. Elle s’ouvre 2 jours après le paiement et reste modifiable 30 jours."
+        >
+            <div class="divide-y divide-gg-border">
+                <SellerRatingForm
+                    v-for="seller in order.seller_ratings"
+                    :key="seller.seller_id"
+                    :seller="seller"
+                />
+            </div>
         </Panel>
     </AccountLayout>
 </template>

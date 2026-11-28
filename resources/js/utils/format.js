@@ -80,3 +80,15 @@ export const formatLongDay = (value) => longDay.format(toLocalDay(value));
 // Rang à la française : « 1re », puis « 2e », « 3e »…
 export const formatRank = (position) =>
     position === 1 ? '1re' : `${formatNumber(position)}e`;
+
+const ratingFormat = new Intl.NumberFormat(LOCALE, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+});
+
+/** « 4,6 » : la note moyenne, toujours avec une décimale. */
+export const formatRating = (value) => ratingFormat.format(Number(value ?? 0));
+
+/** « 1 vente », « 38 ventes ». */
+export const formatSales = (count) =>
+    `${integer.format(count)} ${count > 1 ? 'ventes' : 'vente'}`;

@@ -10,6 +10,7 @@ use App\Enums\UserRole;
 use App\Models\Games;
 use App\Models\GamesKeys;
 use App\Models\Order;
+use App\Models\SellerRating;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Database\Seeders\DatabaseSeeder;
@@ -86,6 +87,23 @@ class DemoDataSeederTest extends TestCase
 
         $this->assertSame($key->code, $line['code']);
         $this->assertSame('Utilisateur supprimé', $line['seller_name']);
+    }
+
+    public function test_seller_ratings_are_varied_and_the_beginner_has_none(): void
+    {
+        $scores = SellerRating::query()->where('seller_id', $this->user('vendeur')->id)->pluck('rating');
+
+        $this->assertGreaterThanOrEqual(3, $scores->count());
+        $this->assertGreaterThanOrEqual(4, $scores->unique()->count());
+        // « vendeuse@ » reste un nouveau vendeur : 2 notes seulement.
+        $this->assertSame(2, SellerRating::query()->where('seller_id', $this->user('vendeuse')->id)->count());
+        $this->assertSame(0, SellerRating::query()->where('seller_id', $this->user('debutant')->id)->count());
+        // Les notes ne portent que sur des commandes payées de l'acheteur et de ses clés.
+        $this->assertSame(0, SellerRating::query()->whereDoesntHave('order', fn ($orders) => $orders
+            ->where('status', StatusEnum::PAID)->whereColumn('orders.user_id', 'seller_ratings.buyer_id'))->count());
+        // Il reste des commandes récentes à noter pour la démonstration.
+        $this->assertTrue(Order::query()->whereBelongsTo($this->user('acheteur'))->where('status', StatusEnum::PAID)
+            ->where('paid_at', '>=', now()->subDays(7))->whereDoesntHave('ratings')->exists());
     }
 
     public function test_the_catalogue_comes_from_rawg_only(): void

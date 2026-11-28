@@ -41,7 +41,7 @@ class OrderController extends Controller
     {
         Gate::authorize('view', $order);
 
-        $order->load(['gameKeys.game', 'gameKeys.user']);
+        $order->load(['gameKeys.game', 'gameKeys.user:id,role,anonymized_at', 'gameKeys.user.sellerProfile:id,user_id,type,pseudo,company_name']);
 
         return Inertia::render('Profile/Orders/Show', [
             'order' => [
@@ -58,7 +58,7 @@ class OrderController extends Controller
                         'game_name' => $key->game->name,
                         'game_image' => $key->game->image,
                         'unit_price' => (float) $key->pivot->unit_price,
-                        'seller_name' => $key->user->name ?? 'ggdeals',
+                        'seller_name' => $key->user?->sellerPublicName() ?? 'ggdeals',
                         'launcher' => $key->launcher->value,
                         'launcher_label' => $key->launcher->label(),
                         'code' => $order->isPaid() ? $key->code : null,

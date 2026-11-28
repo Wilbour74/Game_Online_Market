@@ -42,7 +42,8 @@ class CartService
             ->with([
                 'gameKey:id,game_id,user_id,launcher,price,promotion',
                 'gameKey.game:id,name,image',
-                'gameKey.user:id,name',
+                'gameKey.user:id,role,anonymized_at',
+                'gameKey.user.sellerProfile:id,user_id,type,pseudo,company_name',
             ])
             ->orderBy('id')
             ->get();
@@ -74,7 +75,7 @@ class CartService
                     'gameId' => (int) $key->game_id,
                     'gameName' => $key->game->name,
                     'gameImage' => $key->game->image,
-                    'seller' => $isAvailable ? ($key->user?->name ?? 'GGDeals') : null,
+                    'seller' => $isAvailable ? ($key->user?->sellerPublicName() ?? 'GGDeals') : null,
                     // Toujours renvoyé, même indisponible : il aide à reconnaître la ligne.
                     'launcher' => $key->launcher->value,
                     'launcherLabel' => $key->launcher->label(),

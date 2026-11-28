@@ -10,6 +10,7 @@ use App\Models\Order;
 use App\Models\PaymentCheckout;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 class PaymentCheckoutService
 {
@@ -82,7 +83,9 @@ class PaymentCheckoutService
         ?int $amountTotal,
         ?string $currency,
     ): ?Order {
-        return DB::transaction(function () use ($checkout, $paymentIntentId, $amountTotal, $currency): ?Order {
+        $created = false;
+
+        $order = DB::transaction(function () use ($checkout, $paymentIntentId, $amountTotal, $currency, &$created): ?Order {
             $checkout = PaymentCheckout::query()->lockForUpdate()->findOrFail($checkout->id);
 
             if ($checkout->status === 'paid') {
@@ -143,8 +146,31 @@ class PaymentCheckoutService
                 'stripe_payment_intent_id' => $paymentIntentId,
             ]);
 
+            $created = true;
+
             return $order;
         });
+
+        // Seul le passage qui crée la commande prévient les vendeurs : un second
+        // webhook, la page de succès ou l'annulation d'un checkout déjà payé
+        // reviennent par `status === 'paid'` sans rien envoyer.
+        if ($created && $order !== null) {
+            $this->notifySellers($order);
+        }
+
+        return $order;
+    }
+
+    /**
+     * Le paiement est acquis : une panne de notification ne doit pas l'annuler.
+     */
+    private function notifySellers(Order $order): void
+    {
+        try {
+            app(SaleNotifier::class)->notifyOrder($order);
+        } catch (Throwable $exception) {
+            report($exception);
+        }
     }
 
     public function release(PaymentCheckout $checkout, string $status): bool

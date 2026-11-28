@@ -135,6 +135,7 @@ class UserAccountService
 
             DB::table('sessions')->where('user_id', $user->id)->delete();
             $this->forgetResetTokens($user->email);
+            $user->notifications()->delete();
 
             if ($this->hasHistory($user)) {
                 $this->anonymize($user);

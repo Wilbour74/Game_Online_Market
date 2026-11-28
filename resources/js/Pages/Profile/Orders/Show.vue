@@ -1,4 +1,5 @@
 <script setup>
+import ActivationGuideButton from '@/Components/Account/ActivationGuideButton.vue';
 import CopyButton from '@/Components/Account/CopyButton.vue';
 import GameThumb from '@/Components/Account/GameThumb.vue';
 import Panel from '@/Components/Account/Panel.vue';
@@ -124,6 +125,14 @@ const backUrl = computed(() => {
                     <p v-else class="text-sm text-gg-soft">
                         Clé disponible après paiement
                     </p>
+
+                    <ActivationGuideButton
+                        v-if="line.code"
+                        :launcher="line.launcher"
+                        :launcher-label="line.launcher_label"
+                        :code="line.code"
+                        :game-name="line.game_name"
+                    />
                 </li>
             </ul>
         </Panel>

@@ -116,6 +116,23 @@ class GamesKeys extends Model
     }
 
     /**
+     * Offres en vente, de la moins chère (prix payé) à la plus chère, à prix égal
+     * la plus ancienne d'abord : la première est la « meilleure offre » de la
+     * fiche et du tirage « Surprends-moi ». Avec des launchers, seules leurs
+     * offres comptent.
+     *
+     * @param  Builder<GamesKeys>  $query
+     * @param  list<string>  $launchers  vide pour tous les launchers
+     */
+    public function scopeCheapestOffers(Builder $query, array $launchers = []): void
+    {
+        $query->onSale()
+            ->when($launchers !== [], fn (Builder $offers) => $offers->whereIn($offers->qualifyColumn('launcher'), $launchers))
+            ->orderByRaw(static::paidPriceSql().' asc')
+            ->orderBy($query->qualifyColumn('id'));
+    }
+
+    /**
      * Prix payé, promotion déduite : même calcul que `unit_price` à la commande.
      * Colonnes qualifiées : l'expression reste juste dans une jointure.
      */
@@ -168,6 +185,25 @@ class GamesKeys extends Model
         }
 
         return $positions;
+    }
+
+    /**
+     * Les offres en vente, regroupées par jeu : nombre de clés et prix payé le
+     * plus bas. Jointe sous l'alias `offers`, elle sert à l'affichage, aux
+     * filtres et aux tris du catalogue, comme au tirage « Surprends-moi ».
+     *
+     * @param  list<string>  $launchers  vide pour tous les launchers
+     * @return Builder<GamesKeys>
+     */
+    public static function offersByGame(array $launchers = []): Builder
+    {
+        return static::query()
+            ->onSale()
+            ->when($launchers !== [], fn (Builder $query) => $query->whereIn('launcher', $launchers))
+            ->select('game_id')
+            ->selectRaw('COUNT(*) as available_keys_count')
+            ->selectRaw('MIN('.static::paidPriceSql().') as lowest_key_price')
+            ->groupBy('game_id');
     }
 
     public function game(): BelongsTo

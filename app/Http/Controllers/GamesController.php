@@ -31,20 +31,16 @@ class GamesController extends Controller
             ->with('types')
             ->when($filters['search'], fn (Builder $query, string $search) => $query
                 ->whereContains('games.name', $search))
-            ->when($filters['genres'], fn (Builder $query, array $genres) => $query
-                ->whereHas('types', fn (Builder $types) => $types->whereIn('slug', $genres)))
-            // Les bornes sont converties en décimal : SQLite compare sinon un
-            // nombre au texte lié par PDO, et tout nombre y est « plus petit ».
+            ->when($filters['genres'], fn (Builder $query, array $genres) => $query->ofGenres($genres))
             ->when($filters['price_min'] !== null, fn (Builder $query) => $query
-                ->whereRaw('offers.lowest_key_price >= CAST(? AS DECIMAL(10, 2))', [$filters['price_min']]))
+                ->lowestPriceAtLeast($filters['price_min']))
             ->when($filters['price_max'] !== null, fn (Builder $query) => $query
-                ->whereRaw('offers.lowest_key_price <= CAST(? AS DECIMAL(10, 2))', [$filters['price_max']]))
+                ->lowestPriceAtMost($filters['price_max']))
             // Les offres sont déjà restreintes aux launchers choisis : un jeu
             // passe s'il lui en reste au moins une, sur l'un d'eux (OU).
             ->when($filters['in_stock'] || $filters['launchers'] !== [], fn (Builder $query) => $query
                 ->where('offers.available_keys_count', '>', 0))
-            ->when($filters['discounted'], fn (Builder $query) => $query
-                ->whereColumn('offers.lowest_key_price', '<', 'games.initial_price'))
+            ->when($filters['discounted'], fn (Builder $query) => $query->discounted())
             ->tap(fn (Builder $query) => $this->sort($query, $filters['sort']))
             // Au-delà de la dernière page : page vide, comme `paginate` par défaut.
             ->paginate(self::PER_PAGE)
@@ -71,10 +67,8 @@ class GamesController extends Controller
         $game->load('types');
 
         $offers = $game->keys()
-            ->onSale()
+            ->cheapestOffers()
             ->with('user:id,name,role')
-            ->orderByRaw(GamesKeys::paidPriceSql().' asc')
-            ->orderBy('game_key.id')
             ->get(['id', 'game_id', 'user_id', 'launcher', 'price', 'promotion']);
 
         // Les launchers demandés par le catalogue, s'il en reste au jeu : sans
@@ -201,25 +195,10 @@ class GamesController extends Controller
     private function catalog(array $launchers = []): Builder
     {
         return Games::query()
-            ->leftJoinSub($this->offers($launchers), 'offers', 'offers.game_id', '=', 'games.id')
+            ->leftJoinSub(GamesKeys::offersByGame($launchers), 'offers', 'offers.game_id', '=', 'games.id')
             ->select('games.*')
             ->selectRaw('COALESCE(offers.available_keys_count, 0) as available_keys_count')
             ->addSelect('offers.lowest_key_price');
-    }
-
-    /**
-     * @param  list<string>  $launchers  vide pour tous les launchers
-     * @return Builder<GamesKeys>
-     */
-    private function offers(array $launchers = []): Builder
-    {
-        return GamesKeys::query()
-            ->onSale()
-            ->when($launchers !== [], fn (Builder $query) => $query->whereIn('launcher', $launchers))
-            ->select('game_id')
-            ->selectRaw('COUNT(*) as available_keys_count')
-            ->selectRaw('MIN('.GamesKeys::paidPriceSql().') as lowest_key_price')
-            ->groupBy('game_id');
     }
 
     /**
@@ -290,7 +269,7 @@ class GamesController extends Controller
     private function priceBounds(array $launchers = []): array
     {
         $bounds = DB::query()
-            ->fromSub($this->offers($launchers), 'offers')
+            ->fromSub(GamesKeys::offersByGame($launchers), 'offers')
             ->selectRaw('MIN(lowest_key_price) as min_price, MAX(lowest_key_price) as max_price')
             ->first();
 

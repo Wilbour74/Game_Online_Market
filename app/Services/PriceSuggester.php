@@ -21,9 +21,12 @@ class PriceSuggester
     public const INITIAL_PRICE_PERCENT = 90;
 
     /**
-     * Les offres du vendeur lui-même ne comptent pas : sous-coter sa propre
-     * offre n'aide pas à vendre. Sa position, elle, les compte
-     * (`GamesKeys::positionsFor`).
+     * Décision d'équipe : les offres du vendeur lui-même ne comptent pas.
+     * Sous-coter sa propre offre n'aide pas à vendre, et suivre sa propre baisse
+     * de prix ferait descendre la suggestion à chaque clé mise en vente. Seul
+     * sur le jeu, il retombe donc sur 90 % du prix initial. La position
+     * (`GamesKeys::positionsFor`) fait l'inverse : elle compte ses offres, car
+     * elle dit où se trouve chaque clé face à toute l'offre en vente.
      *
      * `source` dit d'où vient le prix (`offer` ou `initial_price`), `reference`
      * le montant dont il part (offre la moins chère ou prix initial) et

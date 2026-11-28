@@ -121,6 +121,31 @@ class PriceSuggestionTest extends TestCase
         $this->assertSame(11.99, $this->suggestion($seller, $game)['price']);
     }
 
+    public function test_the_sellers_own_cheaper_offer_never_lowers_the_suggestion(): void
+    {
+        $seller = User::factory()->seller()->create();
+        $game = Games::factory()->create(['initial_price' => 50.00]);
+        GamesKeys::factory()->forSeller($seller)->create(['game_id' => $game->id, 'price' => 5.00]);
+        GamesKeys::factory()->forSeller(User::factory()->seller()->create())->create(['game_id' => $game->id, 'price' => 20.00]);
+
+        $this->assertEquals(
+            ['price' => 19.99, 'source' => 'offer', 'reference' => 20.0, 'floored' => false],
+            $this->suggestion($seller, $game),
+        );
+    }
+
+    public function test_a_seller_alone_on_the_game_gets_ninety_percent_of_the_initial_price(): void
+    {
+        $seller = User::factory()->seller()->create();
+        $game = Games::factory()->create(['initial_price' => 40.00]);
+        GamesKeys::factory()->forSeller($seller)->count(2)->create(['game_id' => $game->id, 'price' => 7.00]);
+
+        $this->assertEquals(
+            ['price' => 36.0, 'source' => 'initial_price', 'reference' => 40.0, 'floored' => false],
+            $this->suggestion($seller, $game),
+        );
+    }
+
     public function test_the_route_checks_its_inputs(): void
     {
         $seller = User::factory()->seller()->create();

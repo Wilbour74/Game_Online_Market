@@ -8,6 +8,22 @@
                 <h1 class="mb-6 text-3xl font-bold">Catalogue des jeux</h1>
 
                 <FlashMessages class="mb-6" />
+
+                <!-- Bandeau : accès au tirage « Surprends-moi ». -->
+                <section
+                    aria-labelledby="bandeau-surprise"
+                    class="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-lime-400/30 bg-lime-400/10 px-4 py-3"
+                >
+                    <div>
+                        <h2 id="bandeau-surprise" class="font-gg-display text-lg font-semibold">
+                            Pas d’idée de jeu ?
+                        </h2>
+                        <p class="text-sm text-gg-soft">
+                            Tire un jeu au hasard parmi ceux qui sont en vente.
+                        </p>
+                    </div>
+                    <Link :href="route('surprise.index')" class="gg-btn-primary">Surprends-moi</Link>
+                </section>
             </div>
 
             <div class="lg:grid lg:grid-cols-[16rem_minmax(0,1fr)] lg:items-start lg:gap-8">

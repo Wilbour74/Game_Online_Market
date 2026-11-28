@@ -14,6 +14,7 @@ use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\Seller\GameSearchController;
 use App\Http\Controllers\Seller\KeyController as SellerKeyController;
 use App\Http\Controllers\Seller\StatsController;
+use App\Http\Controllers\SurpriseController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -63,6 +64,11 @@ Route::get('/activation/{launcher}', [ActivationController::class, 'show'])->nam
 
 Route::get('/games', [GamesController::class, 'index'])->name('games.index');
 Route::get('/games/{game}', [GamesController::class, 'show'])->name('games.show');
+
+Route::get('/surprise', [SurpriseController::class, 'index'])->name('surprise.index');
+Route::get('/surprise/draw', [SurpriseController::class, 'draw'])
+    ->middleware('throttle:30,1')
+    ->name('surprise.draw');
 
 Route::get('/cart/state', [CartController::class, 'state'])->name('cart.state');
 Route::post('/cart/items', [CartController::class, 'store'])->name('cart.items.store');

@@ -42,7 +42,7 @@ defineProps({
                 <component
                     :is="index + 1 <= furthest && index + 1 !== current ? Link : 'div'"
                     :href="index + 1 <= furthest && index + 1 !== current ? href(index + 1) : undefined"
-                    class="flex min-h-11 flex-col gap-1 rounded-md border-t-4 px-1 pt-2 text-xs sm:text-sm"
+                    class="flex min-h-11 flex-col gap-1 rounded-md border-t-4 px-1 pt-2 text-[0.7rem] sm:text-sm"
                     :class="[
                         current === index + 1
                             ? 'border-gg-lime font-semibold text-gg-ink'
@@ -52,7 +52,7 @@ defineProps({
                     ]"
                 >
                     <span class="font-gg-mono" aria-hidden="true">{{ index + 1 }}</span>
-                    <span class="break-words">
+                    <span>
                         {{ label }}
                         <span v-if="index + 1 < current || (index + 1 < furthest && index + 1 !== current)" class="sr-only">(terminée)</span>
                     </span>

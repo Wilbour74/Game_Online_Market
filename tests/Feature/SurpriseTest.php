@@ -131,21 +131,20 @@ class SurpriseTest extends TestCase
         // 30 € avec 50 % : 15 € payés. 10 € pile entre dans le budget de 10 €.
         $exactly = $this->game([], [10]);
         $promoted = $this->game([], [[30, 50]]);
-        $this->game([], [10.01]);
+        $justOver = $this->game([], [10.01]);
         $this->game([], [20.01]);
 
-        $ids = [];
+        // Un seul jeu respecte 10 € : il revient même quand la liste repart.
         foreach (range(1, 2) as $ignored) {
-            $ids[] = $this->draw(['budget' => 10])['game']['id'];
+            $this->assertSame($exactly->id, $this->draw(['budget' => 10])['game']['id']);
         }
-        $this->assertEqualsCanonicalizing([$exactly->id], array_unique($ids));
 
         $this->flushSession();
         $ids = [];
-        foreach (range(1, 2) as $ignored) {
+        foreach (range(1, 3) as $ignored) {
             $ids[] = $this->draw(['budget' => 20])['game']['id'];
         }
-        $this->assertEqualsCanonicalizing([$exactly->id, $promoted->id], $ids);
+        $this->assertEqualsCanonicalizing([$exactly->id, $promoted->id, $justOver->id], $ids);
     }
 
     public function test_the_discount_filter_keeps_games_beaten_by_an_offer(): void

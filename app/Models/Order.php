@@ -43,6 +43,11 @@ class Order extends Model
         return $this->hasMany(SellerRating::class);
     }
 
+    public function keyReports(): HasMany
+    {
+        return $this->hasMany(KeyReport::class);
+    }
+
     public function gameKeys(): BelongsToMany
     {
         return $this->belongsToMany(GamesKeys::class, 'products_orders', 'order_id', 'game_key_id')

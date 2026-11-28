@@ -9,6 +9,7 @@ use App\Http\Controllers\CartController;
 use App\Http\Controllers\GamesController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\Profile\OrderController as ProfileOrderController;
+use App\Http\Controllers\Profile\SellerRatingController;
 use App\Http\Controllers\Profile\SellerRequestController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\Seller\GameSearchController;
@@ -38,6 +39,9 @@ Route::middleware('auth')->group(function () {
     Route::post('/profile/seller-request', [SellerRequestController::class, 'store'])->name('profile.seller-request.store');
     Route::get('/profile/orders', [ProfileOrderController::class, 'index'])->name('profile.orders.index');
     Route::get('/profile/orders/{order}', [ProfileOrderController::class, 'show'])->name('profile.orders.show');
+    Route::put('/profile/orders/{order}/ratings/{seller}', [SellerRatingController::class, 'update'])
+        ->whereNumber('seller')
+        ->name('profile.orders.ratings.update');
 
     Route::middleware('role:seller')->prefix('seller')->name('seller.')->group(function () {
         Route::get('/keys', [SellerKeyController::class, 'index'])->name('keys.index');

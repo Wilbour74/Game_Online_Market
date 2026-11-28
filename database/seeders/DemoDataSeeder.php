@@ -10,6 +10,7 @@ use App\Enums\UserRole;
 use App\Models\Games;
 use App\Models\GamesKeys;
 use App\Models\Order;
+use App\Models\SellerRating;
 use App\Models\User;
 use App\Services\UserAccountService;
 use App\Support\WithdrawalWaiver;
@@ -111,6 +112,7 @@ class DemoDataSeeder extends Seeder
             $this->accounts();
             $this->offers();
             $this->orders();
+            $this->ratings();
             $this->markedKey?->update(['code' => self::SEED_MARK]);
 
             // Par le service, pas à la main : l'anonymisation de la démo est
@@ -285,6 +287,66 @@ class DemoDataSeeder extends Seeder
         $this->order($otherBuyer, $now->subDays(5), false, [$formerSeller]);
 
         $this->fillHistory($now);
+    }
+
+    /**
+     * Notes des acheteurs sur les commandes payées il y a plus de 7 jours : les
+     * commandes récentes restent à noter pour la démonstration (la plus récente
+     * n'est même pas encore ouverte, 2 jours après le paiement).
+     *
+     * - « vendeur@ » : de nombreuses notes variées, donc une note affichée ;
+     * - « vendeuse@ » et l'ancien vendeur : 2 notes, donc « Nouveau vendeur » ;
+     * - « debutant@ » : aucune note.
+     */
+    private function ratings(): void
+    {
+        $limits = [
+            $this->users['vendeur@ggdeals.test']->id => null,
+            $this->users['vendeuse@ggdeals.test']->id => 2,
+            $this->users['ancien.vendeur@ggdeals.test']->id => 2,
+        ];
+        $scores = [5, 5, 4, 5, 3, 4, 5, 2, 5, 4, 5, 1];
+        $comments = [
+            5 => ['Clé reçue tout de suite, activée en 2 minutes.', null, 'Parfait, je rachèterai chez lui.'],
+            4 => ['Bon vendeur, la clé a fonctionné du premier coup.', null],
+            3 => ['Clé valide, mais le prix a baissé le lendemain.'],
+            2 => ['Clé fonctionnelle après un second essai.'],
+            1 => ['Clé déjà utilisée, je n’ai pas pu l’activer.'],
+        ];
+        $counts = [];
+        $now = CarbonImmutable::now();
+
+        $pairs = Order::query()
+            ->where('status', StatusEnum::PAID)
+            ->where('paid_at', '<=', $now->subDays(7))
+            ->with('gameKeys:id,user_id')
+            ->orderBy('paid_at')
+            ->orderBy('id')
+            ->get()
+            ->flatMap(fn (Order $order): Collection => $order->gameKeys
+                ->pluck('user_id')
+                ->filter()
+                ->unique()
+                ->map(fn (int $sellerId): array => [$order, $sellerId]));
+
+        foreach ($pairs as [$order, $sellerId]) {
+            if (! array_key_exists($sellerId, $limits) || ($counts[$sellerId] ?? 0) >= ($limits[$sellerId] ?? PHP_INT_MAX)) {
+                continue;
+            }
+
+            $index = $counts[$sellerId] = ($counts[$sellerId] ?? 0) + 1;
+            $score = $scores[($index - 1) % count($scores)];
+            $pool = $comments[$score];
+            $ratedAt = CarbonImmutable::instance($order->paid_at)->addDays(3)->min($now);
+
+            SellerRating::query()->create([
+                'seller_id' => $sellerId,
+                'buyer_id' => $order->user_id,
+                'order_id' => $order->id,
+                'rating' => $score,
+                'comment' => $pool[$index % count($pool)],
+            ])->forceFill(['created_at' => $ratedAt, 'updated_at' => $ratedAt])->save();
+        }
     }
 
     /**

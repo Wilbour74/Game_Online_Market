@@ -76,3 +76,15 @@ export const formatDateTime = (value) => {
 export const formatShortDay = (value) => shortDay.format(toLocalDay(value));
 
 export const formatLongDay = (value) => longDay.format(toLocalDay(value));
+
+const ratingFormat = new Intl.NumberFormat(LOCALE, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+});
+
+/** « 4,6 » : la note moyenne, toujours avec une décimale. */
+export const formatRating = (value) => ratingFormat.format(Number(value ?? 0));
+
+/** « 1 vente », « 38 ventes ». */
+export const formatSales = (count) =>
+    `${integer.format(count)} ${count > 1 ? 'ventes' : 'vente'}`;

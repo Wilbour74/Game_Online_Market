@@ -9,6 +9,7 @@ use App\Models\GamesKeys;
 use App\Models\KeyReport;
 use App\Models\KeyReportMessage;
 use App\Models\Order;
+use App\Services\DisputePresenter;
 use App\Services\KeyReportService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -113,28 +114,11 @@ class KeyReportController extends Controller
     /**
      * Le suivi d'un signalement : statut et historique des messages.
      */
-    public function show(KeyReport $report): Response
+    public function show(KeyReport $report, DisputePresenter $presenter): Response
     {
         Gate::authorize('view', $report);
 
         $report->load(['gameKey.game', 'seller', 'messages.author']);
-
-        $history = $report->messages
-            ->map(fn (KeyReportMessage $message): array => [
-                'id' => 'm'.$message->id,
-                'author' => $this->authorLabel($message->author_role),
-                'role' => $message->author_role,
-                'body' => $message->body,
-                'created_at' => $message->created_at?->toIso8601String(),
-            ])
-            ->prepend([
-                'id' => 'report',
-                'author' => $this->authorLabel(KeyReportMessage::BUYER),
-                'role' => KeyReportMessage::BUYER,
-                'body' => $report->description,
-                'created_at' => $report->created_at?->toIso8601String(),
-            ])
-            ->values();
 
         return Inertia::render('Profile/Reports/Show', [
             'report' => [
@@ -153,7 +137,7 @@ class KeyReportController extends Controller
                 'screenshot_url' => $report->hasScreenshot() ? route('reports.screenshot', $report) : null,
                 'order_url' => route('profile.orders.show', $report->order_id),
                 'order_id' => $report->order_id,
-                'history' => $history,
+                'history' => $presenter->history($report, KeyReportMessage::BUYER),
             ],
         ]);
     }
@@ -191,14 +175,5 @@ class KeyReportController extends Controller
             'Le délai de garantie de %d jours est dépassé : cette clé ne peut plus être signalée.',
             $reports->guaranteeDays(),
         );
-    }
-
-    private function authorLabel(string $role): string
-    {
-        return match ($role) {
-            KeyReportMessage::BUYER => 'Toi',
-            KeyReportMessage::SELLER => 'Le vendeur',
-            default => 'ggdeals',
-        };
     }
 }

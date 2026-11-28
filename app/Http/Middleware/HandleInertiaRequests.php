@@ -2,6 +2,9 @@
 
 namespace App\Http\Middleware;
 
+use App\Enums\KeyReportStatus;
+use App\Enums\UserRole;
+use App\Models\KeyReport;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -35,10 +38,29 @@ class HandleInertiaRequests extends Middleware
             'auth' => [
                 'user' => $this->authUser($request->user()),
             ],
+            'disputes' => fn (): ?array => $this->disputeCounts($request->user()),
             'flash' => fn (): array => [
                 'success' => $request->session()->get('success'),
                 'error' => $request->session()->get('error'),
             ],
+        ];
+    }
+
+    /**
+     * Pastilles du menu : litiges qui attendent le vendeur connecté (`open`), et
+     * ceux qu'un admin doit trancher. Évalué seulement par les pages de compte.
+     *
+     * @return array{seller: int, admin: int}|null
+     */
+    private function disputeCounts(?User $user): ?array
+    {
+        if ($user === null || ! $user->hasRole(UserRole::SELLER)) {
+            return null;
+        }
+
+        return [
+            'seller' => KeyReport::query()->where('seller_id', $user->id)->where('status', KeyReportStatus::OPEN)->count(),
+            'admin' => $user->isAdmin() ? KeyReport::query()->toArbitrate()->count() : 0,
         ];
     }
 

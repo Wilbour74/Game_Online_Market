@@ -56,7 +56,7 @@ const submit = () => form.put(props.seller.url, { preserveScroll: true });
         </div>
 
         <form v-else-if="isOpen" class="mt-3 space-y-3" @submit.prevent="submit">
-            <fieldset>
+            <fieldset :aria-describedby="form.errors.rating ? errorId(id) : undefined">
                 <legend class="text-sm text-gg-soft">
                     Ta note pour {{ seller.seller_name }}
                 </legend>
@@ -73,20 +73,26 @@ const submit = () => form.put(props.seller.url, { preserveScroll: true });
                             :name="`${id}-note`"
                             :value="n"
                             :aria-invalid="n === 1 && form.errors.rating ? 'true' : undefined"
-                            :aria-describedby="n === 1 && form.errors.rating ? errorId(id) : undefined"
                         />
+                        <!-- Étoile pleine ou vide : le choix ne repose pas sur la couleur seule. -->
                         <span
                             aria-hidden="true"
-                            class="text-3xl leading-none transition-colors peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-gg-lime"
-                            :class="n <= (form.rating ?? 0) ? 'text-gg-wait' : 'text-gg-field'"
+                            class="grid h-11 w-11 place-items-center rounded-md text-3xl leading-none transition-colors peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-0 peer-focus-visible:outline-gg-lime"
+                            :class="n <= (form.rating ?? 0) ? 'text-gg-wait' : 'text-gg-faint'"
                         >
-                            ★
+                            {{ n <= (form.rating ?? 0) ? '★' : '☆' }}
                         </span>
                         <span class="sr-only">
                             {{ n }} {{ n > 1 ? 'étoiles' : 'étoile' }} sur 5
                         </span>
                     </label>
                 </div>
+                <p class="mt-1 text-sm text-gg-soft">
+                    <template v-if="form.rating">
+                        {{ form.rating }} {{ form.rating > 1 ? 'étoiles' : 'étoile' }} sur 5 choisies
+                    </template>
+                    <template v-else>Aucune étoile choisie</template>
+                </p>
                 <InputError class="mt-1" :field-id="id" :message="form.errors.rating" />
             </fieldset>
 

@@ -23,6 +23,8 @@ x-app-env: &app-env
   CACHE_STORE: redis
   SESSION_DRIVER: redis
   QUEUE_CONNECTION: redis
+  # > --timeout=300 du worker, sinon un job long serait relance en double.
+  REDIS_QUEUE_RETRY_AFTER: "330"
   REDIS_CLIENT: phpredis
   REDIS_HOST: redis
   REDIS_PORT: "6379"
@@ -82,13 +84,18 @@ services:
         limits:
           memory: 512M
 
+  # Port 80 en mode host : le routing mesh (ingress) fait du SNAT et masque l'IP
+  # du client, ce qui rendrait les throttles par IP (login...) globaux. Avec
+  # mode host un seul conteneur peut lier le port 80 du noeud : 1 replica et
+  # update stop-first (court arret a chaque mise a jour, assume sur un seul VPS).
+  # nginx transmet REMOTE_ADDR a PHP-FPM via fastcgi_params ($remote_addr).
   nginx:
     image: ghcr.io/wilbour74/game_online_market-nginx:${VERSION}
     ports:
       - target: 80
         published: 80
         protocol: tcp
-        mode: ingress
+        mode: host
     networks:
       - net
     healthcheck:
@@ -98,16 +105,16 @@ services:
       retries: 3
       start_period: 10s
     deploy:
-      replicas: 2
+      replicas: 1
       update_config:
         parallelism: 1
         delay: 10s
-        order: start-first
+        order: stop-first
         failure_action: rollback
         monitor: 15s
       rollback_config:
         parallelism: 1
-        order: start-first
+        order: stop-first
       restart_policy:
         condition: on-failure
 

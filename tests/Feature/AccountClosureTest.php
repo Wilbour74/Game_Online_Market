@@ -20,7 +20,7 @@ class AccountClosureTest extends TestCase
 {
     use BuildsSales, RefreshDatabase;
 
-    public function test_a_buyer_with_an_order_is_anonymized_and_the_order_kept(): void
+    public function test_accounts_with_history_are_anonymized_and_the_others_deleted(): void
     {
         $buyer = User::factory()->create([
             'name' => 'Jean Dupont',
@@ -59,14 +59,12 @@ class AccountClosureTest extends TestCase
             ->assertRedirect('/login')
             ->assertSessionHas('error', 'Ce compte a été supprimé.');
         $this->assertGuest();
-    }
 
-    public function test_a_seller_with_history_is_anonymized_and_one_without_is_deleted(): void
-    {
+        // Vendeur avec une vente : anonymisé, sa clé vendue reste, son offre disparait.
         $seller = User::factory()->seller()->create();
         $sold = GamesKeys::factory()->sold()->forSeller($seller)->create();
         $available = GamesKeys::factory()->forSeller($seller)->create();
-        $order = $this->paidOrder([[$sold, 25]]);
+        $soldOrder = $this->paidOrder([[$sold, 25]]);
 
         $this->actingAs($seller)->delete('/profile', ['password' => 'password']);
 
@@ -74,7 +72,7 @@ class AccountClosureTest extends TestCase
         $this->assertNotNull($seller->anonymized_at);
         $this->assertSame(UserRole::USER, $seller->role);
         $this->assertModelExists($sold);
-        $this->assertModelExists($order);
+        $this->assertModelExists($soldOrder);
         $this->assertModelMissing($available);
 
         // Une clé dans une commande en attente compte aussi comme historique.
@@ -92,7 +90,7 @@ class AccountClosureTest extends TestCase
         $this->assertModelMissing($key);
     }
 
-    public function test_the_last_active_admin_cannot_close_their_account(): void
+    public function test_the_last_active_admin_cannot_close_their_account_and_a_freed_key_can_be_withdrawn(): void
     {
         $admin = User::factory()->admin()->create();
         User::factory()->admin()->suspended()->create();
@@ -118,20 +116,22 @@ class AccountClosureTest extends TestCase
         $this->assertFalse(User::query()->findOrFail($anonymized->id)->isAdmin());
 
         Auth::forgetGuards();
-        $this->expectException(AccountActionRefused::class);
-        app(UserAccountService::class)->changeRole($anonymized, $other, UserRole::USER);
-    }
+        try {
+            app(UserAccountService::class)->changeRole($anonymized, $other, UserRole::USER);
+            $this->fail('Le changement de rôle aurait dû être refusé.');
+        } catch (AccountActionRefused) {
+            $this->assertFalse(User::query()->findOrFail($anonymized->id)->isAdmin());
+        }
 
-    public function test_a_key_freed_by_an_abandoned_checkout_can_be_withdrawn_and_the_seller_can_close(): void
-    {
+        // Une clé libérée par un paiement abandonné peut être retirée, et le vendeur peut fermer son compte.
         $seller = User::factory()->seller()->create();
         $withdrawn = GamesKeys::factory()->forSeller($seller)->create(['price' => 10]);
         $kept = GamesKeys::factory()->forSeller($seller)->create(['price' => 10]);
-        $buyer = User::factory()->create();
+        $payer = User::factory()->create();
 
         foreach ([$withdrawn, $kept] as $key) {
             $checkout = PaymentCheckout::query()->create([
-                'user_id' => $buyer->id, 'total_price' => 10, 'service_fee' => 0, 'status' => 'pending',
+                'user_id' => $payer->id, 'total_price' => 10, 'service_fee' => 0, 'status' => 'pending',
                 'expires_at' => now()->addHour(), 'withdrawal_waived_at' => now(), 'withdrawal_waiver_version' => '1',
             ]);
             $key->update(['status' => 'reserved']);

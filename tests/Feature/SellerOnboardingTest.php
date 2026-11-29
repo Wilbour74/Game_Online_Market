@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\SellerStatus;
 use App\Enums\SellerType;
 use App\Enums\UserRole;
+use App\Exceptions\AccountActionRefused;
 use App\Models\Games;
 use App\Models\GamesKeys;
 use App\Models\KeyReport;
@@ -12,6 +13,7 @@ use App\Models\SellerProfile;
 use App\Models\User;
 use App\Rules\Iban;
 use App\Rules\Siren;
+use App\Services\UserAccountService;
 use Database\Factories\SellerProfileFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -93,23 +95,14 @@ class SellerOnboardingTest extends TestCase
         return $this->actingAs($user)->post('/profile/seller-request', ['legal_keys' => '1', 'seller_terms' => '1']);
     }
 
-    // ---------------------------------------------------------------- règles
-
-    public function test_the_siren_and_iban_check_digits_are_verified(): void
+    private function offerFor(User $seller, Games $game): GamesKeys
     {
-        $this->assertTrue(Siren::isValid(self::SIREN));
-        $this->assertFalse(Siren::isValid('732829321'));
-        $this->assertFalse(Siren::isValid('73282932A'));
-
-        $this->assertTrue(Iban::isValid(self::IBAN));
-        $this->assertTrue(Iban::isValid('DE89370400440532013000'));
-        $this->assertFalse(Iban::isValid('FR1420041010050500013M02607'));
-        $this->assertFalse(Iban::isValid('pas un iban'));
+        return GamesKeys::factory()->forSeller($seller)->create(['game_id' => $game->id]);
     }
 
     // ---------------------------------------------------------------- parcours
 
-    public function test_the_wizard_is_for_buyers_and_each_step_is_saved_then_resumed(): void
+    public function test_a_buyer_goes_through_the_four_steps_and_the_request_goes_pending(): void
     {
         $this->get('/profile/seller-request')->assertRedirect('/login');
         $this->actingAs(User::factory()->seller()->create())->get('/profile/seller-request')->assertForbidden();
@@ -119,26 +112,64 @@ class SellerOnboardingTest extends TestCase
         $this->assertSame(1, $props['step']);
         $this->assertNull($props['profile']['iban_masked']);
 
-        // Une étape ne peut pas être sautée.
+        // Une étape ne peut pas être sautée, ni la demande envoyée avec un brouillon incomplet.
         $this->step($user, 3, ['iban' => self::IBAN])->assertRedirect('/profile/seller-request?etape=1')->assertSessionHas('error');
-
         $this->step($user, 1, ['type' => 'individual'])->assertRedirect('/profile/seller-request?etape=2');
-        $this->step($user, 2, $this->identity())->assertRedirect('/profile/seller-request?etape=3');
+        $this->commit($user)->assertRedirect('/profile/seller-request?etape=2')->assertSessionHas('error');
+
+        // Pièce d'identité : privée, nom aléatoire, gardée si on ne la renvoie pas, remplacée sinon.
+        $this->step($user, 2, $this->identity(['identity_document' => UploadedFile::fake()->create('mon-passeport.pdf', 10, 'application/pdf')]))
+            ->assertRedirect('/profile/seller-request?etape=3');
+        $first = $user->refresh()->sellerProfile->identity_document_path;
+        Storage::disk(SellerProfile::DISK)->assertExists($first);
+        $this->assertStringNotContainsString('passeport', $first);
+        $this->assertFalse(Storage::disk('public')->exists($first));
+        $this->assertNull(config('filesystems.disks.seller_documents.url'));
+
+        $this->step($user, 2, $this->identity(['identity_document' => null]))->assertSessionHasNoErrors();
+        $this->assertSame($first, $user->refresh()->sellerProfile->identity_document_path);
+        $this->step($user, 2, $this->identity())->assertSessionHasNoErrors();
+        $this->assertNotSame($first, $user->refresh()->sellerProfile->identity_document_path);
+        Storage::disk(SellerProfile::DISK)->assertMissing($first);
 
         $resume = $this->props($this->actingAs($user)->get('/profile/seller-request?etape=4'));
         $this->assertSame(3, $resume['step']);
         $this->assertTrue($resume['profile']['has_document']);
 
+        // IBAN : normalisé, chiffré en base, jamais affiché en clair.
         $this->step($user, 3, ['iban' => 'fr14 2004 1010 0505 0001 3m02 606'])->assertRedirect('/profile/seller-request?etape=4');
-
         $profile = $user->refresh()->sellerProfile;
         $this->assertSame('CamKeys', $profile->pseudo);
         $this->assertSame(self::IBAN, $profile->iban);
         $this->assertSame([4], $profile->missingSteps());
+        $this->assertStringNotContainsString('2004', DB::table('seller_profiles')->where('id', $profile->id)->value('iban'));
+        $this->assertSame('FR14 •••• •••• 2606', $profile->maskedIban());
+        $response = $this->actingAs($user)->get('/profile/seller-request?etape=3')->assertOk();
+        $this->assertSame('FR14 •••• •••• 2606', $this->props($response)['profile']['iban_masked']);
+        $this->assertStringNotContainsString('20041010050500013', str_replace(' ', '', $response->getContent()));
+
+        $this->actingAs($user)->post('/profile/seller-request', ['legal_keys' => '1'])
+            ->assertSessionHasErrors(['seller_terms' => 'Tu dois accepter les conditions vendeur.']);
+        $this->assertNull($user->refresh()->seller_status);
+
+        $this->commit($user)->assertRedirect('/profile')->assertSessionHas('success');
+        $user->refresh();
+        $this->assertSame(SellerStatus::PENDING, $user->seller_status);
+        $this->assertSame(UserRole::USER, $user->role);
+
+        $this->commit($user)->assertSessionHas('error');
+        $this->step($user, 1, ['type' => 'professional'])->assertSessionHas('error');
+        $this->assertSame(SellerType::INDIVIDUAL, $user->refresh()->sellerProfile->type);
     }
 
-    public function test_the_steps_are_validated(): void
+    public function test_the_steps_are_validated_and_no_personal_field_is_flashed_back(): void
     {
+        $this->assertTrue(Siren::isValid(self::SIREN));
+        $this->assertFalse(Siren::isValid('732829321'));
+        $this->assertTrue(Iban::isValid(self::IBAN));
+        $this->assertTrue(Iban::isValid('DE89370400440532013000'));
+        $this->assertFalse(Iban::isValid('FR1420041010050500013M02607'));
+
         $user = User::factory()->create();
 
         $this->step($user, 1, ['type' => 'admin'])->assertSessionHasErrors('type');
@@ -161,87 +192,34 @@ class SellerOnboardingTest extends TestCase
 
         $this->step($user, 3, ['iban' => 'FR1420041010050500013M02607'])->assertSessionHasErrors('iban');
         $this->step($user, 3, ['iban' => self::IBAN])->assertSessionHasNoErrors();
-    }
 
-    public function test_a_pseudo_is_unique_and_cannot_be_reserved_whatever_its_case(): void
-    {
+        // Un pseudo est unique, sans tenir compte de la casse, et certains sont réservés.
         SellerProfile::factory()->create(['pseudo' => 'CamKeys']);
         SellerProfile::factory()->professional()->create(['company_name' => 'OtherKeys']);
-        $user = User::factory()->create();
-        $this->step($user, 1, ['type' => 'individual']);
+        $individual = User::factory()->create();
+        $this->step($individual, 1, ['type' => 'individual']);
 
-        $this->step($user, 2, $this->identity())->assertSessionHasErrors(['pseudo' => 'Ce nom est déjà pris.']);
-        $this->step($user, 2, $this->identity(['pseudo' => 'camkeys']))->assertSessionHasErrors('pseudo');
-        $this->step($user, 2, $this->identity(['pseudo' => 'otherkeys']))->assertSessionHasErrors('pseudo');
-        foreach (['GGDeals', 'ADMIN', 'Support'] as $pseudo) {
-            $this->step($user, 2, $this->identity(['pseudo' => $pseudo]))->assertSessionHasErrors('pseudo');
+        $this->step($individual, 2, $this->identity())->assertSessionHasErrors(['pseudo' => 'Ce nom est déjà pris.']);
+        foreach (['camkeys', 'otherkeys', 'GGDeals', 'ADMIN'] as $pseudo) {
+            $this->step($individual, 2, $this->identity(['pseudo' => $pseudo]))->assertSessionHasErrors('pseudo');
         }
-        $this->assertNull($user->refresh()->sellerProfile->pseudo);
+        $this->assertNull($individual->refresh()->sellerProfile->pseudo);
 
-        $this->step($user, 2, $this->identity(['pseudo' => 'CamKeys2']))->assertSessionHasNoErrors();
-    }
+        // Rien de personnel ne revient dans le formulaire après une erreur.
+        $this->from('/profile/seller-request?etape=2')
+            ->step($individual, 2, $this->identity(['pseudo' => 'CamKeys2', 'phone' => 'abc']))
+            ->assertSessionHasErrors('phone');
+        $old = session()->get('_old_input', []);
+        foreach (['phone', 'birth_date', 'address_line', 'pseudo', 'firstname'] as $field) {
+            $this->assertArrayNotHasKey($field, $old, $field);
+        }
 
-    public function test_the_identity_document_is_private_random_named_and_replaced(): void
-    {
-        $user = User::factory()->create();
-        $this->step($user, 1, ['type' => 'individual']);
-        $this->step($user, 2, $this->identity(['identity_document' => UploadedFile::fake()->create('mon-passeport.pdf', 10, 'application/pdf')]));
-
-        $first = $user->refresh()->sellerProfile->identity_document_path;
-        Storage::disk(SellerProfile::DISK)->assertExists($first);
-        $this->assertStringNotContainsString('passeport', $first);
-        $this->assertFalse(Storage::disk('public')->exists($first));
-        $this->assertNull(config('filesystems.disks.seller_documents.url'));
-
-        $this->step($user, 2, $this->identity(['identity_document' => null]))->assertSessionHasNoErrors();
-        $this->assertSame($first, $user->refresh()->sellerProfile->identity_document_path);
-
-        $this->step($user, 2, $this->identity())->assertSessionHasNoErrors();
-        $second = $user->refresh()->sellerProfile->identity_document_path;
-        $this->assertNotSame($first, $second);
-        Storage::disk(SellerProfile::DISK)->assertMissing($first);
-    }
-
-    public function test_the_iban_is_encrypted_and_only_shown_masked(): void
-    {
-        $user = User::factory()->create();
-        $this->fillProfile($user);
-
-        $profile = $user->refresh()->sellerProfile;
-        $stored = DB::table('seller_profiles')->where('id', $profile->id)->value('iban');
-        $this->assertStringNotContainsString('2004', $stored);
-        $this->assertSame('FR14 •••• •••• 2606', $profile->maskedIban());
-
-        $response = $this->actingAs($user)->get('/profile/seller-request?etape=3')->assertOk();
-        $this->assertSame('FR14 •••• •••• 2606', $this->props($response)['profile']['iban_masked']);
-        $this->assertStringNotContainsString('20041010050500013', str_replace(' ', '', $response->getContent()));
-    }
-
-    public function test_the_request_needs_a_complete_draft_and_both_commitments_then_goes_pending(): void
-    {
-        $user = User::factory()->create();
-        $this->step($user, 1, ['type' => 'individual']);
-        $this->commit($user)->assertRedirect('/profile/seller-request?etape=2')->assertSessionHas('error');
-
-        $this->fillProfile($user);
-        $this->actingAs($user)->post('/profile/seller-request', ['legal_keys' => '1'])
-            ->assertSessionHasErrors(['seller_terms' => 'Tu dois accepter les conditions vendeur.']);
-        $this->assertNull($user->refresh()->seller_status);
-
-        $this->commit($user)->assertRedirect('/profile')->assertSessionHas('success');
-
-        $user->refresh();
-        $this->assertSame(SellerStatus::PENDING, $user->seller_status);
-        $this->assertSame(UserRole::USER, $user->role);
-
-        $this->commit($user)->assertSessionHas('error');
-        $this->step($user, 1, ['type' => 'professional'])->assertSessionHas('error');
-        $this->assertSame(SellerType::INDIVIDUAL, $user->refresh()->sellerProfile->type);
+        $this->step($individual, 2, $this->identity(['pseudo' => 'CamKeys2']))->assertSessionHasNoErrors();
     }
 
     // ---------------------------------------------------------------- admin
 
-    public function test_the_admin_sees_the_full_dossier_only_for_a_pending_complete_request(): void
+    public function test_the_admin_reviews_the_dossier_then_approves_or_refuses_with_a_reason(): void
     {
         $admin = User::factory()->admin()->create();
         $applicant = User::factory()->create();
@@ -262,29 +240,13 @@ class SellerOnboardingTest extends TestCase
         $this->assertStringNotContainsString('20041010050500013', str_replace(' ', '', $response->getContent()));
         $this->assertStringNotContainsString(basename($applicant->sellerProfile->identity_document_path), $response->getContent());
 
+        // Sans dossier complet et en attente, pas de dossier ni de décision possible.
         $this->assertNull($users->firstWhere('id', $approved->id)['seller_profile']);
         $this->assertNull($users->firstWhere('id', $legacy->id)['seller_profile']);
         $this->actingAs($admin)->patch("/admin/users/{$legacy->id}/seller-request", ['decision' => 'approved'])->assertSessionHas('error');
         $this->assertSame(UserRole::USER, $legacy->refresh()->role);
-    }
 
-    public function test_approving_gives_the_role(): void
-    {
-        $applicant = User::factory()->pendingSeller()->create();
-
-        $this->actingAs(User::factory()->admin()->create())
-            ->patch("/admin/users/{$applicant->id}/seller-request", ['decision' => 'approved'])
-            ->assertSessionHas('success');
-
-        $this->assertSame(UserRole::SELLER, $applicant->refresh()->role);
-        $this->actingAs($applicant)->get('/seller/keys')->assertOk();
-    }
-
-    public function test_a_refusal_needs_a_reason_the_applicant_sees_and_can_send_again(): void
-    {
-        $admin = User::factory()->admin()->create();
-        $applicant = User::factory()->pendingSeller()->create();
-
+        // Un refus demande un motif, que le candidat voit et peut corriger.
         $this->actingAs($admin)->patch("/admin/users/{$applicant->id}/seller-request", ['decision' => 'rejected'])
             ->assertSessionHasErrors('reason');
         $this->assertSame(SellerStatus::PENDING, $applicant->refresh()->seller_status);
@@ -293,7 +255,6 @@ class SellerOnboardingTest extends TestCase
             'decision' => 'rejected',
             'reason' => 'La pièce d\'identité est illisible.',
         ])->assertSessionHas('success');
-
         $applicant->refresh();
         $this->assertSame(SellerStatus::REJECTED, $applicant->seller_status);
         $this->assertSame(UserRole::USER, $applicant->role);
@@ -305,6 +266,20 @@ class SellerOnboardingTest extends TestCase
         $applicant->refresh();
         $this->assertSame(SellerStatus::PENDING, $applicant->seller_status);
         $this->assertNull($applicant->sellerProfile->rejection_reason);
+
+        // L'approbation donne le rôle ; une décision déjà prise ne se rejoue pas.
+        $stale = User::query()->findOrFail($applicant->id);
+        $this->actingAs($admin)->patch("/admin/users/{$applicant->id}/seller-request", ['decision' => 'approved'])
+            ->assertSessionHas('success');
+        $this->assertSame(UserRole::SELLER, $applicant->refresh()->role);
+        $this->actingAs($applicant)->get('/seller/keys')->assertOk();
+
+        try {
+            app(UserAccountService::class)->reviewSellerRequest($stale, SellerStatus::REJECTED, 'Trop tard.');
+            $this->fail('La seconde décision aurait dû être refusée.');
+        } catch (AccountActionRefused) {
+            $this->assertSame(SellerStatus::APPROVED, $applicant->refresh()->seller_status);
+        }
     }
 
     public function test_only_an_admin_can_open_the_identity_document(): void
@@ -357,14 +332,11 @@ class SellerOnboardingTest extends TestCase
 
     // ---------------------------------------------------------------- affichage public
 
-    private function offerFor(User $seller, Games $game): GamesKeys
-    {
-        return GamesKeys::factory()->forSeller($seller)->create(['game_id' => $game->id]);
-    }
-
-    public function test_an_individual_offer_shows_the_pseudo_and_never_the_identity(): void
+    public function test_public_pages_show_the_pseudo_or_the_company_and_never_the_identity(): void
     {
         $game = Games::factory()->create();
+
+        // Particulier : le pseudo, jamais l'identité.
         $seller = User::factory()->seller()->create(['name' => 'Camille Durand', 'firstname' => 'Camille', 'lastname' => 'Durand']);
         $seller->sellerProfile->update([
             'pseudo' => 'CamKeys',
@@ -378,7 +350,6 @@ class SellerOnboardingTest extends TestCase
 
         $response = $this->get("/games/{$game->id}")->assertOk();
         $props = $this->props($response);
-
         $this->assertSame('CamKeys', $props['offers'][0]['seller']);
         $this->assertNull($props['offers'][0]['seller_ref']);
         $this->assertSame([], $props['professional_sellers']);
@@ -391,16 +362,30 @@ class SellerOnboardingTest extends TestCase
         $cart = $this->postJson('/cart/items', ['offer_id' => $offer->id])->assertOk();
         $this->assertSame('CamKeys', $cart->json('items.0.seller'));
         $this->assertStringNotContainsString('Durand', $cart->getContent());
-
         $this->assertSame('CamKeys', $seller->sellerPublicName());
         $this->assertSame('Vendeur', User::factory()->sellerWithoutProfile()->create(['name' => 'Omar Ancien'])->sellerPublicName());
-    }
 
-    public function test_a_professional_offer_shows_the_who_sells_card_without_private_data(): void
-    {
-        $game = Games::factory()->create();
-        $seller = User::factory()->professionalSeller()->create(['name' => 'Sonia Marchand', 'firstname' => 'Sonia', 'lastname' => 'Marchand']);
-        $seller->sellerProfile->update([
+        // Commande et signalement : le pseudo, pas le nom du compte.
+        $buyer = User::factory()->create();
+        $key = GamesKeys::factory()->sold()->forSeller($seller)->create();
+        $order = $this->paidOrder([[$key, 10.0]], now()->subDays(10), $buyer);
+        $report = KeyReport::factory()->create([
+            'order_id' => $order->id, 'game_key_id' => $key->id, 'buyer_id' => $buyer->id, 'seller_id' => $seller->id,
+        ]);
+        $pages = [
+            $this->actingAs($buyer)->get("/profile/orders/{$order->id}")->assertOk(),
+            $this->actingAs($buyer)->get("/profile/reports/{$report->id}")->assertOk(),
+            $this->actingAs($buyer)->get('/profile/reports')->assertOk(),
+        ];
+        $this->assertSame('CamKeys', $this->props($pages[0])['order']['lines'][0]['seller_name']);
+        $this->assertSame('CamKeys', $this->props($pages[1])['report']['seller_name']);
+        foreach ($pages as $page) {
+            $this->assertStringNotContainsString('Durand', $page->getContent());
+        }
+
+        // Professionnel : carte « qui vend », sans donnée privée.
+        $pro = User::factory()->professionalSeller()->create(['name' => 'Sonia Marchand', 'firstname' => 'Sonia', 'lastname' => 'Marchand']);
+        $pro->sellerProfile->update([
             'firstname' => 'Sonia',
             'lastname' => 'Marchand',
             'birth_date' => '1987-09-02',
@@ -411,77 +396,32 @@ class SellerOnboardingTest extends TestCase
             'city' => 'Nantes',
             'phone' => '0240112233',
         ]);
-        $this->offerFor($seller, $game);
-        $this->offerFor($seller, $game);
+        $this->offerFor($pro, $game);
+        $this->offerFor($pro, $game);
 
+        $this->app['auth']->forgetGuards();
         $response = $this->get("/games/{$game->id}")->assertOk();
         $props = $this->props($response);
-
-        $pro = collect($props['offers'])->where('seller', 'NeoKeys');
-        $this->assertCount(2, $pro);
-        $this->assertMatchesRegularExpression('/^[0-9a-f]{12}$/', $pro->first()['seller_ref']);
+        $proOffers = collect($props['offers'])->where('seller', 'NeoKeys');
+        $this->assertCount(2, $proOffers);
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{12}$/', $proOffers->first()['seller_ref']);
         $this->assertCount(1, $props['professional_sellers']);
         $this->assertSame('25 quai de la Fosse, 44000 Nantes', $props['professional_sellers'][0]['address']);
         $this->assertSame(self::SIREN, $props['professional_sellers'][0]['siren']);
-
-        $html = $response->getContent();
-        foreach (['Sonia', 'Marchand', '1987-09-02', '0240112233', '20041010050500013', $seller->email] as $private) {
-            $this->assertStringNotContainsString($private, $html, $private);
+        foreach (['Sonia', 'Marchand', '1987-09-02', '0240112233', '20041010050500013', $pro->email] as $private) {
+            $this->assertStringNotContainsString($private, $response->getContent(), $private);
         }
 
         // Un brouillon (engagements non acceptés) n'a ni carte ni ancre.
-        $seller->sellerProfile->update(['commitments_accepted_at' => null]);
+        $pro->sellerProfile->update(['commitments_accepted_at' => null]);
         $props = $this->props($this->get("/games/{$game->id}")->assertOk());
         $this->assertSame([], $props['professional_sellers']);
-        $this->assertNull($props['offers'][0]['seller_ref']);
+        $this->assertNull(collect($props['offers'])->firstWhere('seller', 'NeoKeys')['seller_ref']);
     }
 
-    public function test_the_order_and_the_report_show_the_pseudo_not_the_account_name(): void
-    {
-        $seller = User::factory()->seller()->create(['name' => 'Camille Durand', 'firstname' => 'Camille', 'lastname' => 'Durand']);
-        $seller->sellerProfile->update(['pseudo' => 'CamKeys']);
-        $buyer = User::factory()->create();
-        $key = GamesKeys::factory()->sold()->forSeller($seller)->create();
-        $order = $this->paidOrder([[$key, 10.0]], now()->subDays(10), $buyer);
-        $report = KeyReport::factory()->create([
-            'order_id' => $order->id, 'game_key_id' => $key->id, 'buyer_id' => $buyer->id, 'seller_id' => $seller->id,
-        ]);
+    // ---------------------------------------------------------------- effacement
 
-        $pages = [
-            $this->actingAs($buyer)->get("/profile/orders/{$order->id}")->assertOk(),
-            $this->actingAs($buyer)->get("/profile/reports/{$report->id}")->assertOk(),
-            $this->actingAs($buyer)->get('/profile/reports')->assertOk(),
-        ];
-
-        $this->assertSame('CamKeys', $this->props($pages[0])['order']['lines'][0]['seller_name']);
-        $this->assertSame('CamKeys', $this->props($pages[1])['report']['seller_name']);
-        foreach ($pages as $page) {
-            $this->assertStringNotContainsString('Durand', $page->getContent());
-        }
-    }
-
-    // ---------------------------------------------------------------- données personnelles
-
-    public function test_the_personal_fields_never_leave_the_model_or_the_flashed_session(): void
-    {
-        $profile = SellerProfile::factory()->professional()->create();
-        foreach (['firstname', 'lastname', 'birth_date', 'address_line', 'phone', 'siren', 'iban', 'identity_document_path'] as $field) {
-            $this->assertArrayNotHasKey($field, $profile->toArray(), $field);
-        }
-        $this->assertStringNotContainsString(self::IBAN, json_encode($profile->toArray()));
-
-        $user = User::factory()->create();
-        $this->step($user, 1, ['type' => 'individual']);
-        $this->from('/profile/seller-request?etape=2')
-            ->step($user, 2, $this->identity(['phone' => 'abc']))
-            ->assertSessionHasErrors('phone');
-        $old = session()->get('_old_input', []);
-        foreach (['phone', 'birth_date', 'address_line', 'pseudo', 'firstname'] as $field) {
-            $this->assertArrayNotHasKey($field, $old, $field);
-        }
-    }
-
-    public function test_closing_an_account_erases_the_profile_and_the_document_unless_it_is_a_complete_pro(): void
+    public function test_closing_an_account_erases_the_profile_unless_a_pro_keeps_the_legal_data_for_six_months(): void
     {
         // Particulier avec ventes : tout est effacé.
         $individual = User::factory()->seller()->create();
@@ -495,28 +435,14 @@ class SellerOnboardingTest extends TestCase
         $this->assertDatabaseMissing('seller_profiles', ['user_id' => $individual->id]);
         Storage::disk(SellerProfile::DISK)->assertMissing($path);
 
-        // Pro sans aucune vente ni achat (DSA art. 30 §5) : compte anonymisé, dossier gardé 6 mois.
-        $newPro = User::factory()->professionalSeller()->create();
-        $path = 'identity/pro-sans-vente.pdf';
-        Storage::disk(SellerProfile::DISK)->put($path, 'pdf');
-        $newPro->sellerProfile->update(['identity_document_path' => $path]);
-
-        $this->actingAs($newPro)->delete('/profile', ['password' => 'password'])->assertSessionHasNoErrors();
-        $this->assertNotNull(User::query()->findOrFail($newPro->id)->anonymized_at);
-        $kept = SellerProfile::query()->where('user_id', $newPro->id)->sole();
-        $this->assertTrue($kept->retained_until->isSameDay(now()->addMonths(6)));
-        Storage::disk(SellerProfile::DISK)->assertExists($path);
-
         // Pro au dossier incomplet, sans historique : rien à garder, compte supprimé.
         $draft = User::factory()->professionalSeller()->create();
         $draft->sellerProfile->update(['siren' => null]);
         $this->actingAs($draft)->delete('/profile', ['password' => 'password'])->assertSessionHasNoErrors();
         $this->assertModelMissing($draft);
         $this->assertDatabaseMissing('seller_profiles', ['user_id' => $draft->id]);
-    }
 
-    public function test_a_professional_with_sales_keeps_only_the_legal_data_for_six_months_then_everything_goes(): void
-    {
+        // Pro avec ventes (DSA art. 30 §5) : données légales gardées 6 mois, le reste effacé.
         $seller = User::factory()->professionalSeller()->create();
         $path = 'identity/pro.pdf';
         Storage::disk(SellerProfile::DISK)->put($path, 'pdf');

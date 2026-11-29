@@ -11,7 +11,7 @@ class SharedPropsTest extends TestCase
 {
     use BuildsSales, RefreshDatabase;
 
-    public function test_auth_user_is_a_white_list(): void
+    public function test_shared_props_expose_a_white_listed_user_and_always_a_flash(): void
     {
         $user = User::factory()->seller()->create();
 
@@ -23,10 +23,8 @@ class SharedPropsTest extends TestCase
         );
         $this->assertSame('seller', $auth['role']);
         $this->assertSame('approved', $auth['seller_status']);
-    }
 
-    public function test_auth_user_is_null_for_guests_and_flash_is_always_present(): void
-    {
+        $this->app['auth']->forgetGuards();
         $props = $this->props($this->get('/login'));
 
         $this->assertNull($props['auth']['user']);

@@ -27,7 +27,7 @@ class SellerKeysTest extends TestCase
         ];
     }
 
-    public function test_a_seller_adds_a_key_on_their_own_account_and_cannot_force_status_or_owner(): void
+    public function test_a_seller_adds_a_key_on_their_own_account_and_duplicates_and_invalid_payloads_are_refused(): void
     {
         $seller = User::factory()->seller()->create();
         $other = User::factory()->seller()->create();
@@ -46,12 +46,8 @@ class SellerKeysTest extends TestCase
         $this->assertSame('19.99', $key->price);
         $this->assertSame(10, $key->promotion);
         $this->assertSame(Launcher::GOG, $key->launcher);
-    }
 
-    public function test_a_code_already_on_the_platform_is_refused_after_normalization(): void
-    {
         GamesKeys::factory()->create(['code' => 'ABCD-1234']);
-        $seller = User::factory()->seller()->create();
 
         foreach (['abcd-1234', '  Abcd-1234  ', 'ABCD1234'] as $code) {
             $this->actingAs($seller)
@@ -59,12 +55,7 @@ class SellerKeysTest extends TestCase
                 ->assertSessionHasErrors(['code' => 'Cette clé est déjà présente sur la plateforme.']);
         }
 
-        $this->assertSame(1, GamesKeys::query()->count());
-    }
-
-    public function test_the_key_payload_is_validated(): void
-    {
-        $seller = User::factory()->seller()->create();
+        $this->assertSame(2, GamesKeys::query()->count());
 
         foreach ([['price' => 0], ['code' => ''], ['code' => ['AAAA']]] as $invalid) {
             $this->actingAs($seller)
@@ -83,10 +74,10 @@ class SellerKeysTest extends TestCase
             ->post('/seller/keys', $this->validKey(['price' => 0.60, 'promotion' => 20]))
             ->assertSessionHasErrors('price');
 
-        $this->assertSame(0, GamesKeys::query()->count());
+        $this->assertSame(2, GamesKeys::query()->count());
     }
 
-    public function test_the_list_only_contains_the_keys_of_the_seller_without_any_code_and_can_be_filtered(): void
+    public function test_the_list_and_the_game_search_never_leak_other_keys_or_codes(): void
     {
         $seller = User::factory()->seller()->create();
         $game = Games::factory()->create(['name' => 'Hades']);
@@ -111,9 +102,16 @@ class SellerKeysTest extends TestCase
 
         $props = $this->props($this->actingAs($seller)->get('/seller/keys?status=sold'));
         $this->assertSame([$sold->id], array_column($props['keys']['data'], 'id'));
+
+        foreach (range(1, 12) as $index) {
+            Games::factory()->create(['name' => sprintf('Quake %02d', $index)]);
+        }
+
+        $this->actingAs($seller)->getJson('/seller/games/search?q=quake')->assertOk()->assertJsonCount(10);
+        $this->actingAs($seller)->getJson('/seller/games/search?q='.urlencode('%'))->assertOk()->assertExactJson([]);
     }
 
-    public function test_an_available_key_can_be_updated_and_withdrawn(): void
+    public function test_an_available_key_can_be_updated_and_withdrawn_but_reserved_sold_or_ordered_keys_are_locked(): void
     {
         $seller = User::factory()->seller()->create();
         $key = GamesKeys::factory()->forSeller($seller)->create(['promotion' => 15]);
@@ -128,11 +126,7 @@ class SellerKeysTest extends TestCase
 
         $this->actingAs($seller)->delete("/seller/keys/{$key->id}")->assertSessionHas('success');
         $this->assertModelMissing($key);
-    }
 
-    public function test_reserved_sold_or_ordered_keys_are_locked(): void
-    {
-        $seller = User::factory()->seller()->create();
         $ordered = GamesKeys::factory()->forSeller($seller)->create(['price' => 20]);
         $order = $this->pendingOrder([[$ordered, 5]]);
         $locked = [
@@ -153,7 +147,7 @@ class SellerKeysTest extends TestCase
         $this->assertDatabaseHas('products_orders', ['order_id' => $order->id, 'game_key_id' => $ordered->id]);
     }
 
-    public function test_keys_of_another_seller_or_of_the_stock_cannot_be_touched_even_by_an_admin(): void
+    public function test_foreign_keys_the_stock_and_admins_are_forbidden_and_pages_forbid_framing(): void
     {
         $seller = User::factory()->seller()->create();
         $foreign = GamesKeys::factory()->forSeller(User::factory()->seller()->create())->create(['price' => 20]);
@@ -168,25 +162,11 @@ class SellerKeysTest extends TestCase
         $this->actingAs(User::factory()->admin()->create())
             ->patch("/seller/keys/{$foreign->id}", ['price' => 1])
             ->assertForbidden();
-    }
 
-    public function test_the_game_search_returns_ten_results_at_most_and_takes_percent_literally(): void
-    {
-        foreach (range(1, 12) as $index) {
-            Games::factory()->create(['name' => sprintf('Quake %02d', $index)]);
-        }
-        $seller = User::factory()->seller()->create();
-
-        $this->actingAs($seller)->getJson('/seller/games/search?q=quake')->assertOk()->assertJsonCount(10);
-        $this->actingAs($seller)->getJson('/seller/games/search?q='.urlencode('%'))->assertOk()->assertExactJson([]);
-    }
-
-    public function test_an_admin_cannot_sell_and_every_page_forbids_framing(): void
-    {
         $admin = User::factory()->admin()->create();
 
         $this->actingAs($admin)->post('/seller/keys', $this->validKey())->assertForbidden();
-        $this->assertSame(0, GamesKeys::query()->count());
+        $this->assertSame(2, GamesKeys::query()->count());
 
         $response = $this->actingAs($admin)->get('/admin');
         $this->assertSame('DENY', $response->headers->get('X-Frame-Options'));

@@ -47,6 +47,16 @@ return [
             'report' => false,
         ],
 
+        // Pièces d'identité des vendeurs : ni `url`, ni lien public, ni
+        // `serve`. Seule la route réservée aux admins les lit.
+        'seller_documents' => [
+            'driver' => 'local',
+            'root' => env('SELLER_DOCUMENTS_PATH', storage_path('app/private/seller-documents')),
+            'visibility' => 'private',
+            'throw' => false,
+            'report' => false,
+        ],
+
         // Captures des signalements : hors du dossier public, servies par une route protégée.
         'key_reports' => [
             'driver' => 'local',

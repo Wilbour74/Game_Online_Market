@@ -46,7 +46,7 @@ class OrderController extends Controller
     {
         Gate::authorize('view', $order);
 
-        $order->load(['gameKeys.game', 'gameKeys.user', 'gameKeys.keyReport']);
+        $order->load(['gameKeys.game', 'gameKeys.user:id,role,anonymized_at', 'gameKeys.user.sellerProfile:id,user_id,type,pseudo,company_name', 'gameKeys.keyReport']);
 
         $guaranteeEndsAt = $reports->deadline($order);
 
@@ -121,7 +121,7 @@ class OrderController extends Controller
             ->groupBy('user_id')
             ->map(fn ($keys, int $sellerId): array => [
                 'seller_id' => $sellerId,
-                'seller_name' => $keys->first()->user->name,
+                'seller_name' => $keys->first()->user->sellerPublicName(),
                 'games' => $keys->map(fn (GamesKeys $key): string => $key->game->name)->unique()->values()->all(),
                 'state' => $state,
                 'opens_at' => $window['opens_at']->toIso8601String(),

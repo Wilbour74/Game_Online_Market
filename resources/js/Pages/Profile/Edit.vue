@@ -15,6 +15,10 @@ defineProps({
     status: {
         type: String,
     },
+    seller_rejection_reason: {
+        type: String,
+        default: null,
+    },
     // Null pour un simple acheteur : le réglage n'existe que pour les vendeurs.
     saleEmailsEnabled: {
         type: Boolean,
@@ -35,7 +39,7 @@ defineProps({
             />
         </Panel>
 
-        <SellerRequestCard />
+        <SellerRequestCard :rejection-reason="seller_rejection_reason" />
 
         <Panel v-if="saleEmailsEnabled !== null">
             <SaleNotificationsForm

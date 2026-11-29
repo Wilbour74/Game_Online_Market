@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\SellerProfile;
 use Illuminate\Database\QueryException;
 use Sentry\Event;
 use Sentry\EventHint;
@@ -10,11 +11,19 @@ use Sentry\Stacktrace;
 /**
  * Filet de sécurité : un code de clé ne part jamais dans un rapport d'erreur,
  * ni par les données de la requête, ni par les arguments de la pile d'appels,
- * ni par les valeurs reprises dans un message SQL.
+ * ni par les valeurs reprises dans un message SQL. Il en va de même des données
+ * d'un vendeur (identité, adresse, téléphone, IBAN, SIREN, pièce d'identité).
  */
 final class SentryEventScrubber
 {
-    private const SENSITIVE_KEYS = ['code', 'code_hash', 'x-xsrf-token', 'x-csrf-token'];
+    private const SENSITIVE_KEYS = [
+        'code', 'code_hash', 'x-xsrf-token', 'x-csrf-token',
+        'firstname', 'lastname',
+        ...SellerProfile::PERSONAL_FIELDS,
+    ];
+
+    /** Un IBAN écrit en clair dans un message : pays, clé, puis blocs de 4 caractères. */
+    private const IBAN_PATTERN = '/\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,3})?\b/';
 
     private const MASK = '[masqué]';
 
@@ -55,6 +64,7 @@ final class SentryEventScrubber
      */
     private static function withoutSqlValues(string $message, string $sql): string
     {
+        $message = (string) preg_replace(self::IBAN_PATTERN, self::MASK, $message);
         $message = (string) preg_replace("/Duplicate entry '.*?' for key/s", "Duplicate entry '".self::MASK."' for key", $message);
 
         return (string) preg_replace_callback('/\bSQL: .*$/s', fn (): string => "SQL: {$sql})", $message);

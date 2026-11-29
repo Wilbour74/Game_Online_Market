@@ -6,12 +6,31 @@ use App\Models\GamesKeys;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Http\Exceptions\HttpResponseException;
 
 class StoreGameKeyRequest extends FormRequest
 {
     use GameKeyOfferRules;
 
     public const DUPLICATE_MESSAGE = 'Cette clé est déjà présente sur la plateforme.';
+
+    public const INCOMPLETE_PROFILE_MESSAGE = 'Complète ton profil vendeur avant d\'ajouter une clé.';
+
+    /**
+     * Un vendeur approuvé avant l'inscription vérifiée garde son rôle, mais ne
+     * peut plus ajouter de clé tant que son profil n'est pas complet.
+     */
+    public function authorize(): bool
+    {
+        return ! $this->user()->needsSellerProfile();
+    }
+
+    protected function failedAuthorization(): void
+    {
+        throw new HttpResponseException(
+            redirect()->route('profile.seller-request.create')->with('error', self::INCOMPLETE_PROFILE_MESSAGE),
+        );
+    }
 
     /**
      * @return array<string, ValidationRule|array<mixed>|string>

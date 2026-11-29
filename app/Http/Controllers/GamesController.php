@@ -3,12 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Enums\Launcher;
-use App\Enums\UserRole;
+use App\Enums\SellerType;
 use App\Http\Requests\CatalogRequest;
 use App\Http\Requests\GameShowRequest;
 use App\Models\Games;
 use App\Models\GamesKeys;
 use App\Models\GameType;
+use App\Models\SellerProfile;
 use App\Services\SellerReputation;
 use App\Services\ServiceFee;
 use Illuminate\Database\Eloquent\Builder;
@@ -71,7 +72,11 @@ class GamesController extends Controller
 
         $offers = $game->keys()
             ->cheapestOffers()
-            ->with('user:id,name,role')
+            // Colonnes publiques seulement : ni identité, ni IBAN, ni téléphone.
+            ->with([
+                'user:id,role,anonymized_at',
+                'user.sellerProfile:id,user_id,type,firstname,lastname,birth_date,pseudo,company_name,siren,contact_email,address_line,postal_code,city,phone,identity_document_path,iban,commitments_accepted_at',
+            ])
             ->get(['id', 'game_id', 'user_id', 'launcher', 'price', 'promotion']);
 
         // Les launchers demandés par le catalogue, s'il en reste au jeu : sans
@@ -92,6 +97,8 @@ class GamesController extends Controller
             ? $offers->count()
             : $offers->filter(fn (GamesKeys $key): bool => in_array($key->launcher, $requested, true))->count();
 
+        $sellers = $offers->map(fn (GamesKeys $key) => $key->user?->sellerProfile)->filter();
+
         // Note et ventes de tous les vendeurs de la fiche, en une requête.
         $reputations = $reputation->forSellers($offers->pluck('user_id'));
 
@@ -101,14 +108,14 @@ class GamesController extends Controller
 
             return [
                 'id' => $key->id,
-                'seller' => $key->user?->name ?? 'GGDeals',
+                'seller' => $key->user?->sellerPublicName() ?? 'GGDeals',
                 // Le stock ggdeals n'a pas de vendeur à noter.
                 'seller_reputation' => $key->user_id === null ? null : ($reputations[$key->user_id] ?? null),
                 'launcher' => $key->launcher->value,
                 'launcher_label' => $key->launcher->label(),
-                'seller_type' => $key->user === null
-                    ? 'Stock plateforme'
-                    : ($key->user->role->includes(UserRole::SELLER) ? 'Vendeur professionnel' : 'Particulier'),
+                'seller_type' => $this->sellerType($key),
+                // Renvoie à l'encart « Qui vend ? » d'un vendeur pro.
+                'seller_ref' => $this->showsSellerBox($key->user?->sellerProfile) ? $key->user->sellerProfile->publicRef() : null,
                 'price' => (float) $key->price,
                 'promotion' => $promotion,
                 'paid_price' => $paidPrice,
@@ -140,6 +147,7 @@ class GamesController extends Controller
                 ])->values(),
             ],
             'offers' => $offers,
+            'professional_sellers' => $this->professionalSellers($sellers),
             // Filtre du catalogue appliqué à la fiche, ou null sans filtre.
             'launcher_filter' => $requested === [] ? null : [
                 'launchers' => array_map(fn (Launcher $launcher): array => $launcher->toOption(), $requested),
@@ -147,6 +155,49 @@ class GamesController extends Controller
                 'clear_url' => route('games.show', $game),
             ],
         ]);
+    }
+
+    /**
+     * « Particulier » ou « Vendeur pro » : jamais l'identité. Un vendeur sans
+     * profil (inscrit avant la vérification) est présenté comme un particulier.
+     */
+    /** Un brouillon ou un pro non validé n'a pas d'encart : il serait vide ou faux. */
+    private function showsSellerBox(?SellerProfile $profile): bool
+    {
+        return $profile !== null && $profile->isProfessional() && $profile->isComplete();
+    }
+
+    private function sellerType(GamesKeys $key): string
+    {
+        if ($key->user === null) {
+            return 'Stock plateforme';
+        }
+
+        return ($key->user->sellerProfile?->type ?? SellerType::INDIVIDUAL)->label();
+    }
+
+    /**
+     * L'encart « Qui vend ? » : les coordonnées des seuls vendeurs pros qui ont
+     * une offre sur cette fiche, une fois chacun (obligation de l'article 30 du DSA).
+     *
+     * @param  \Illuminate\Support\Collection<int, SellerProfile>  $profiles
+     * @return list<array<string, int|string>>
+     */
+    private function professionalSellers($profiles): array
+    {
+        return $profiles
+            ->filter(fn (SellerProfile $profile): bool => $this->showsSellerBox($profile))
+            ->unique('id')
+            ->map(fn (SellerProfile $profile): array => [
+                'ref' => $profile->publicRef(),
+                'company_name' => $profile->company_name,
+                'address' => "{$profile->address_line}, {$profile->postal_code} {$profile->city}",
+                'siren' => $profile->siren,
+                'contact_email' => $profile->contact_email,
+                'commitment' => SellerProfile::COMMITMENT,
+            ])
+            ->values()
+            ->all();
     }
 
     /**

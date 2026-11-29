@@ -164,7 +164,8 @@ class GameCatalogTest extends TestCase
             'initial_price' => 59.99,
         ]);
         $game->types()->attach(GameType::factory()->create(['name' => 'Action'])->id);
-        $seller = User::factory()->seller()->create(['name' => 'NeoKeys']);
+        $seller = User::factory()->seller()->create(['name' => 'Sonia Marchand']);
+        $seller->sellerProfile->update(['pseudo' => 'NeoKeys']);
         $hiddenCode = 'NEVER-SHOW-THIS-KEY';
 
         GamesKeys::factory()->create(['game_id' => $game->id, 'price' => 24.99]);

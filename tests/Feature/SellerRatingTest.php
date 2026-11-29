@@ -232,6 +232,7 @@ class SellerRatingTest extends TestCase
     {
         $buyer = User::factory()->create();
         $seller = User::factory()->seller()->create(['name' => 'Victor Vendeur']);
+        $seller->sellerProfile->update(['pseudo' => 'VictorKeys']);
         $ratingState = fn (Order $order): array => $this->props($this->actingAs($buyer)->get("/profile/orders/{$order->id}")->assertOk())['order']['seller_ratings'][0];
 
         $locked = $ratingState($this->orderOf($buyer, [$seller], daysAgo: 1));
@@ -240,7 +241,8 @@ class SellerRatingTest extends TestCase
 
         $this->assertSame(['locked', 'open', 'closed'], [$locked['state'], $open['state'], $closed['state']]);
         $this->assertSame($seller->id, $open['seller_id']);
-        $this->assertSame('Victor Vendeur', $open['seller_name']);
+        // Le pseudo public, jamais le nom du compte.
+        $this->assertSame('VictorKeys', $open['seller_name']);
         $this->assertNull($open['rating']);
 
         $this->rate($buyer, Order::query()->latest('id')->skip(1)->firstOrFail(), $seller, ['rating' => 4, 'comment' => 'Bien']);

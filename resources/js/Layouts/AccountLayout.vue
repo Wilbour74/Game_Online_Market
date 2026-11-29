@@ -7,6 +7,7 @@ let initialLoad = true;
 <script setup>
 import FlashMessages from '@/Components/Account/FlashMessages.vue';
 import GgLogo from '@/Components/Account/GgLogo.vue';
+import SellerProfileBanner from '@/Components/Account/SellerProfileBanner.vue';
 import NotificationBell from '@/Components/Account/NotificationBell.vue';
 import { Link, usePage } from '@inertiajs/vue3';
 import { computed, onMounted, ref } from 'vue';
@@ -248,6 +249,8 @@ onMounted(() => {
                 class="min-w-0 scroll-mt-20 focus:outline-none"
             >
                 <FlashMessages class="sticky top-20 z-20 mb-4" />
+
+                <SellerProfileBanner class="mb-4" />
 
                 <div
                     class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"

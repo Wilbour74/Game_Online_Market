@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\SellerStatus;
 use App\Enums\UserRole;
 use App\Http\Requests\ProfileUpdateRequest;
 use App\Services\UserAccountService;
@@ -23,6 +24,10 @@ class ProfileController extends Controller
         return Inertia::render('Profile/Edit', [
             'mustVerifyEmail' => $request->user() instanceof MustVerifyEmail,
             'status' => session('status'),
+            // Motif du dernier refus d'une demande vendeur, montré au demandeur.
+            'seller_rejection_reason' => $request->user()->seller_status === SellerStatus::REJECTED
+                ? $request->user()->sellerProfile?->rejection_reason
+                : null,
             'saleEmailsEnabled' => $request->user()->hasRole(UserRole::SELLER)
                 ? $request->user()->sale_emails_enabled
                 : null,

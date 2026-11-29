@@ -41,7 +41,7 @@ class AdminManagementTest extends TestCase
         $this->assertSame('zoe', $props['filters']['search']);
         $this->assertSame(1, $props['pending_seller_requests']);
         $this->assertSame(
-            ['id', 'name', 'email', 'role', 'seller_status', 'suspended', 'anonymized', 'created_at'],
+            ['id', 'name', 'email', 'role', 'seller_status', 'suspended', 'anonymized', 'seller_profile', 'created_at'],
             array_keys($props['users']['data'][0]),
         );
         $this->assertFalse($props['users']['data'][0]['suspended']);

@@ -11,6 +11,7 @@ use App\Jobs\ImportGamesJob;
 use App\Models\Games;
 use App\Models\GamesKeys;
 use App\Models\Order;
+use App\Models\SellerProfile;
 use App\Models\User;
 use App\Services\RawgGameImporter;
 use App\Services\SteamAppIdResolver;
@@ -30,6 +31,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Sleep;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
@@ -43,6 +45,14 @@ use Throwable;
 class RawgSeedTest extends TestCase
 {
     use FakesSeedApis, RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // La seed de démo dépose des pièces d'identité fictives : pas sur le vrai disque.
+        Storage::fake(SellerProfile::DISK);
+    }
 
     public function test_the_seed_imports_then_prices_the_stock_then_creates_accounts_and_orders(): void
     {

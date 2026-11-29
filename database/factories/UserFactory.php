@@ -4,6 +4,7 @@ namespace Database\Factories;
 
 use App\Enums\SellerStatus;
 use App\Enums\UserRole;
+use App\Models\SellerProfile;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Facades\Hash;
@@ -48,12 +49,35 @@ class UserFactory extends Factory
         ]);
     }
 
+    /** Vendeur approuvé, avec un profil complet de particulier. */
     public function seller(): static
+    {
+        return $this->sellerWithoutProfile()
+            ->has(SellerProfile::factory(), 'sellerProfile');
+    }
+
+    public function professionalSeller(): static
+    {
+        return $this->sellerWithoutProfile()
+            ->has(SellerProfile::factory()->professional(), 'sellerProfile');
+    }
+
+    /** Vendeur approuvé avant l'inscription vérifiée : aucun profil. */
+    public function sellerWithoutProfile(): static
     {
         return $this->state(fn (array $attributes) => [
             'role' => UserRole::SELLER,
             'seller_status' => SellerStatus::APPROVED,
         ]);
+    }
+
+    /** Demande envoyée, avec un dossier complet. */
+    public function pendingSeller(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'seller_status' => SellerStatus::PENDING,
+            'seller_requested_at' => now(),
+        ])->has(SellerProfile::factory(), 'sellerProfile');
     }
 
     public function admin(): static

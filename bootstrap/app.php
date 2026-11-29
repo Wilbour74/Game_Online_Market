@@ -5,6 +5,7 @@ use App\Http\Middleware\AuthenticateSession;
 use App\Http\Middleware\EnsureAccountIsActive;
 use App\Http\Middleware\EnsureUserHasRole;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Models\SellerProfile;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -46,6 +47,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // Les formulaires Inertia gardent leur saisie côté navigateur : rien ne
         // sert à remettre en session un code de clé ou une identité, qui y
         // survivrait à la fermeture du compte (session invité sans user_id).
-        $exceptions->dontFlash(['code', 'email', 'firstname', 'lastname']);
+        $exceptions->dontFlash([
+            'code', 'email', 'firstname', 'lastname',
+            ...SellerProfile::PERSONAL_FIELDS,
+        ]);
         $exceptions->respond(new ErrorPage);
     })->create();

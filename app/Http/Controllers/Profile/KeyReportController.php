@@ -31,7 +31,7 @@ class KeyReportController extends Controller
     {
         $query = KeyReport::query()
             ->whereBelongsTo($request->user(), 'buyer')
-            ->with(['gameKey.game', 'seller'])
+            ->with(['gameKey.game', 'seller.sellerProfile'])
             ->latest()
             ->orderByDesc('id');
 
@@ -73,7 +73,7 @@ class KeyReportController extends Controller
                 ->with('error', $this->refusalMessage($reports, $order));
         }
 
-        $gameKey->load('game');
+        $gameKey->load(['game', 'user.sellerProfile']);
 
         return Inertia::render('Profile/Reports/Create', [
             'order' => ['id' => $order->id, 'url' => route('profile.orders.show', $order)],
@@ -122,7 +122,7 @@ class KeyReportController extends Controller
     {
         Gate::authorize('view', $report);
 
-        $report->load(['gameKey.game', 'seller', 'messages.author']);
+        $report->load(['gameKey.game', 'seller.sellerProfile', 'messages.author']);
 
         return Inertia::render('Profile/Reports/Show', [
             'report' => [

@@ -18,7 +18,7 @@ class SharedPropsTest extends TestCase
         $auth = $this->props($this->actingAs($user)->get('/profile'))['auth']['user'];
 
         $this->assertSame(
-            ['id', 'name', 'firstname', 'lastname', 'email', 'email_verified_at', 'role', 'seller_status'],
+            ['id', 'name', 'firstname', 'lastname', 'email', 'email_verified_at', 'role', 'seller_status', 'needs_seller_profile'],
             array_keys($auth),
         );
         $this->assertSame('seller', $auth['role']);

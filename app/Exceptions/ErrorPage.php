@@ -38,9 +38,15 @@ class ErrorPage
             return $response;
         }
 
-        return Inertia::render('Error', ['status' => $status])
+        $page = Inertia::render('Error', ['status' => $status])
             ->toResponse($request)
             ->setStatusCode($status);
+
+        if ($response->headers->has('Allow')) {
+            $page->headers->set('Allow', $response->headers->get('Allow'));
+        }
+
+        return $page;
     }
 
     /**

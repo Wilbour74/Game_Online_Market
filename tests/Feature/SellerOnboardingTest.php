@@ -481,7 +481,7 @@ class SellerOnboardingTest extends TestCase
         }
     }
 
-    public function test_closing_an_account_erases_the_profile_and_the_document_unless_a_pro_has_sales(): void
+    public function test_closing_an_account_erases_the_profile_and_the_document_unless_it_is_a_complete_pro(): void
     {
         // Particulier avec ventes : tout est effacé.
         $individual = User::factory()->seller()->create();
@@ -495,22 +495,24 @@ class SellerOnboardingTest extends TestCase
         $this->assertDatabaseMissing('seller_profiles', ['user_id' => $individual->id]);
         Storage::disk(SellerProfile::DISK)->assertMissing($path);
 
-        // Pro sans vente, avec achats : compte anonymisé, profil effacé.
-        $buyerPro = User::factory()->professionalSeller()->create();
-        $path = 'identity/pro-acheteur.pdf';
+        // Pro sans aucune vente ni achat (DSA art. 30 §5) : compte anonymisé, dossier gardé 6 mois.
+        $newPro = User::factory()->professionalSeller()->create();
+        $path = 'identity/pro-sans-vente.pdf';
         Storage::disk(SellerProfile::DISK)->put($path, 'pdf');
-        $buyerPro->sellerProfile->update(['identity_document_path' => $path]);
-        $this->paidOrder([[GamesKeys::factory()->sold()->create(), 25]], buyer: $buyerPro);
+        $newPro->sellerProfile->update(['identity_document_path' => $path]);
 
-        $this->actingAs($buyerPro)->delete('/profile', ['password' => 'password'])->assertSessionHasNoErrors();
-        $this->assertDatabaseMissing('seller_profiles', ['user_id' => $buyerPro->id]);
-        Storage::disk(SellerProfile::DISK)->assertMissing($path);
+        $this->actingAs($newPro)->delete('/profile', ['password' => 'password'])->assertSessionHasNoErrors();
+        $this->assertNotNull(User::query()->findOrFail($newPro->id)->anonymized_at);
+        $kept = SellerProfile::query()->where('user_id', $newPro->id)->sole();
+        $this->assertTrue($kept->retained_until->isSameDay(now()->addMonths(6)));
+        Storage::disk(SellerProfile::DISK)->assertExists($path);
 
-        // Pro sans historique : compte supprimé.
-        $clean = User::factory()->professionalSeller()->create();
-        $this->actingAs($clean)->delete('/profile', ['password' => 'password'])->assertSessionHasNoErrors();
-        $this->assertModelMissing($clean);
-        $this->assertDatabaseMissing('seller_profiles', ['user_id' => $clean->id]);
+        // Pro au dossier incomplet, sans historique : rien à garder, compte supprimé.
+        $draft = User::factory()->professionalSeller()->create();
+        $draft->sellerProfile->update(['siren' => null]);
+        $this->actingAs($draft)->delete('/profile', ['password' => 'password'])->assertSessionHasNoErrors();
+        $this->assertModelMissing($draft);
+        $this->assertDatabaseMissing('seller_profiles', ['user_id' => $draft->id]);
     }
 
     public function test_a_professional_with_sales_keeps_only_the_legal_data_for_six_months_then_everything_goes(): void

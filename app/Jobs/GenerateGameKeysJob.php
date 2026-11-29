@@ -55,9 +55,26 @@ class GenerateGameKeysJob implements ShouldBeUnique, ShouldQueue
             return;
         }
 
-        $keyCount = DB::transaction(function () use ($game, $priceData): int {
-            // Prix CheapShark sans majoration : le catalogue le compare aux offres.
-            $game->forceFill(['initial_price' => $priceData['price']])->save();
+        $keyCount = self::stock($game, $priceData['price']);
+
+        Log::info('Generated demo game keys with CheapShark-based prices.', [
+            'game_id' => $game->id,
+            'steam_app_id' => $game->steam_id,
+            'key_count' => $keyCount,
+            'base_price' => $priceData['price'],
+            'price_with_margin' => round($priceData['price'] * 1.10, 2),
+        ]);
+    }
+
+    /**
+     * Crée ou met à jour 5 à 10 clés ggdeals du jeu, vendues au prix de
+     * référence majoré de 10 %. Renvoie le nombre de clés en stock.
+     */
+    public static function stock(Games $game, float $basePrice): int
+    {
+        return DB::transaction(function () use ($game, $basePrice): int {
+            // Prix de référence sans majoration : le catalogue le compare aux offres.
+            $game->forceFill(['initial_price' => $basePrice])->save();
 
             $keys = GamesKeys::query()
                 ->where('game_id', $game->id)
@@ -69,7 +86,7 @@ class GenerateGameKeysJob implements ShouldBeUnique, ShouldQueue
                 ->get();
 
             $targetCount = min(10, max(5, $keys->count() ?: random_int(5, 10)));
-            $priceWithMargin = round($priceData['price'] * 1.10, 2);
+            $priceWithMargin = round($basePrice * 1.10, 2);
 
             foreach ($keys->take($targetCount) as $key) {
                 $key->price = $priceWithMargin;
@@ -79,7 +96,7 @@ class GenerateGameKeysJob implements ShouldBeUnique, ShouldQueue
             for ($index = $keys->count(); $index < $targetCount; $index++) {
                 GamesKeys::query()->create([
                     'game_id' => $game->id,
-                    // Le prix du stock vient de CheapShark, à partir de l'AppID Steam.
+                    // Stock ggdeals : clé Steam, prix de référence majoré de 10 %.
                     'launcher' => Launcher::STEAM,
                     'price' => $priceWithMargin,
                     'code' => Str::upper(Str::random(32)),
@@ -89,14 +106,6 @@ class GenerateGameKeysJob implements ShouldBeUnique, ShouldQueue
 
             return $targetCount;
         });
-
-        Log::info('Generated demo game keys with CheapShark-based prices.', [
-            'game_id' => $game->id,
-            'steam_app_id' => $game->steam_id,
-            'key_count' => $keyCount,
-            'base_price' => $priceData['price'],
-            'price_with_margin' => round($priceData['price'] * 1.10, 2),
-        ]);
     }
 
     public function uniqueId(): string

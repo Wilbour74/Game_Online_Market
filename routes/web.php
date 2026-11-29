@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\ActivationController;
 use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\DisputeController as AdminDisputeController;
 use App\Http\Controllers\Admin\IdentityDocumentController;
 use App\Http\Controllers\Admin\KeyController as AdminKeyController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
@@ -15,6 +16,7 @@ use App\Http\Controllers\Profile\OrderController as ProfileOrderController;
 use App\Http\Controllers\Profile\SellerRatingController;
 use App\Http\Controllers\Profile\SellerRequestController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\Seller\DisputeController as SellerDisputeController;
 use App\Http\Controllers\Seller\GameSearchController;
 use App\Http\Controllers\Seller\KeyController as SellerKeyController;
 use App\Http\Controllers\Seller\NotificationController;
@@ -73,6 +75,10 @@ Route::middleware('auth')->group(function () {
         Route::get('/games/search', GameSearchController::class)->name('games.search');
         Route::get('/games/price-suggestion', PriceSuggestionController::class)->middleware('throttle:60,1')->name('games.price-suggestion');
         Route::get('/stats', StatsController::class)->name('stats');
+        Route::get('/disputes', [SellerDisputeController::class, 'index'])->name('disputes.index');
+        Route::post('/disputes/{report}/replace', [SellerDisputeController::class, 'replace'])->name('disputes.replace');
+        Route::post('/disputes/{report}/refund', [SellerDisputeController::class, 'refund'])->name('disputes.refund');
+        Route::post('/disputes/{report}/contest', [SellerDisputeController::class, 'contest'])->name('disputes.contest');
         Route::post('/notifications/read', [NotificationController::class, 'readAll'])->name('notifications.read-all');
         Route::patch('/notifications/{notification}/read', [NotificationController::class, 'read'])->name('notifications.read');
     });
@@ -86,6 +92,11 @@ Route::middleware('auth')->group(function () {
         Route::get('/orders', [AdminOrderController::class, 'index'])->name('orders.index');
         Route::get('/keys', [AdminKeyController::class, 'index'])->name('keys.index');
         Route::delete('/keys/{gameKey}', [AdminKeyController::class, 'destroy'])->name('keys.destroy');
+        Route::get('/disputes', [AdminDisputeController::class, 'index'])->name('disputes.index');
+        Route::post('/disputes/{report}/refund', [AdminDisputeController::class, 'refund'])->name('disputes.refund');
+        Route::post('/disputes/{report}/reject', [AdminDisputeController::class, 'reject'])->name('disputes.reject');
+        Route::post('/disputes/{report}/replace', [AdminDisputeController::class, 'replace'])->name('disputes.replace');
+        Route::post('/disputes/{report}/request-replacement', [AdminDisputeController::class, 'requestReplacement'])->name('disputes.request-replacement');
     });
 });
 

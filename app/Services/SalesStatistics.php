@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\GameKeyStatus;
+use App\Enums\KeyReportStatus;
 use App\Enums\StatusEnum;
 use App\Enums\UserRole;
 use App\Models\GamesKeys;
@@ -15,7 +16,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Agrégats des pages statistiques. Une vente est une ligne de `products_orders`
- * d'une commande payée dont `paid_at` est dans la période.
+ * d'une commande payée dont `paid_at` est dans la période, hors clé remboursée.
  */
 class SalesStatistics
 {
@@ -85,7 +86,7 @@ class SalesStatistics
                 'users_count' => User::query()->notAnonymized()->count(),
                 'sellers_count' => User::query()->notAnonymized()->where('role', UserRole::SELLER)->count(),
                 'keys_available' => GamesKeys::query()->where('status', GameKeyStatus::AVAILABLE)->count(),
-                'keys_sold' => GamesKeys::query()->where('status', GameKeyStatus::SOLD)->count(),
+                'keys_sold' => GamesKeys::query()->countedAsSales()->count(),
             ],
             'sales_series' => $this->dailySeries($this->sales($period), $period),
             'orders_by_status' => collect(StatusEnum::cases())
@@ -122,7 +123,13 @@ class SalesStatistics
             ->join('game_key', 'game_key.id', '=', 'products_orders.game_key_id')
             ->where('orders.status', StatusEnum::PAID->value)
             ->where('orders.paid_at', '>=', $this->periodStart($period))
-            ->where('orders.paid_at', '<=', $this->periodEnd());
+            ->where('orders.paid_at', '<=', $this->periodEnd())
+            // Une clé remboursée à la suite d'un litige n'est plus une vente.
+            ->whereNotExists(fn (Builder $refunded) => $refunded
+                ->select(DB::raw(1))
+                ->from('key_reports')
+                ->whereColumn('key_reports.game_key_id', 'game_key.id')
+                ->where('key_reports.status', KeyReportStatus::REFUNDED->value));
     }
 
     private function periodStart(int $period): CarbonImmutable

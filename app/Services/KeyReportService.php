@@ -53,7 +53,7 @@ class KeyReportService
     public function canReport(Order $order, GamesKeys $key, ?bool $alreadyReported = null): bool
     {
         return $this->isWithinGuarantee($order)
-            && ! ($alreadyReported ?? KeyReport::query()->where('game_key_id', $key->id)->exists());
+            && ! ($alreadyReported ?? $this->isReported($key));
     }
 
     /**
@@ -73,6 +73,7 @@ class KeyReportService
             return KeyReport::query()->create([
                 'order_id' => $order->id,
                 'game_key_id' => $key->id,
+                'key_code_hash' => $key->code_hash,
                 'buyer_id' => $order->user_id,
                 // Null pour le stock ggdeals : un admin répond.
                 'seller_id' => $key->user_id,
@@ -110,9 +111,21 @@ class KeyReportService
             ));
         }
 
-        if (KeyReport::query()->where('game_key_id', $key->id)->exists()) {
+        if ($this->isReported($key)) {
             throw $this->refusal('Cette clé a déjà été signalée.');
         }
+    }
+
+    /**
+     * Le code actuel de la clé a-t-il déjà été signalé ? Un remplacement change
+     * le code : la clé peut alors être signalée de nouveau.
+     */
+    public function isReported(GamesKeys $key): bool
+    {
+        return KeyReport::query()
+            ->where('game_key_id', $key->id)
+            ->where('key_code_hash', $key->code_hash)
+            ->exists();
     }
 
     private function refusal(string $message): ValidationException

@@ -32,6 +32,7 @@ class KeyReport extends Model
     protected $fillable = [
         'order_id',
         'game_key_id',
+        'key_code_hash',
         'buyer_id',
         'seller_id',
         'reason',
@@ -42,6 +43,17 @@ class KeyReport extends Model
         'resolved_at',
         'stripe_refund_id',
     ];
+
+    /**
+     * Le signalement retient l'empreinte du code signalé : après un remplacement,
+     * la clé porte un autre code et peut être signalée de nouveau.
+     */
+    protected static function booted(): void
+    {
+        static::creating(function (self $report): void {
+            $report->key_code_hash ??= GamesKeys::query()->whereKey($report->game_key_id)->value('code_hash');
+        });
+    }
 
     protected function casts(): array
     {
@@ -65,6 +77,36 @@ class KeyReport extends Model
             fn (KeyReportStatus $status): string => $status->value,
             KeyReportStatus::unresolved(),
         ));
+    }
+
+    /**
+     * Litiges traités : remboursés, remplacés ou rejetés.
+     *
+     * @param  Builder<KeyReport>  $query
+     */
+    public function scopeResolved(Builder $query): void
+    {
+        $query->whereNotIn($query->qualifyColumn('status'), array_map(
+            fn (KeyReportStatus $status): string => $status->value,
+            KeyReportStatus::unresolved(),
+        ));
+    }
+
+    /**
+     * Litiges à trancher par un admin : contestés par le vendeur, échus sans
+     * réponse (en attendant le remboursement automatique), ou du stock ggdeals.
+     *
+     * @param  Builder<KeyReport>  $query
+     */
+    public function scopeToArbitrate(Builder $query): void
+    {
+        $query->where(fn (Builder $reports) => $reports
+            ->where($reports->qualifyColumn('status'), KeyReportStatus::SELLER_REPLIED)
+            ->orWhere(fn (Builder $open) => $open
+                ->where($open->qualifyColumn('status'), KeyReportStatus::OPEN)
+                ->where(fn (Builder $due) => $due
+                    ->whereNull($due->qualifyColumn('seller_id'))
+                    ->orWhere($due->qualifyColumn('respond_before'), '<=', now()))));
     }
 
     public function hasScreenshot(): bool

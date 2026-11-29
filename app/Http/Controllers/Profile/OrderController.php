@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers\Profile;
 
+use App\Enums\KeyReportStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\OrderListRequest;
 use App\Models\GamesKeys;
 use App\Models\Order;
 use App\Models\SellerRating;
 use App\Services\KeyReportService;
+use App\Services\SellerLabel;
 use App\Services\SellerRatingService;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
@@ -72,11 +74,12 @@ class OrderController extends Controller
                         'game_name' => $key->game->name,
                         'game_image' => $key->game->image,
                         'unit_price' => (float) $key->pivot->unit_price,
-                        'seller_name' => $key->user?->sellerPublicName() ?? 'ggdeals',
+                        'seller_name' => SellerLabel::for($key->user),
                         'launcher' => $key->launcher->value,
                         'launcher_label' => $key->launcher->label(),
-                        'code' => $order->isPaid() ? $key->code : null,
-                        'can_report' => $reports->canReport($order, $key, $key->keyReport !== null),
+                        // Une clé remboursée ne s'affiche plus : l'acheteur n'a plus à l'utiliser.
+                        'code' => $order->isPaid() && $key->keyReport?->status !== KeyReportStatus::REFUNDED ? $key->code : null,
+                        'can_report' => $reports->canReport($order, $key, $key->keyReport?->key_code_hash === $key->code_hash),
                         'report_url' => route('profile.orders.keys.report.create', ['order' => $order, 'gameKey' => $key]),
                         'report' => $key->keyReport === null ? null : [
                             'id' => $key->keyReport->id,

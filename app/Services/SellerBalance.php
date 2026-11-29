@@ -22,8 +22,9 @@ use Illuminate\Support\Facades\DB;
 class SellerBalance
 {
     /**
-     * Une seule requête : `key_reports.game_key_id` est unique, la jointure
-     * n'ajoute donc jamais de ligne.
+     * Une seule requête. Une clé peut avoir plusieurs signalements (un par code :
+     * remplacée, puis re-signalée) : pas de jointure, qui doublerait les lignes,
+     * mais des `EXISTS` corrélés sur la clé.
      *
      * @return array{available: float, blocked: float, next_unlock_at: ?string, guarantee_days: int}
      */
@@ -37,18 +38,20 @@ class SellerBalance
 
         // Vente encore dans le délai de garantie.
         $recent = 'orders.paid_at > ?';
-        // Signalement en cours : NULL (aucun signalement) ne correspond jamais.
-        $disputed = "key_reports.status IN ({$marks})";
+        // Au moins un signalement en cours sur la clé.
+        $disputed = "EXISTS (SELECT 1 FROM key_reports AS open_reports WHERE open_reports.game_key_id = products_orders.game_key_id AND open_reports.status IN ({$marks}))";
 
         $totals = DB::table('products_orders')
             ->join('orders', 'orders.id', '=', 'products_orders.order_id')
             ->join('game_key', 'game_key.id', '=', 'products_orders.game_key_id')
-            ->leftJoin('key_reports', 'key_reports.game_key_id', '=', 'products_orders.game_key_id')
             ->where('game_key.user_id', $seller->id)
             ->where('orders.status', StatusEnum::PAID->value)
-            ->where(fn ($query) => $query
-                ->whereNull('key_reports.status')
-                ->orWhere('key_reports.status', '!=', KeyReportStatus::REFUNDED->value))
+            // Une clé dont un signalement a été remboursé sort des deux soldes.
+            ->whereNotExists(fn ($query) => $query
+                ->select(DB::raw(1))
+                ->from('key_reports as refunded_reports')
+                ->whereColumn('refunded_reports.game_key_id', 'products_orders.game_key_id')
+                ->where('refunded_reports.status', KeyReportStatus::REFUNDED->value))
             ->selectRaw(
                 "COALESCE(SUM(CASE WHEN {$recent} OR {$disputed} THEN products_orders.unit_price ELSE 0 END), 0) as blocked",
                 [$cutoff, ...$unresolved],
@@ -59,7 +62,7 @@ class SellerBalance
             )
             // Un litige en cours n'a pas de date : seul le délai se débloque tout seul.
             ->selectRaw(
-                "MIN(CASE WHEN {$recent} AND NOT COALESCE({$disputed}, 0) THEN orders.paid_at END) as oldest_blocked",
+                "MIN(CASE WHEN {$recent} AND NOT {$disputed} THEN orders.paid_at END) as oldest_blocked",
                 [$cutoff, ...$unresolved],
             )
             ->first();

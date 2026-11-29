@@ -127,6 +127,23 @@ class StripePaymentService
         ];
     }
 
+    /**
+     * Remboursement partiel d'un paiement. La clé d'idempotence fait que deux
+     * appels pour le même litige donnent le même remboursement chez Stripe.
+     *
+     * @return string identifiant du remboursement (`re_...`)
+     */
+    public function refund(string $paymentIntentId, int $amountCents, string $idempotencyKey): string
+    {
+        $refund = $this->client()->refunds->create([
+            'payment_intent' => $paymentIntentId,
+            'amount' => $amountCents,
+            'reason' => 'requested_by_customer',
+        ], ['idempotency_key' => $idempotencyKey]);
+
+        return $refund->id;
+    }
+
     public function isConfigured(): bool
     {
         return (string) config('services.stripe.secret') !== '';

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\GameKeyStatus;
+use App\Enums\KeyReportStatus;
 use App\Enums\Launcher;
 use Database\Factories\GamesKeysFactory;
 use Illuminate\Database\Eloquent\Builder;
@@ -10,6 +11,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\DB;
 
@@ -117,16 +119,17 @@ class GamesKeys extends Model
     }
 
     /**
-     * Clés comptées dans les ventes d'un vendeur : les clés vendues. Seule
-     * définition, partagée par le nombre de ventes de la fiche jeu et de
-     * l'espace vendeur. Quand les remboursements existeront (MVP-06), c'est ici
-     * qu'il faudra écarter les clés remboursées.
+     * Clés comptées dans les ventes d'un vendeur : les clés vendues, hors clés
+     * remboursées à la suite d'un litige. Seule définition, partagée par le
+     * nombre de ventes de la fiche jeu et de l'espace vendeur ; `SalesStatistics`
+     * applique la même règle aux revenus.
      *
      * @param  Builder<GamesKeys>  $query
      */
     public function scopeCountedAsSales(Builder $query): void
     {
-        $query->where($query->qualifyColumn('status'), GameKeyStatus::SOLD);
+        $query->where($query->qualifyColumn('status'), GameKeyStatus::SOLD)
+            ->whereDoesntHave('keyReports', fn (Builder $report) => $report->where('status', KeyReportStatus::REFUNDED));
     }
 
     /**
@@ -230,9 +233,18 @@ class GamesKeys extends Model
         return $this->belongsTo(User::class);
     }
 
+    /**
+     * Le signalement le plus récent de la clé (un par code : un remplacement en
+     * permet un nouveau).
+     */
     public function keyReport(): HasOne
     {
-        return $this->hasOne(KeyReport::class, 'game_key_id');
+        return $this->hasOne(KeyReport::class, 'game_key_id')->latestOfMany();
+    }
+
+    public function keyReports(): HasMany
+    {
+        return $this->hasMany(KeyReport::class, 'game_key_id');
     }
 
     public function orders(): BelongsToMany

@@ -529,7 +529,7 @@ trailer<</Root 1 0 R/Size 6>>
                 'key_report_id' => $report->id,
                 'author_id' => $admin->id,
                 'author_role' => KeyReportMessage::ADMIN,
-                'body' => sprintf('Cette clé s’active sur %s. Après vérification, elle est valide : signalement rejeté. Si le problème continue sur le bon launcher, écris-nous depuis ce suivi.', $key->launcher->label()),
+                'body' => sprintf('Cette clé s’active sur %s. Après vérification, elle est valide : signalement rejeté. Si le problème continue sur le bon launcher, contacte le support.', $key->launcher->label()),
             ])->forceFill(['created_at' => $createdAt->addHours(5)->min($now), 'updated_at' => $createdAt->addHours(5)->min($now)])->save();
         }
 

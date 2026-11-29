@@ -50,7 +50,7 @@ class CatalogRequest extends ListingRequest
             'search.string' => 'La recherche doit être un texte.',
             'search.max' => 'La recherche ne doit pas dépasser 255 caractères.',
             'genres.array' => 'Les genres choisis sont invalides.',
-            'genres.max' => 'Vous pouvez choisir 20 genres au plus.',
+            'genres.max' => 'Tu peux choisir 20 genres au plus.',
             'genres.*.required' => 'Les genres choisis sont invalides.',
             'genres.*.string' => 'Les genres choisis sont invalides.',
             'genres.*.distinct' => 'Un genre est choisi deux fois.',

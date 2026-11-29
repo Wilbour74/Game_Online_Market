@@ -69,7 +69,7 @@ class LocalizationTest extends TestCase
     {
         $mail = (new ResetPassword('jeton'))->toMail(User::factory()->make());
 
-        $this->assertSame('Réinitialisez votre mot de passe', $mail->subject);
+        $this->assertSame('Réinitialise ton mot de passe', $mail->subject);
         $this->assertSame('Réinitialiser le mot de passe', $mail->actionText);
         $this->assertStringContainsString('expirera dans', implode(' ', $mail->outroLines));
         $this->assertStringContainsString('Bonjour', (string) $mail->render());
@@ -83,7 +83,7 @@ class LocalizationTest extends TestCase
 
         $mail = (new VerifyEmail)->toMail($user);
 
-        $this->assertSame('Vérifiez votre adresse e-mail', $mail->subject);
+        $this->assertSame('Vérifie ton adresse e-mail', $mail->subject);
         $this->assertSame('Vérifier mon adresse e-mail', $mail->actionText);
     }
 }

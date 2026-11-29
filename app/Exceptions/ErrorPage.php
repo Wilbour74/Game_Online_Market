@@ -31,7 +31,7 @@ class ErrorPage
         }
 
         if ($status === 419) {
-            return back(303)->with('error', 'La page a expiré. Réessayez.');
+            return back(303)->with('error', 'La page a expiré. Réessaie.');
         }
 
         if (! in_array($status, self::STATUSES, true) && ($status !== 500 || app()->environment('local'))) {

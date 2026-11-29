@@ -121,7 +121,7 @@ return [
         'mixed' => 'Le champ :attribute doit contenir au moins une majuscule et une minuscule.',
         'numbers' => 'Le champ :attribute doit contenir au moins un chiffre.',
         'symbols' => 'Le champ :attribute doit contenir au moins un symbole.',
-        'uncompromised' => 'Ce :attribute est apparu dans une fuite de données. Choisissez-en un autre.',
+        'uncompromised' => 'Ce :attribute est apparu dans une fuite de données. Choisis-en un autre.',
     ],
     'present' => 'Le champ :attribute doit être présent.',
     'present_if' => 'Le champ :attribute doit être présent quand :other vaut :value.',

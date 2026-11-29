@@ -42,7 +42,7 @@ class SuspensionTest extends TestCase
 
         $this->get('/profile')
             ->assertRedirect('/login')
-            ->assertSessionHas('error', 'Votre compte est suspendu.');
+            ->assertSessionHas('error', 'Ton compte est suspendu.');
 
         Auth::forgetGuards();
 

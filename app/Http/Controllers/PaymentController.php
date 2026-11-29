@@ -40,7 +40,7 @@ class PaymentController extends Controller
         if ($checkout === null) {
             return redirect()->route('cart.checkout')->with(
                 'error',
-                'Votre panier est vide ou une offre n’est plus disponible. Vérifiez-le avant de réessayer.',
+                'Ton panier est vide ou une offre n’est plus disponible. Vérifie-le avant de réessayer.',
             );
         }
 
@@ -56,7 +56,7 @@ class PaymentController extends Controller
 
             return redirect()->route('cart.checkout')->with(
                 'error',
-                'Stripe n’a pas pu démarrer le paiement. Votre panier est conservé ; réessayez.',
+                'Stripe n’a pas pu démarrer le paiement. Ton panier est conservé ; réessaie.',
             );
         }
 
@@ -84,7 +84,7 @@ class PaymentController extends Controller
 
             return redirect()->route('cart.checkout')->with(
                 'error',
-                'Le paiement n’a pas pu être vérifié. Votre panier est conservé.',
+                'Le paiement n’a pas pu être vérifié. Ton panier est conservé.',
             );
         }
 
@@ -105,12 +105,12 @@ class PaymentController extends Controller
         if ($order === null) {
             return redirect()->route('cart.checkout')->with(
                 'error',
-                'Le montant payé n’a pas pu être rapproché de votre panier. Contactez le support.',
+                'Le montant payé n’a pas pu être rapproché de ton panier. Contacte le support.',
             );
         }
 
         return redirect()->route('profile.orders.show', $order)
-            ->with('success', 'Paiement confirmé. Votre commande est disponible.');
+            ->with('success', 'Paiement confirmé. Ta commande est disponible.');
     }
 
     public function cancel(
@@ -153,14 +153,14 @@ class PaymentController extends Controller
 
             if ($order !== null) {
                 return redirect()->route('profile.orders.show', $order)
-                    ->with('success', 'Paiement confirmé. Votre commande est disponible.');
+                    ->with('success', 'Paiement confirmé. Ta commande est disponible.');
             }
         }
 
         $checkoutService->release($checkout, 'canceled');
 
         return redirect()->route('cart.checkout')
-            ->with('status', 'Paiement annulé. Votre panier a été conservé.');
+            ->with('status', 'Paiement annulé. Ton panier a été conservé.');
     }
 
     public function webhook(

@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Enums\KeyReportStatus;
 use App\Models\Games;
 use App\Models\GamesKeys;
 use App\Models\GameType;
+use App\Models\KeyReport;
 use App\Models\Order;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -259,5 +261,22 @@ class AdminDashboardTest extends TestCase
 
         $this->assertSame('Admin/Dashboard', $this->pageName($response));
         $this->assertNoKeyCodeIn($response, $key);
+    }
+
+    public function test_the_fee_share_of_a_refunded_key_is_removed_from_the_service_fees(): void
+    {
+        $seller = User::factory()->seller()->create();
+        $refunded = GamesKeys::factory()->sold()->forSeller($seller)->create();
+        $kept = GamesKeys::factory()->sold()->forSeller($seller)->create();
+        $order = $this->paidOrder([[$refunded, 10], [$kept, 30]], now()->subDay());
+        $order->update(['service_fee' => 2, 'total_price' => 42]);
+        KeyReport::factory()->withStatus(KeyReportStatus::REFUNDED)->create([
+            'order_id' => $order->id,
+            'game_key_id' => $refunded->id,
+            'seller_id' => $seller->id,
+        ]);
+
+        // Frais 2 € répartis au prorata (10/40 et 30/40) : 0,50 € rendus avec la clé remboursée.
+        $this->assertSame(1.5, $this->dashboard('?period=30')['summary']['service_fees']);
     }
 }

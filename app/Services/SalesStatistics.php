@@ -20,6 +20,8 @@ use Illuminate\Support\Facades\DB;
  */
 class SalesStatistics
 {
+    public function __construct(private readonly DisputeService $disputes) {}
+
     private const TOP_LIMIT = 5;
 
     private const GENRE_LIMIT = 5;
@@ -102,18 +104,23 @@ class SalesStatistics
     }
 
     /**
-     * Frais de service encaissés sur les commandes payées de la période. Ils
-     * viennent de `orders`, pas de `products_orders` : une jointure par ligne
-     * les compterait une fois par clé. Ils ne font pas partie du volume de
-     * ventes, qui reste la somme des `unit_price`.
+     * Frais de service encaissés sur les commandes payées de la période, moins
+     * la part rendue avec les clés remboursées. Ils viennent de `orders`, pas de
+     * `products_orders` : une jointure par ligne les compterait une fois par
+     * clé. Ils ne font pas partie du volume de ventes, qui reste la somme des
+     * `unit_price`.
      */
     private function serviceFees(int $period): float
     {
-        return round((float) Order::query()
+        $orders = Order::query()
             ->where('status', StatusEnum::PAID)
             ->where('paid_at', '>=', $this->periodStart($period))
-            ->where('paid_at', '<=', $this->periodEnd())
-            ->sum('service_fee'), 2);
+            ->where('paid_at', '<=', $this->periodEnd());
+
+        $collected = (float) (clone $orders)->sum('service_fee');
+        $refundedCents = array_sum($this->disputes->refundedFeeCents($orders->pluck('id')->map(fn ($id): int => (int) $id)->all()));
+
+        return round($collected - $refundedCents / 100, 2);
     }
 
     private function sales(int $period): Builder
@@ -175,6 +182,9 @@ class SalesStatistics
             ->groupBy('status')
             ->toBase()
             ->pluck('total', 'status');
+
+        // Même règle que la tuile « Clés vendues » : une clé remboursée n'est plus une vente.
+        $counts[GameKeyStatus::SOLD->value] = $seller->gameKeys()->countedAsSales()->count();
 
         return collect(GameKeyStatus::cases())
             ->map(fn (GameKeyStatus $status): array => [

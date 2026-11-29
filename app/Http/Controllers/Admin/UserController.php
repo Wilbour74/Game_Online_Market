@@ -80,8 +80,10 @@ class UserController extends Controller
     }
 
     /**
-     * Le dossier complet d'un demandeur, pour l'admin seulement. L'IBAN reste
-     * masqué et la pièce d'identité s'ouvre par une route protégée.
+     * Le dossier complet d'un demandeur, pour l'admin seulement et tant que la
+     * demande est en attente : une fois jugée, naissance, téléphone et adresse
+     * ne sont plus envoyés. L'IBAN reste masqué et la pièce d'identité s'ouvre
+     * par une route protégée.
      *
      * @return array<string, mixed>|null
      */
@@ -89,7 +91,7 @@ class UserController extends Controller
     {
         $profile = $user->sellerProfile;
 
-        if ($user->isAnonymized() || ! $profile instanceof SellerProfile || ! $profile->isComplete()) {
+        if ($user->isAnonymized() || $user->seller_status !== SellerStatus::PENDING || ! $profile instanceof SellerProfile || ! $profile->isComplete()) {
             return null;
         }
 

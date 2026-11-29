@@ -2,7 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\SellerStatus;
+use App\Enums\UserRole;
 use App\Http\Requests\ProfileUpdateRequest;
+use App\Services\UserAccountService;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -21,43 +24,56 @@ class ProfileController extends Controller
         return Inertia::render('Profile/Edit', [
             'mustVerifyEmail' => $request->user() instanceof MustVerifyEmail,
             'status' => session('status'),
+            // Motif du dernier refus d'une demande vendeur, montré au demandeur.
+            'seller_rejection_reason' => $request->user()->seller_status === SellerStatus::REJECTED
+                ? $request->user()->sellerProfile?->rejection_reason
+                : null,
+            'saleEmailsEnabled' => $request->user()->hasRole(UserRole::SELLER)
+                ? $request->user()->sale_emails_enabled
+                : null,
         ]);
     }
 
     /**
      * Update the user's profile information.
      */
-    public function update(ProfileUpdateRequest $request): RedirectResponse
+    public function update(ProfileUpdateRequest $request, UserAccountService $accounts): RedirectResponse
     {
-        $request->user()->fill($request->validated());
+        $accounts->updateProfile($request->user(), $request->validated());
 
-        if ($request->user()->isDirty('email')) {
-            $request->user()->email_verified_at = null;
-        }
-
-        $request->user()->save();
-
-        return Redirect::route('profile.edit');
+        return Redirect::route('profile.edit')->with('success', 'Profil mis à jour.');
     }
 
     /**
-     * Delete the user's account.
+     * Coupe ou rétablit les e-mails de vente. Les notifications dans l'espace
+     * vendeur ne sont pas concernées.
      */
-    public function destroy(Request $request): RedirectResponse
+    public function updateNotifications(Request $request): RedirectResponse
+    {
+        $validated = $request->validate(['sale_emails_enabled' => ['required', 'boolean']]);
+
+        $request->user()->forceFill($validated)->save();
+
+        return Redirect::route('profile.edit')->with('success', 'Préférences de notification enregistrées.');
+    }
+
+    /**
+     * Delete the user's account, or anonymize it when it has an order history.
+     */
+    public function destroy(Request $request, UserAccountService $accounts): RedirectResponse
     {
         $request->validate([
             'password' => ['required', 'current_password'],
         ]);
 
-        $user = $request->user();
+        $accounts->close($request->user());
 
         Auth::logout();
 
-        $user->delete();
-
         $request->session()->invalidate();
         $request->session()->regenerateToken();
+        Inertia::clearHistory();
 
-        return Redirect::to('/');
+        return Redirect::to('/')->with('success', 'Ton compte a été supprimé.');
     }
 }

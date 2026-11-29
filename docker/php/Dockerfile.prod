@@ -1,0 +1,59 @@
+# Image de PRODUCTION (Swarm) : le code est embarque dans l'image.
+# L'image de dev (docker/php/Dockerfile) reste inchangee.
+
+# --- Stage 1 : dependances PHP (sans dev) ---
+FROM composer:2 AS vendor
+WORKDIR /app
+COPY composer.json composer.lock ./
+RUN composer install --no-dev --no-interaction --no-scripts --no-autoloader \
+    --prefer-dist --ignore-platform-reqs
+COPY . .
+RUN composer dump-autoload --no-dev --optimize --classmap-authoritative --no-scripts
+
+# --- Stage 2 : assets Vite (ziggy est importe depuis vendor/) ---
+FROM node:24-alpine AS assets
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY --from=vendor /app/vendor/tightenco ./vendor/tightenco
+COPY vite.config.js postcss.config.js tailwind.config.js jsconfig.json ./
+COPY resources ./resources
+COPY public ./public
+RUN npm run build
+
+# --- Stage 3 : runtime ---
+FROM php:8.4-fpm AS runtime
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libpng-dev libjpeg-dev libfreetype6-dev libonig-dev libxml2-dev libzip-dev libicu-dev \
+        unzip \
+    && docker-php-ext-configure gd --with-jpeg --with-freetype \
+    && docker-php-ext-install pdo_mysql mbstring exif pcntl bcmath gd zip intl opcache \
+    && pecl install redis \
+    && docker-php-ext-enable redis \
+    && rm -rf /var/lib/apt/lists/* /tmp/pear
+
+RUN { \
+        echo 'opcache.enable=1'; \
+        echo 'opcache.validate_timestamps=0'; \
+        echo 'opcache.memory_consumption=128'; \
+        echo 'upload_max_filesize=20M'; \
+        echo 'post_max_size=24M'; \
+        echo 'memory_limit=256M'; \
+    } > /usr/local/etc/php/conf.d/prod.ini
+
+WORKDIR /var/www
+
+COPY --from=vendor /app /var/www
+COPY --from=assets /app/public/build /var/www/public/build
+COPY docker/php/entrypoint.sh /usr/local/bin/entrypoint.sh
+
+RUN chmod +x /usr/local/bin/entrypoint.sh \
+    && mkdir -p storage/app/private storage/app/public storage/framework/cache \
+        storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
+    && chown -R www-data:www-data storage bootstrap/cache
+
+USER www-data
+EXPOSE 9000
+ENTRYPOINT ["entrypoint.sh"]
+CMD ["php-fpm"]

@@ -109,8 +109,60 @@ jobs:
       - name: Lancer les tests
         run: php artisan test
 
+  # Le catalogue trie et filtre en SQL : SQLite et MySQL ne rangent pas les NULL
+  # ni ne comparent la casse pareil, ses tests tournent donc aussi sur MySQL.
+  test-mysql:
+    needs: [tag, build]
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: testing
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      # Variables d'environnement du processus : phpunit.xml ne les ecrase pas.
+      DB_CONNECTION: mysql
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_DATABASE: testing
+      DB_USERNAME: root
+      DB_PASSWORD: root
+    steps:
+      - name: Recuperer le code au tag cree
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.tag.outputs.version }}
+
+      - name: Telecharger les artefacts de build
+        uses: actions/download-artifact@v7
+        with:
+          name: app-build
+
+      - name: Installer PHP
+        uses: shivammathur/setup-php@2.37.2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, pdo_mysql, gd, zip, bcmath, redis
+          coverage: none
+
+      - name: Preparer l'environnement de test
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      - name: Lancer les tests du catalogue sur MySQL
+        run: php artisan test --filter=GameCatalog
+
   push:
-    needs: [tag, test]
+    needs: [tag, test, test-mysql]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -134,79 +186,136 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build et publication de l'image Docker
+      - name: Build et publication de l'image app (PHP-FPM + code)
         uses: docker/build-push-action@v7.4.0
         with:
           context: .
-          file: docker/php/Dockerfile
+          file: docker/php/Dockerfile.prod
           push: true
           tags: |
             ${{ env.IMAGE_NAME_LOWER }}:${{ needs.tag.outputs.version }}
             ${{ env.IMAGE_NAME_LOWER }}:latest
 
+      - name: Build et publication de l'image nginx (conf + assets)
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          file: docker/nginx/Dockerfile.prod
+          build-args: |
+            APP_IMAGE=${{ env.IMAGE_NAME_LOWER }}:${{ needs.tag.outputs.version }}
+          push: true
+          tags: |
+            ${{ env.IMAGE_NAME_LOWER }}-nginx:${{ needs.tag.outputs.version }}
+            ${{ env.IMAGE_NAME_LOWER }}-nginx:latest
+
       - name: Ecrire le resume du job
         run: |
           {
-            echo "## Image publiee"
-            echo "- Image : \`${{ env.IMAGE_NAME_LOWER }}:${{ needs.tag.outputs.version }}\`"
+            echo "## Images publiees"
+            echo "- \`${{ env.IMAGE_NAME_LOWER }}:${{ needs.tag.outputs.version }}\`"
+            echo "- \`${{ env.IMAGE_NAME_LOWER }}-nginx:${{ needs.tag.outputs.version }}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  deploy:
-    needs: [tag, push]
+  # Un `if` de job ne peut pas lire les secrets : on calcule un output ici.
+  check-deploy:
     runs-on: ubuntu-latest
     environment:
       name: production
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
     steps:
-      - name: Deployer / mettre a jour le service Swarm
-        uses: appleboy/ssh-action@v1.2.5
-        with:
-          host: ${{ secrets.SWARM_SSH_HOST }}
-          username: ${{ secrets.SWARM_SSH_USER }}
-          key: ${{ secrets.SWARM_SSH_PRIVATE_KEY }}
-          port: ${{ secrets.SWARM_SSH_PORT || 22 }}
-          envs: IMAGE_NAME,VERSION,SERVICE_NAME,GHCR_TOKEN,GHCR_ACTOR
-          script: |
-            echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_ACTOR" --password-stdin
-            docker service update \
-              --with-registry-auth \
-              --image "${IMAGE_NAME,,}:${VERSION}" \
-              "$SERVICE_NAME"
+      - name: Verifier que les secrets SSH existent
+        id: check
         env:
-          VERSION: ${{ needs.tag.outputs.version }}
-          SERVICE_NAME: ${{ vars.SWARM_SERVICE_NAME }}
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SSH_HOST: ${{ secrets.SWARM_SSH_HOST }}
+          SSH_USER: ${{ secrets.SWARM_SSH_USER }}
+          SSH_KEY: ${{ secrets.SWARM_SSH_PRIVATE_KEY }}
+        run: |
+          if [ -n "$SSH_HOST" ] && [ -n "$SSH_USER" ] && [ -n "$SSH_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Secrets SWARM_SSH_* absents : deploiement ignore."
+          fi
+
+  deploy:
+    needs: [tag, push, check-deploy]
+    if: ${{ needs.check-deploy.outputs.enabled == 'true' }}
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+    env:
+      SSH_HOST: ${{ secrets.SWARM_SSH_HOST }}
+      SSH_USER: ${{ secrets.SWARM_SSH_USER }}
+      SSH_PORT: ${{ secrets.SWARM_SSH_PORT }}
+      SSH_KEY: ${{ secrets.SWARM_SSH_PRIVATE_KEY }}
+      VERSION: ${{ needs.tag.outputs.version }}
+      APP_URL: ${{ vars.APP_URL }}
+    steps:
+      - name: Recuperer le code au tag cree
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.tag.outputs.version }}
+
+      - name: Preparer la connexion SSH
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -p "${SSH_PORT:-22}" -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Copier la stack sur le serveur
+        run: |
+          scp -i ~/.ssh/id_deploy -P "${SSH_PORT:-22}" docker-stack.yml \
+            "$SSH_USER@$SSH_HOST:ggdeals/docker-stack.yml"
+
+      - name: Deployer la stack, migrer et attendre la mise a jour
+        env:
           GHCR_ACTOR: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # Les variables passent par stdin (pas dans la ligne de commande ssh).
+          {
+            printf 'export VERSION=%q APP_URL=%q GHCR_ACTOR=%q GHCR_TOKEN=%q\n' \
+              "$VERSION" "$APP_URL" "$GHCR_ACTOR" "$GHCR_TOKEN"
+            cat deploy/swarm/deploy.sh
+          } | ssh -i ~/.ssh/id_deploy -p "${SSH_PORT:-22}" "$SSH_USER@$SSH_HOST" 'bash -s'
+
+      - name: Nettoyer la cle SSH
+        if: ${{ always() }}
+        run: rm -f ~/.ssh/id_deploy
 
   verify-rollback:
     needs: [tag, deploy]
     runs-on: ubuntu-latest
     environment:
       name: production
+    env:
+      SSH_HOST: ${{ secrets.SWARM_SSH_HOST }}
+      SSH_USER: ${{ secrets.SWARM_SSH_USER }}
+      SSH_PORT: ${{ secrets.SWARM_SSH_PORT }}
+      SSH_KEY: ${{ secrets.SWARM_SSH_PRIVATE_KEY }}
+      VERSION: ${{ needs.tag.outputs.version }}
     steps:
-      - name: Verifier la version deployee et rollback si besoin
-        uses: appleboy/ssh-action@v1
+      - name: Recuperer le code au tag cree
+        uses: actions/checkout@v7
         with:
-          host: ${{ secrets.SWARM_SSH_HOST }}
-          username: ${{ secrets.SWARM_SSH_USER }}
-          key: ${{ secrets.SWARM_SSH_PRIVATE_KEY }}
-          port: ${{ secrets.SWARM_SSH_PORT || 22 }}
-          envs: IMAGE_NAME,VERSION,SERVICE_NAME
-          script: |
-            sleep 10
-            DEPLOYED_IMAGE=$(docker service inspect --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' "$SERVICE_NAME")
-            EXPECTED_IMAGE="${IMAGE_NAME,,}:${VERSION}"
-            echo "Image attendue : $EXPECTED_IMAGE"
-            echo "Image deployee  : $DEPLOYED_IMAGE"
-            if [[ "$DEPLOYED_IMAGE" == "$EXPECTED_IMAGE"* ]]; then
-              echo "Deploiement de la version $VERSION confirme."
-            else
-              echo "Version deployee incorrecte, rollback en cours..."
-              docker service rollback "$SERVICE_NAME"
-              exit 1
-            fi
-        env:
-          VERSION: ${{ needs.tag.outputs.version }}
-          SERVICE_NAME: ${{ vars.SWARM_SERVICE_NAME }}
+          ref: ${{ needs.tag.outputs.version }}
+
+      - name: Preparer la connexion SSH
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -p "${SSH_PORT:-22}" -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Verifier les images deployees et rollback si besoin
+        run: |
+          {
+            printf 'export VERSION=%q\n' "$VERSION"
+            cat deploy/swarm/verify.sh
+          } | ssh -i ~/.ssh/id_deploy -p "${SSH_PORT:-22}" "$SSH_USER@$SSH_HOST" 'bash -s'
 
       - name: Ecrire le resume du job
         if: ${{ always() }}
@@ -216,3 +325,7 @@ jobs:
             echo "- Statut : **${{ job.status }}**"
             echo "- Version visee : **${{ needs.tag.outputs.version }}**"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Nettoyer la cle SSH
+        if: ${{ always() }}
+        run: rm -f ~/.ssh/id_deploy

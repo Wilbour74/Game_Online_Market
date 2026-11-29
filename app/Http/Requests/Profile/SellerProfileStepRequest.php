@@ -21,6 +21,9 @@ class SellerProfileStepRequest extends FormRequest
 {
     public const DOCUMENT_MAX_KB = 5120;
 
+    /** Noms que personne d'autre que la plateforme ne peut porter. */
+    private const RESERVED_NAMES = ['ggdeals', 'admin', 'support', 'moderateur'];
+
     public function authorize(): bool
     {
         return Gate::allows('requestSellerRole', User::class);
@@ -102,7 +105,7 @@ class SellerProfileStepRequest extends FormRequest
 
         if ($profile->isProfessional()) {
             return $rules + [
-                'company_name' => ['required', 'string', 'max:150'],
+                'company_name' => ['required', 'string', 'max:150', $this->publicNameIsFree($profile)],
                 'siren' => ['required', 'string', new Siren],
                 'contact_email' => ['required', 'email:rfc', 'max:255'],
             ];
@@ -116,8 +119,37 @@ class SellerProfileStepRequest extends FormRequest
                 'max:30',
                 'regex:/^[\pL\pN._-]+$/u',
                 Rule::unique('seller_profiles', 'pseudo')->ignore($profile->id),
+                $this->publicNameIsFree($profile),
             ],
         ];
+    }
+
+    /**
+     * Le nom public (pseudo ou raison sociale) ne doit ni imiter la
+     * plateforme, ni être celui d'un autre vendeur, pseudo ou raison sociale.
+     */
+    private function publicNameIsFree(SellerProfile $profile): Closure
+    {
+        return function (string $attribute, mixed $value, Closure $fail) use ($profile): void {
+            $name = mb_strtolower(trim((string) $value));
+
+            if (in_array($name, self::RESERVED_NAMES, true)) {
+                $fail('Ce nom est réservé.');
+
+                return;
+            }
+
+            $taken = SellerProfile::query()
+                ->when($profile->exists, fn ($query) => $query->whereKeyNot($profile->getKey()))
+                ->where(fn ($query) => $query
+                    ->whereRaw('LOWER(pseudo) = ?', [$name])
+                    ->orWhereRaw('LOWER(company_name) = ?', [$name]))
+                ->exists();
+
+            if ($taken) {
+                $fail('Ce nom est déjà pris.');
+            }
+        };
     }
 
     private function profile(): SellerProfile

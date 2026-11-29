@@ -171,7 +171,9 @@ class UserAccountService
             $this->forgetResetTokens($user->email);
             $user->notifications()->delete();
 
-            if ($this->hasHistory($user)) {
+            // Un vendeur pro au dossier complet est anonymisé, jamais supprimé :
+            // le DSA (art. 30, §5) impose de garder son dossier 6 mois.
+            if ($this->hasHistory($user) || $this->hasLegalSellerData($user)) {
                 $this->anonymize($user);
 
                 return;
@@ -196,6 +198,13 @@ class UserAccountService
                 ->exists();
     }
 
+    private function hasLegalSellerData(User $user): bool
+    {
+        $profile = $user->sellerProfile;
+
+        return $profile !== null && $profile->isProfessional() && $profile->isComplete();
+    }
+
     private function anonymize(User $user): void
     {
         $user->gameKeys()
@@ -203,9 +212,10 @@ class UserAccountService
             ->whereDoesntHave('orders')
             ->delete();
 
-        // Le DSA (art. 30) ne vaut que pour un vendeur qui a vendu : sans vente,
-        // le profil part tout de suite.
-        $this->profiles->erase($user, keepLegalData: $user->gameKeys()->whereHas('orders')->exists());
+        // DSA, art. 30, §5 : le dossier d'un vendeur pro est gardé 6 mois après
+        // la fin de la relation, qu'il ait vendu ou non. Un particulier n'est pas
+        // concerné : erase() efface alors tout.
+        $this->profiles->erase($user, keepLegalData: true);
 
         $randomPart = Str::lower(Str::random(24));
 

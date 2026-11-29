@@ -133,7 +133,7 @@ const articles = computed(() => [
         title: 'Données personnelles',
         paragraphs: [
             'ggdeals utilise tes données pour gérer ton compte, tes commandes, la garantie et, si tu vends, la vérification de ton identité. Elles ne sont pas revendues.',
-            `À la fermeture d’un compte vendeur professionnel qui a déjà vendu, les données imposées par le DSA (identité, coordonnées, raison sociale, SIREN, pièce d’identité et IBAN) sont gardées ${props.retention_months} mois, puis effacées. Les autres données sont effacées tout de suite.`,
+            `À la fermeture d’un compte vendeur professionnel, les données imposées par le DSA (identité, coordonnées, raison sociale, SIREN, pièce d’identité et IBAN) sont gardées ${props.retention_months} mois, puis effacées. Les autres données sont effacées tout de suite.`,
             'Tu peux demander l’accès à tes données, leur correction ou leur effacement depuis ton profil ou en nous écrivant.',
         ],
     },

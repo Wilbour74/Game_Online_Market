@@ -273,6 +273,10 @@ Le code de clé ne quitte le serveur que sur le détail d'une commande payée, p
 
 Les jetons de réinitialisation expirés sont purgés chaque jour par `auth:clear-resets`. Le service Docker `scheduler` (conteneur `laravel_scheduler`) lance `php artisan schedule:work` et démarre avec `docker compose up -d`. Vérifie son état avec `docker compose ps scheduler` et ses tâches avec `docker compose exec app php artisan schedule:list`.
 
+## Déploiement
+
+La production tourne sur Docker Swarm (images publiées sur GHCR, secrets synchronisés depuis GitHub). Le guide complet, la démo pour le jury et les commandes Swarm sont dans [docs/deploiement-swarm.md](docs/deploiement-swarm.md). Le développement local utilise `docker-compose.yml`, la production `docker-stack.yml`.
+
 ## Tests
 
 Les tests essentiels du catalogue sont regroupés dans un seul fichier, `tests/Feature/GameCatalogTest.php` : il vérifie l’orchestration import → génération, l’association d’un jeu à une correspondance Steam exacte et la génération/réutilisation des codes avec le prix majoré. Le fichier utilise une base SQLite en mémoire et rejoue les migrations; il ne modifie donc pas les données MySQL de développement.

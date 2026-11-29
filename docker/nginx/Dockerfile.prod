@@ -1,0 +1,8 @@
+# Image nginx de PRODUCTION : conf integree + public/ (assets buildes) pris
+# dans l'image app deja construite (meme version, donc memes fichiers).
+ARG APP_IMAGE=ghcr.io/wilbour74/game_online_market:latest
+FROM ${APP_IMAGE} AS app
+
+FROM nginx:1.27-alpine
+COPY docker/nginx/prod.conf /etc/nginx/conf.d/default.conf
+COPY --from=app /var/www/public /var/www/public

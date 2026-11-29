@@ -223,6 +223,22 @@ class GamesKeys extends Model
             ->groupBy('game_id');
     }
 
+    /**
+     * Efface les lignes des paiements abandonnés (annulés, expirés, échoués) de
+     * ces clés : `release()` les garde, et la clé libérée ne pourrait plus être
+     * supprimée (restrictOnDelete). Celles d'un paiement abouti restent : c'est
+     * l'historique, et une clé payée ne se retire jamais.
+     *
+     * @param  iterable<int>  $keyIds
+     */
+    public static function forgetAbandonedCheckouts(iterable $keyIds): void
+    {
+        PaymentCheckoutItem::query()
+            ->whereIn('game_key_id', collect($keyIds)->all())
+            ->whereHas('checkout', fn (Builder $checkout) => $checkout->whereIn('status', ['canceled', 'expired', 'failed']))
+            ->delete();
+    }
+
     public function game(): BelongsTo
     {
         return $this->belongsTo(Games::class, 'game_id');

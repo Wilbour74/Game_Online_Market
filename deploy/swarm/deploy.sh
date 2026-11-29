@@ -33,6 +33,22 @@ if [ -z "$CONTAINER" ]; then
     exit 1
 fi
 
+# Au premier deploiement MySQL met 30 a 60 s a s'initialiser : le healthcheck de
+# l'app (port 9000) ne le couvre pas, on attend donc une tache db saine.
+echo "==> Attente de MySQL (tache ${STACK}_db saine)"
+DB_READY=""
+for _ in $(seq 1 60); do
+    DB_READY=$(docker ps --filter "name=${STACK}_db\." --filter "status=running"         --filter "health=healthy" --format '{{.ID}}' | head -n1)
+    [ -n "$DB_READY" ] && break
+    sleep 5
+done
+if [ -z "$DB_READY" ]; then
+    echo "MySQL pas sain apres 5 min." >&2
+    exit 1
+fi
+
+# Les migrations tournent apres le nouveau code (l'ancien code sert encore pendant
+# la mise a jour start-first) : elles doivent rester retrocompatibles (voir la doc).
 echo "==> Migrations"
 docker exec "$CONTAINER" entrypoint.sh php artisan migrate --force
 

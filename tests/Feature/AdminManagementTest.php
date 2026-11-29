@@ -54,9 +54,12 @@ class AdminManagementTest extends TestCase
         $this->assertSame(SellerStatus::APPROVED, $user->seller_status);
 
         $key = GamesKeys::factory()->forSeller($user)->create();
+        $sold = GamesKeys::factory()->forSeller($user)->sold()->create();
         $this->actingAs($this->admin)->patch("/admin/users/{$user->id}/role", ['role' => 'user']);
         $this->assertSame(UserRole::USER, $user->refresh()->role);
-        $this->assertModelExists($key);
+        // Il perd /seller/* : son offre disparait, sa clé vendue (et ses litiges) reste.
+        $this->assertModelMissing($key);
+        $this->assertModelExists($sold);
 
         $candidate = User::factory()->pendingSeller()->create();
         $buyer = User::factory()->create();

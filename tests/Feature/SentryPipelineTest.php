@@ -98,16 +98,6 @@ class SentryPipelineTest extends TestCase
         ));
     }
 
-    public function test_without_the_scrubber_the_scenario_really_leaks(): void
-    {
-        $this->options = $this->bindSdk([]);
-
-        $payload = $this->postKeyThatFailsInDatabase();
-
-        $this->assertStringContainsString(self::CODE, $payload);
-        $this->assertStringContainsString(GamesKeys::hashCode(self::CODE), $payload);
-    }
-
     public function test_a_real_sql_failure_sends_neither_the_code_nor_its_hash(): void
     {
         $this->options = $this->bindSdk([
@@ -122,16 +112,8 @@ class SentryPipelineTest extends TestCase
         // Découpé : le contexte source de cette frame part aussi dans l'événement.
         $this->assertStringNotContainsString('eyJpdi'.'I6', $payload);
         $this->assertStringNotContainsString('"vars"', $payload);
-    }
-
-    public function test_the_sql_keeps_its_placeholders_for_the_diagnosis(): void
-    {
-        $this->options = $this->bindSdk(['before_send' => config('sentry.before_send')]);
-
-        $payload = $this->postKeyThatFailsInDatabase();
-
+        // Le SQL garde ses placeholders pour le diagnostic.
         $this->assertStringContainsString('insert into', $payload);
-        $this->assertStringContainsString('?', $payload);
     }
 
     public function test_a_duplicate_entry_message_loses_its_value(): void

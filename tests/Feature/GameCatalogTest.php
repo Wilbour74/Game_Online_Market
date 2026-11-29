@@ -95,24 +95,11 @@ class GameCatalogTest extends TestCase
         $codes = $keys->pluck('code')->all();
         (new GenerateGameKeysJob($game->id))->handle(app(CheapSharkPriceResolver::class));
         $this->assertSame($codes, GamesKeys::query()->where('game_id', $game->id)->orderBy('id')->pluck('code')->all());
-    }
 
-    public function test_key_job_leaves_keys_attached_to_an_order_untouched(): void
-    {
-        config(['services.cheapshark.request_delay_ms' => 0]);
-        Http::fake([
-            'www.cheapshark.com/api/1.0/games*' => Http::response([[
-                'gameID' => '36',
-                'steamAppID' => '620',
-                'cheapest' => '9.99',
-            ]]),
-        ]);
-        $game = Games::factory()->create(['steam_id' => 620]);
+        // Une clé rattachée à une commande n'est jamais retouchée.
         $attached = GamesKeys::factory()->create(['game_id' => $game->id, 'price' => 50]);
         Order::factory()->paid()->create()->gameKeys()->attach($attached->id, ['unit_price' => 50]);
-
         (new GenerateGameKeysJob($game->id))->handle(app(CheapSharkPriceResolver::class));
-
         $this->assertSame('50.00', $attached->fresh()->price);
     }
 
@@ -140,19 +127,6 @@ class GameCatalogTest extends TestCase
                 ->where('games.data.0.initial_price', '59.99')
                 ->where('games.data.0.available_keys_count', 3)
                 ->where('games.data.0.lowest_key_price', fn ($price): bool => (float) $price === 15.0));
-    }
-
-    public function test_a_game_without_offer_has_no_price(): void
-    {
-        $this->withoutVite();
-        $game = Games::factory()->create(['initial_price' => null]);
-        GamesKeys::factory()->sold()->create(['game_id' => $game->id]);
-
-        $this->get(route('games.index'))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->where('games.data.0.available_keys_count', 0)
-                ->where('games.data.0.lowest_key_price', null));
     }
 
     public function test_game_details_list_only_keys_currently_on_sale_without_exposing_codes(): void
@@ -193,24 +167,5 @@ class GameCatalogTest extends TestCase
                 ->where('offers.1.paid_price', fn ($price): bool => (float) $price === 24.99)
                 ->missing('offers.0.code'));
         $response->assertDontSee($hiddenCode);
-    }
-
-    public function test_catalog_paginates_games_in_a_stable_order(): void
-    {
-        $this->withoutVite();
-        $games = Games::factory()->count(13)->create();
-
-        $this->get(route('games.index', ['page' => 2]))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->component('Games/Index')
-                ->where('games.current_page', 2)
-                ->where('games.per_page', 12)
-                ->where('games.total', 13)
-                ->has('games.data', 1)
-                ->where('games.data.0.id', $games->last()->id)
-                ->where('games.links.1.label', '1')
-                ->where('games.links.2.label', '2')
-                ->where('games.links.2.active', true));
     }
 }

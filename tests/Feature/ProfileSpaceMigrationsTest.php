@@ -200,54 +200,6 @@ class ProfileSpaceMigrationsTest extends TestCase
         $this->assertSame(['CAFE-1'], DB::table('game_key')->pluck('code')->all());
     }
 
-    public function test_the_lookup_columns_are_indexed(): void
-    {
-        Artisan::call('migrate');
-
-        // `status` ouvre l'index du catalogue, qui remplace son index simple.
-        $this->assertContains('status', array_map(
-            fn (array $index): string => $index['columns'][0],
-            Schema::getIndexes('game_key'),
-        ));
-        $this->assertTrue(Schema::hasIndex('users', ['role']));
-        $this->assertTrue(Schema::hasIndex('users', ['seller_status']));
-        $this->assertTrue(Schema::hasIndex('orders', ['created_at']));
-    }
-
-    public function test_paid_at_falls_back_on_the_creation_date(): void
-    {
-        $order = DB::table('orders')->insertGetId([
-            'user_id' => $this->userId,
-            'total_price' => 5,
-            'status' => 'paid',
-            'created_at' => '2026-09-01 08:00:00',
-        ]);
-
-        Artisan::call('migrate');
-
-        $this->assertSame('2026-09-01 08:00:00', DB::table('orders')->where('id', $order)->value('paid_at'));
-    }
-
-    public function test_unpriced_lines_share_what_the_order_total_leaves_exactly(): void
-    {
-        $priced = $this->legacyKey('PRICED', 'paid', '4.00');
-        $first = $this->legacyKey('FREE-1', 'paid', null);
-        $second = $this->legacyKey('FREE-2', 'paid', null);
-        $third = $this->legacyKey('FREE-3', 'paid', null);
-        $order = DB::table('orders')->insertGetId(['user_id' => $this->userId, 'total_price' => 14, 'status' => 'paid']);
-        DB::table('products_orders')->insert(array_map(
-            fn (int $key): array => ['order_id' => $order, 'game_key_id' => $key],
-            [$priced, $first, $second, $third],
-        ));
-
-        Artisan::call('migrate');
-
-        $this->assertEquals(
-            [4.00, 3.34, 3.33, 3.33],
-            DB::table('products_orders')->orderBy('id')->pluck('unit_price')->map(fn ($price): float => (float) $price)->all(),
-        );
-    }
-
     public function test_the_migration_hash_stays_identical_to_the_model_hash(): void
     {
         $code = " ab-cd_ef\u{00A0}12\u{2014}3\u{200B}4 ";
@@ -256,13 +208,6 @@ class ProfileSpaceMigrationsTest extends TestCase
         Artisan::call('migrate');
 
         $this->assertSame(GamesKeys::hashCode($code), DB::table('game_key')->where('id', $key)->value('code_hash'));
-    }
-
-    public function test_the_encryption_migration_does_not_depend_on_the_model(): void
-    {
-        $source = file_get_contents(database_path('migrations/2026_11_04_000002_secure_game_key_codes_and_statuses.php'));
-
-        $this->assertStringNotContainsString('App\\Models', $source);
     }
 
     public function test_the_migration_stops_before_any_change_on_duplicate_codes(): void

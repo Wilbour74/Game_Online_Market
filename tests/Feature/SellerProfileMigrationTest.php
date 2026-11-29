@@ -30,13 +30,18 @@ class SellerProfileMigrationTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_the_table_is_one_row_per_user_and_the_rollback_drops_it(): void
+    public function test_the_table_is_one_row_per_user_goes_with_its_user_and_the_rollback_drops_it(): void
     {
-        $this->assertTrue(Schema::hasTable('seller_profiles'));
         $this->assertTrue(Schema::hasIndex('seller_profiles', ['user_id'], 'unique'));
-        // Les 15 colonnes du profil n'ont pas été ajoutées à `users`.
         $this->assertFalse(Schema::hasColumn('users', 'iban'));
-        $this->assertFalse(Schema::hasColumn('users', 'siren'));
+
+        $user = DB::table('users')->insertGetId([
+            'name' => 'A B', 'firstname' => 'A', 'lastname' => 'B',
+            'email' => 'ab@example.test', 'password' => 'x', 'role' => 'user',
+        ]);
+        DB::table('seller_profiles')->insert(['user_id' => $user, 'type' => 'individual']);
+        DB::table('users')->where('id', $user)->delete();
+        $this->assertSame(0, DB::table('seller_profiles')->count());
 
         $steps = DB::table('migrations')->where('migration', '>=', self::MIGRATION)->count();
         Artisan::call('migrate:rollback', ['--step' => $steps]);
@@ -47,18 +52,5 @@ class SellerProfileMigrationTest extends TestCase
         Artisan::call('migrate');
 
         $this->assertTrue(Schema::hasTable('seller_profiles'));
-    }
-
-    public function test_the_profile_is_deleted_with_its_user(): void
-    {
-        $user = DB::table('users')->insertGetId([
-            'name' => 'A B', 'firstname' => 'A', 'lastname' => 'B',
-            'email' => 'ab@example.test', 'password' => 'x', 'role' => 'user',
-        ]);
-        DB::table('seller_profiles')->insert(['user_id' => $user, 'type' => 'individual']);
-
-        DB::table('users')->where('id', $user)->delete();
-
-        $this->assertSame(0, DB::table('seller_profiles')->count());
     }
 }

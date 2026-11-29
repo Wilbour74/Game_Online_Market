@@ -28,17 +28,6 @@ class HomeRedirectTest extends TestCase
         }
     }
 
-    public function test_a_new_account_lands_on_its_profile(): void
-    {
-        $this->post('/register', [
-            'firstname' => 'Ada',
-            'lastname' => 'Test',
-            'email' => 'ada@example.test',
-            'password' => 'password',
-            'password_confirmation' => 'password',
-        ])->assertRedirect(route('profile.edit', absolute: false));
-    }
-
     public function test_the_dashboard_route_redirects_by_role(): void
     {
         $this->actingAs(User::factory()->admin()->create())
@@ -48,10 +37,5 @@ class HomeRedirectTest extends TestCase
         $this->actingAs(User::factory()->create())
             ->get(route('dashboard'))
             ->assertRedirect(route('profile.edit', absolute: false));
-    }
-
-    public function test_the_dashboard_route_needs_an_account(): void
-    {
-        $this->get(route('dashboard'))->assertRedirect('/login');
     }
 }

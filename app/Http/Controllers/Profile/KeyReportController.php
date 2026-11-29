@@ -11,6 +11,7 @@ use App\Models\KeyReportMessage;
 use App\Models\Order;
 use App\Services\DisputePresenter;
 use App\Services\KeyReportService;
+use App\Services\SellerLabel;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -39,7 +40,7 @@ class KeyReportController extends Controller
                 'id' => $report->id,
                 'game_name' => $report->gameKey->game->name,
                 'game_image' => $report->gameKey->game->image,
-                'seller_name' => $report->seller->name ?? 'ggdeals',
+                'seller_name' => SellerLabel::for($report->seller),
                 'reason_label' => $report->reason->label(),
                 'status' => $report->status->value,
                 'created_at' => $report->created_at?->toIso8601String(),
@@ -81,7 +82,7 @@ class KeyReportController extends Controller
                 'game_image' => $gameKey->game->image,
                 'launcher' => $gameKey->launcher->value,
                 'launcher_label' => $gameKey->launcher->label(),
-                'seller_name' => $gameKey->user->name ?? 'ggdeals',
+                'seller_name' => SellerLabel::for($gameKey->user),
             ],
             'reasons' => KeyReportReason::options(),
             'limits' => [
@@ -129,7 +130,7 @@ class KeyReportController extends Controller
                 'game_name' => $report->gameKey->game->name,
                 'game_image' => $report->gameKey->game->image,
                 'launcher_label' => $report->gameKey->launcher->label(),
-                'seller_name' => $report->seller->name ?? 'ggdeals',
+                'seller_name' => SellerLabel::for($report->seller),
                 'reason_label' => $report->reason->label(),
                 'status' => $report->status->value,
                 'status_label' => $report->status->label(),

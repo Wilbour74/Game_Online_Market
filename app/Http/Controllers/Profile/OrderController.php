@@ -9,6 +9,7 @@ use App\Models\GamesKeys;
 use App\Models\Order;
 use App\Models\SellerRating;
 use App\Services\KeyReportService;
+use App\Services\SellerLabel;
 use App\Services\SellerRatingService;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
@@ -73,7 +74,7 @@ class OrderController extends Controller
                         'game_name' => $key->game->name,
                         'game_image' => $key->game->image,
                         'unit_price' => (float) $key->pivot->unit_price,
-                        'seller_name' => $key->user->name ?? 'ggdeals',
+                        'seller_name' => SellerLabel::for($key->user),
                         'launcher' => $key->launcher->value,
                         'launcher_label' => $key->launcher->label(),
                         // Une clé remboursée ne s'affiche plus : l'acheteur n'a plus à l'utiliser.

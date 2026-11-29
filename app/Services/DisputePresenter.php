@@ -24,7 +24,7 @@ class DisputePresenter
             'game_name' => $report->gameKey->game->name,
             'game_image' => $report->gameKey->game->image,
             'launcher_label' => $report->gameKey->launcher->label(),
-            'seller_name' => $report->seller->name ?? 'ggdeals',
+            'seller_name' => SellerLabel::for($report->seller),
             'is_stock' => $report->seller_id === null,
             'reason_label' => $report->reason->label(),
             'description' => $report->description,

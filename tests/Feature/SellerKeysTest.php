@@ -115,7 +115,7 @@ class SellerKeysTest extends TestCase
         foreach ([
             'game_id' => ['game_id' => 999999],
             'price' => ['price' => 0],
-            'promotion' => ['promotion' => 101],
+            'promotion' => ['promotion' => 91],
             'code' => ['code' => ''],
         ] as $field => $invalid) {
             $this->actingAs($seller)
@@ -126,6 +126,9 @@ class SellerKeysTest extends TestCase
         $this->actingAs($seller)
             ->post('/seller/keys', $this->validKey(['promotion' => 0]))
             ->assertSessionHasErrors('promotion');
+        $this->actingAs($seller)
+            ->post('/seller/keys', $this->validKey(['promotion' => 100]))
+            ->assertSessionHasErrors(['promotion' => 'La promotion doit être comprise entre 1 et 90 %.']);
         $this->actingAs($seller)
             ->post('/seller/keys', $this->validKey(['price' => 0.01, 'promotion' => null]))
             ->assertSessionHasNoErrors();

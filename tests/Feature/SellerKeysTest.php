@@ -78,6 +78,11 @@ class SellerKeysTest extends TestCase
                 ->assertSessionHasErrors('promotion');
         }
 
+        // Prix payé sous le minimum Stripe (0,50 €) : 0,60 € avec 20 % donne 0,48 €.
+        $this->actingAs($seller)
+            ->post('/seller/keys', $this->validKey(['price' => 0.60, 'promotion' => 20]))
+            ->assertSessionHasErrors('price');
+
         $this->assertSame(0, GamesKeys::query()->count());
     }
 

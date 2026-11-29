@@ -280,4 +280,35 @@ class CartCheckoutTest extends TestCase
         $this->assertSame(StatusEnum::EXPIRED, $order->fresh()->status);
         $this->assertSame(GameKeyStatus::AVAILABLE, $key->fresh()->status);
     }
+
+    public function test_the_expiry_command_survives_a_stripe_failure_and_flags_unmatched_paid_sessions(): void
+    {
+        $buyer = User::factory()->create();
+        $make = fn (string $session): PaymentCheckout => PaymentCheckout::query()->create([
+            'user_id' => $buyer->id,
+            'total_price' => 10,
+            'status' => 'pending',
+            'stripe_session_id' => $session,
+            'expires_at' => now()->subMinute(),
+        ]);
+        $broken = $make('cs_broken');
+        $unmatched = $make('cs_unmatched');
+        $stale = $make('cs_stale');
+
+        $this->mock(StripePaymentService::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('retrieveCheckout')->with('cs_broken')->andThrow(new \RuntimeException('Stripe down'));
+            $mock->shouldReceive('retrieveCheckout')->with('cs_unmatched')->andReturn([
+                'status' => 'complete', 'payment_status' => 'paid', 'payment_intent' => 'pi_x', 'amount_total' => 1000, 'currency' => 'eur',
+            ]);
+            $mock->shouldReceive('retrieveCheckout')->with('cs_stale')->andReturn([
+                'status' => 'expired', 'payment_status' => 'unpaid', 'payment_intent' => null, 'amount_total' => 1000, 'currency' => 'eur',
+            ]);
+        });
+
+        $this->artisan('payment-checkouts:expire')->assertFailed();
+
+        $this->assertSame('pending', $broken->fresh()->status);
+        $this->assertSame('mismatch', $unmatched->fresh()->status);
+        $this->assertSame('expired', $stale->fresh()->status);
+    }
 }

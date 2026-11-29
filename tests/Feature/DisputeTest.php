@@ -207,6 +207,29 @@ class DisputeTest extends TestCase
         $this->assertSame(0, $report->messages()->count());
     }
 
+    public function test_a_replacement_cannot_reuse_a_code_already_reported_on_the_key(): void
+    {
+        $seller = $this->seller();
+        $report = $this->dispute($seller);
+        $firstCode = $report->gameKey->code;
+
+        $this->actingAs($seller)->post("/seller/disputes/{$report->id}/replace", ['code' => 'XXXX-1111-YYYY'])
+            ->assertSessionHasNoErrors();
+
+        $second = KeyReport::factory()->create([
+            'order_id' => $report->order_id,
+            'game_key_id' => $report->game_key_id,
+            'buyer_id' => $report->buyer_id,
+            'seller_id' => $seller->id,
+            'key_code_hash' => $report->gameKey->fresh()->code_hash,
+        ]);
+
+        $this->actingAs($seller)->post("/seller/disputes/{$second->id}/replace", ['code' => $firstCode])
+            ->assertSessionHasErrors('code');
+
+        $this->assertSame(KeyReportStatus::OPEN, $second->fresh()->status);
+    }
+
     // --- Contestation ------------------------------------------------------
 
     public function test_the_seller_contests_and_the_dispute_goes_to_the_admin(): void

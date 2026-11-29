@@ -178,6 +178,33 @@ class KeyReportTest extends TestCase
         $this->report($buyer, $lateOrder, $lateKey)->assertSessionHasNoErrors();
     }
 
+    public function test_a_replaced_key_can_be_reported_for_72_hours_after_the_replacement_even_past_the_guarantee(): void
+    {
+        [$order, $key, $buyer] = $this->paidOrderWithKey(daysAgo: 20);
+        KeyReport::factory()->create([
+            'order_id' => $order->id,
+            'game_key_id' => $key->id,
+            'buyer_id' => $buyer->id,
+            'key_code_hash' => 'old-hash',
+            'status' => KeyReportStatus::REPLACED,
+            'resolved_at' => now()->subHours(71),
+        ]);
+
+        $this->report($buyer, $order, $key)->assertSessionHasNoErrors();
+
+        [$lateOrder, $lateKey] = $this->paidOrderWithKey(daysAgo: 20, buyer: $buyer);
+        KeyReport::factory()->create([
+            'order_id' => $lateOrder->id,
+            'game_key_id' => $lateKey->id,
+            'buyer_id' => $buyer->id,
+            'key_code_hash' => 'old-hash',
+            'status' => KeyReportStatus::REPLACED,
+            'resolved_at' => now()->subHours(73),
+        ]);
+
+        $this->report($buyer, $lateOrder, $lateKey)->assertSessionHasErrors('report');
+    }
+
     // --- Une fois par clé --------------------------------------------------
 
     public function test_a_key_can_only_be_reported_once(): void

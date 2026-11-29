@@ -182,6 +182,63 @@ class PaymentCheckoutService
         }
     }
 
+    /**
+     * Payé chez Stripe mais impossible à rapprocher du panier : statut terminal,
+     * les clés restent réservées jusqu'à un traitement manuel.
+     */
+    public function markMismatch(PaymentCheckout $checkout): bool
+    {
+        return PaymentCheckout::query()
+            ->whereKey($checkout->id)
+            ->where('status', 'pending')
+            ->update(['status' => 'mismatch']) > 0;
+    }
+
+    public function hasPending(User $user): bool
+    {
+        return PaymentCheckout::query()
+            ->where('user_id', $user->id)
+            ->where('status', 'pending')
+            ->exists();
+    }
+
+    /**
+     * Règle les checkouts encore en attente de l'utilisateur (retour de Stripe
+     * sans « annuler ») : payé, il est finalisé ; sinon la session est expirée
+     * côté Stripe puis les clés sont libérées.
+     */
+    public function settlePending(User $user, StripePaymentService $stripe): void
+    {
+        $pending = PaymentCheckout::query()
+            ->where('user_id', $user->id)
+            ->where('status', 'pending')
+            ->get();
+
+        foreach ($pending as $checkout) {
+            try {
+                if ($checkout->stripe_session_id === null) {
+                    $this->release($checkout, 'canceled');
+
+                    continue;
+                }
+
+                $session = $stripe->retrieveCheckout($checkout->stripe_session_id);
+                if ($session['status'] === 'open') {
+                    $session = $stripe->expireCheckout($checkout->stripe_session_id);
+                }
+
+                if ($session['payment_status'] === 'paid') {
+                    $this->complete($checkout, $session['payment_intent'], $session['amount_total'], $session['currency']);
+                } elseif ($session['status'] === 'expired') {
+                    $this->release($checkout, 'canceled');
+                }
+            } catch (Throwable $exception) {
+                // Stripe injoignable : les clés restent réservées jusqu'à l'expiration normale.
+                report($exception);
+            }
+        }
+    }
+
     public function release(PaymentCheckout $checkout, string $status): bool
     {
         if (! in_array($status, ['canceled', 'expired', 'failed'], true)) {

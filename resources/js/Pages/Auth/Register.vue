@@ -80,6 +80,11 @@ const submit = () => {
                 autocomplete="new-password"
             />
 
+            <p class="text-sm text-gg-soft">
+                En créant ton compte, tu acceptes les
+                <Link :href="route('terms')" class="gg-link">conditions générales de vente</Link>.
+            </p>
+
             <PrimaryButton class="w-full" :disabled="form.processing">
                 Créer mon compte
             </PrimaryButton>

@@ -23,6 +23,7 @@ use App\Http\Controllers\Seller\NotificationController;
 use App\Http\Controllers\Seller\PriceSuggestionController;
 use App\Http\Controllers\Seller\StatsController;
 use App\Http\Controllers\SurpriseController;
+use App\Http\Controllers\TermsController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -105,6 +106,7 @@ Route::middleware('auth')->group(function () {
 });
 
 Route::get('/garantie', GuaranteeController::class)->name('warranty');
+Route::get('/cgv', TermsController::class)->name('terms');
 Route::get('/activation/{launcher}', [ActivationController::class, 'show'])->name('activation.show');
 
 Route::get('/games', [GamesController::class, 'index'])->name('games.index');

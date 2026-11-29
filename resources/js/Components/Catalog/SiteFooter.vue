@@ -20,6 +20,11 @@ const linkClass =
                         </Link>
                     </li>
                     <li>
+                        <Link :href="route('terms')" :class="linkClass">
+                            CGV
+                        </Link>
+                    </li>
+                    <li>
                         <Link :href="route('games.index')" :class="linkClass">
                             Catalogue
                         </Link>

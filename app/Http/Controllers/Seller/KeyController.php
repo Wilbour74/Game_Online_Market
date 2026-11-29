@@ -34,8 +34,13 @@ class KeyController extends Controller
             ->latest()
             ->orderByDesc('id');
 
+        $keys = $this->paginated($query, self::PER_PAGE);
+        $positions = GamesKeys::positionsFor($keys->getCollection()->filter(
+            fn (GamesKeys $key): bool => $key->status === GameKeyStatus::AVAILABLE,
+        ));
+
         return Inertia::render('Seller/Keys/Index', [
-            'keys' => $this->paginated($query, self::PER_PAGE)->through(fn (GamesKeys $key): array => [
+            'keys' => $keys->through(fn (GamesKeys $key): array => [
                 'id' => $key->id,
                 'game_id' => $key->game_id,
                 'game_name' => $key->game->name,
@@ -47,6 +52,8 @@ class KeyController extends Controller
                 'status' => $key->status->value,
                 'created_at' => $key->created_at?->toIso8601String(),
                 'can_change' => $key->canBeChanged(),
+                'position' => $positions[$key->id]['position'] ?? null,
+                'offers_count' => $positions[$key->id]['total'] ?? null,
             ]),
             'filters' => ['status' => $status],
             'launchers' => Launcher::options(),

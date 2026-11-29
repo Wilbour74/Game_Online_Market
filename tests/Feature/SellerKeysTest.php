@@ -150,7 +150,7 @@ class SellerKeysTest extends TestCase
 
         $row = collect($keys['data'])->firstWhere('id', $mine->id);
         $this->assertSame(
-            ['id', 'game_id', 'game_name', 'game_image', 'launcher', 'launcher_label', 'price', 'promotion', 'status', 'created_at', 'can_change'],
+            ['id', 'game_id', 'game_name', 'game_image', 'launcher', 'launcher_label', 'price', 'promotion', 'status', 'created_at', 'can_change', 'position', 'offers_count'],
             array_keys($row),
         );
         $this->assertSame('Hades', $row['game_name']);

@@ -250,16 +250,21 @@ const sellerPoints = [
         >
             <GgLogo />
 
-            <Link
-                v-if="user"
-                :href="route('profile.edit')"
-                class="gg-link"
-            >
-                Mon compte
-            </Link>
-            <Link v-else-if="canLogin" :href="route('login')" class="gg-link">
-                Se connecter
-            </Link>
+            <nav aria-label="Pied de page" class="flex flex-wrap items-center gap-x-4">
+                <Link :href="route('warranty')" class="gg-link">
+                    Garantie ggdeals
+                </Link>
+                <Link
+                    v-if="user"
+                    :href="route('profile.edit')"
+                    class="gg-link"
+                >
+                    Mon compte
+                </Link>
+                <Link v-else-if="canLogin" :href="route('login')" class="gg-link">
+                    Se connecter
+                </Link>
+            </nav>
         </footer>
     </div>
 </template>

@@ -1,6 +1,9 @@
 <script setup>
 import FlashMessages from '@/Components/Account/FlashMessages.vue';
 import PublicNavbar from '@/Components/Catalog/PublicNavbar.vue';
+import PriceWithFee from '@/Components/Catalog/PriceWithFee.vue';
+import SellerReputation from '@/Components/Catalog/SellerReputation.vue';
+import SiteFooter from '@/Components/Catalog/SiteFooter.vue';
 import { useCartStore } from '@/stores/cart';
 import { discountBadge, discountPercent, discountSpoken } from '@/utils/discount';
 import { formatCurrency } from '@/utils/format';
@@ -31,6 +34,7 @@ const props = defineProps({
 const cart = useCartStore();
 // Le serveur range d'abord les offres du filtre : la première est la moins chère d'entre elles.
 const lowestPrice = computed(() => props.offers[0]?.paid_price ?? null);
+const bestOffer = computed(() => props.offers[0] ?? null);
 const filterLabel = computed(() => props.launcher_filter?.launchers.map(({ label }) => label).join(' · ') ?? '');
 const shownOffersCount = computed(() => props.launcher_filter?.matching_count ?? props.offers.length);
 const discount = computed(() => discountPercent(props.game.initial_price, lowestPrice.value));
@@ -179,6 +183,19 @@ const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
                         </div>
                         <p v-else class="mt-2 text-lg font-semibold text-slate-300">Aucune offre disponible</p>
 
+                        <div v-if="bestOffer" class="mt-3" data-test="best-offer-final-price">
+                            <p v-if="bestOffer.service_fee > 0" class="text-base">
+                                <PriceWithFee
+                                    :price="bestOffer.paid_price"
+                                    :fee="bestOffer.service_fee"
+                                    :final-price="bestOffer.final_price"
+                                />
+                            </p>
+                            <p class="mt-1 text-xs text-slate-300">
+                                Total final affiché avant paiement, sans surprise.
+                            </p>
+                        </div>
+
                         <p v-if="game.initial_price !== null && lowestPrice !== null" class="mt-2 text-sm text-slate-400">
                             Prix de référence : {{ formatCurrency(game.initial_price) }}
                         </p>
@@ -186,7 +203,7 @@ const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
                             {{ shownOffersCount }} {{ shownOffersCount === 1 ? 'clé disponible' : 'clés disponibles' }}
                             <template v-if="launcher_filter">sur {{ filterLabel }}</template>
                             <template v-else>auprès des vendeurs</template>.
-                            Le prix affiché est le montant à payer, promotion comprise.
+                            Le prix de l’offre est le prix de la clé, promotion comprise.
                         </p>
 
                         <a
@@ -241,6 +258,15 @@ const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
                     <p class="mt-1 text-sm text-slate-400">
                         {{ offers.length }} {{ offers.length === 1 ? 'clé disponible' : 'clés disponibles' }}
                     </p>
+                    <p class="mt-2 text-sm text-slate-300">
+                        <Link
+                            :href="route('warranty')"
+                            class="inline-flex min-h-11 items-center font-semibold text-lime-400 underline decoration-lime-400/40 underline-offset-4 hover:text-lime-300"
+                        >
+                            Garantie ggdeals incluse
+                        </Link>
+                        <span class="text-slate-400">: une clé qui ne marche pas, tu la signales.</span>
+                    </p>
                     <p v-if="launcher_filter" class="mt-2 text-sm text-slate-300" data-test="launcher-filter-note">
                         Offres {{ filterLabel }} en premier
                         <span aria-hidden="true">·</span>
@@ -266,13 +292,15 @@ const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
                                     <p class="mt-1 text-xs text-slate-400" data-test="seller-type">{{ offer.seller_type }}</p>
                                     <p v-if="offer.seller_ref" class="mt-1 text-xs">
                                         <a
-                                            v-if="offer.seller_ref"
                                             :href="`#vendeur-${offer.seller_ref}`"
                                             class="inline-flex min-h-11 items-center font-semibold text-lime-400 underline decoration-lime-400/40 underline-offset-4 hover:text-lime-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-lime-400"
                                         >
                                             Qui vend ?
                                             <span class="sr-only">{{ offer.seller }}</span>
                                         </a>
+                                    </p>
+                                    <p v-if="offer.seller_reputation" class="mt-1 text-xs text-slate-300">
+                                        <SellerReputation :reputation="offer.seller_reputation" />
                                     </p>
                                     <p class="mt-2">
                                         <span class="sr-only">Launcher : </span>
@@ -281,8 +309,13 @@ const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
                                         </span>
                                     </p>
                                 </div>
-                                <p class="shrink-0 font-gg-mono font-bold text-lime-400">
-                                    {{ formatCurrency(offer.paid_price) }}
+                                <p class="shrink-0 text-right text-sm">
+                                    <PriceWithFee
+                                        :price="offer.paid_price"
+                                        :fee="offer.service_fee"
+                                        :final-price="offer.final_price"
+                                        class="max-w-[10.5rem]"
+                                    />
                                 </p>
                             </div>
                             <div class="mt-3 flex items-center justify-between gap-3 border-t border-white/5 pt-3 text-xs">
@@ -312,7 +345,7 @@ const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
                                     <th scope="col" class="px-5 py-4">Launcher</th>
                                     <th scope="col" class="px-5 py-4">Type d’offre</th>
                                     <th scope="col" class="px-5 py-4">Promotion</th>
-                                    <th scope="col" class="px-5 py-4">Prix à payer</th>
+                                    <th scope="col" class="px-5 py-4">Prix final</th>
                                     <th scope="col" class="px-5 py-4"><span class="sr-only">Action</span></th>
                                 </tr>
                             </thead>
@@ -323,13 +356,15 @@ const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
                                         <span class="mt-1 block text-xs font-normal text-slate-400" data-test="seller-type">{{ offer.seller_type }}</span>
                                         <span v-if="offer.seller_ref" class="block text-xs font-normal">
                                             <a
-                                                v-if="offer.seller_ref"
                                                 :href="`#vendeur-${offer.seller_ref}`"
                                                 class="inline-flex min-h-11 items-center font-semibold text-lime-400 underline decoration-lime-400/40 underline-offset-4 hover:text-lime-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-lime-400"
                                             >
                                                 Qui vend ?
                                                 <span class="sr-only">{{ offer.seller }}</span>
                                             </a>
+                                        </span>
+                                        <span v-if="offer.seller_reputation" class="mt-1 block text-xs font-normal text-slate-300">
+                                            <SellerReputation :reputation="offer.seller_reputation" />
                                         </span>
                                     </th>
                                     <td class="whitespace-nowrap px-5 py-4">
@@ -343,8 +378,12 @@ const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
                                     <td class="px-5 py-4 font-gg-mono font-semibold text-orange-300">
                                         {{ offer.promotion > 0 ? `-${offer.promotion} %` : '—' }}
                                     </td>
-                                    <td class="whitespace-nowrap px-5 py-4 font-gg-mono font-bold text-lime-400">
-                                        {{ formatCurrency(offer.paid_price) }}
+                                    <td class="whitespace-nowrap px-5 py-4">
+                                        <PriceWithFee
+                                            :price="offer.paid_price"
+                                            :fee="offer.service_fee"
+                                            :final-price="offer.final_price"
+                                        />
                                     </td>
                                     <td class="whitespace-nowrap px-5 py-4 text-right">
                                         <button
@@ -424,4 +463,6 @@ const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
             </div>
         </div>
     </main>
+
+    <SiteFooter />
 </template>

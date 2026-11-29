@@ -106,7 +106,7 @@
                         </EmptyState>
 
                         <div v-else class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                            <GameCard v-for="game in games.data" :key="game.id" :game="game" :launchers="filters.launchers ?? []" />
+                            <GameCard v-for="game in games.data" :key="game.id" :game="game" :launchers="filters.launchers ?? []" :service-fee="service_fee_enabled" />
                         </div>
 
                         <Pagination class="mt-8 justify-center" :paginator="games" />
@@ -119,6 +119,8 @@
              Vide au chargement, la zone n'annonce que les changements. -->
         <p class="sr-only" aria-live="polite">{{ announcement }}</p>
     </main>
+
+    <SiteFooter />
 </template>
 
 <script setup>
@@ -129,6 +131,7 @@ import SelectInput from '@/Components/Account/SelectInput.vue';
 import CatalogFilters from '@/Components/Catalog/CatalogFilters.vue';
 import GameCard from '@/Components/Catalog/GameCard.vue';
 import PublicNavbar from '@/Components/Catalog/PublicNavbar.vue';
+import SiteFooter from '@/Components/Catalog/SiteFooter.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import { formatNumber } from '@/utils/format';
 import { visitWithFilters } from '@/utils/visit';
@@ -151,6 +154,10 @@ const props = defineProps({
     launchers: {
         type: Array,
         default: () => [],
+    },
+    service_fee_enabled: {
+        type: Boolean,
+        default: false,
     },
     can_filter_discount: {
         type: Boolean,

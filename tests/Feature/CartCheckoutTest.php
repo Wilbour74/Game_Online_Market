@@ -14,7 +14,6 @@ use App\Services\StripePaymentService;
 use App\Support\WithdrawalWaiver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Config;
-use Illuminate\Support\Facades\Route;
 use Inertia\Testing\AssertableInertia as Assert;
 use Mockery\MockInterface;
 use Tests\TestCase;
@@ -39,7 +38,9 @@ class CartCheckoutTest extends TestCase
             'seller' => 'Fake seller',
         ])->assertOk()
             ->assertJsonPath('count', 1)
-            ->assertJsonPath('total', 10)
+            ->assertJsonPath('subtotal', 10)
+            ->assertJsonPath('service_fee', 0.5)
+            ->assertJsonPath('total', 10.5)
             ->assertJsonPath('items.0.price', 10)
             ->assertJsonMissingPath('items.0.code');
 
@@ -78,10 +79,12 @@ class CartCheckoutTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Cart/Checkout')
                 ->where('cart.count', 1)
-                ->where('cart.total', 15)
+                ->where('cart.subtotal', 15)
+                ->where('cart.service_fee', 0.75)
+                ->where('cart.total', 15.75)
                 ->where('waiver.text', WithdrawalWaiver::TEXT)
                 ->where('waiver.version', WithdrawalWaiver::VERSION)
-                ->where('waiver.warranty_url', null));
+                ->where('waiver.warranty_url', route('warranty')));
 
         $this->assertDatabaseCount('orders', 0);
         $this->assertSame(GameKeyStatus::AVAILABLE, $key->fresh()->status);
@@ -101,7 +104,7 @@ class CartCheckoutTest extends TestCase
                     'payment_status' => 'paid',
                     'payment_intent' => 'pi_test_payment',
                     'checkout_id' => '1',
-                    'amount_total' => 1500,
+                    'amount_total' => 1575,
                     'currency' => 'eur',
                 ],
             ]);
@@ -122,7 +125,8 @@ class CartCheckoutTest extends TestCase
 
         $order = Order::query()->where('user_id', $buyer->id)->firstOrFail();
         $this->assertSame(StatusEnum::PAID, $order->status);
-        $this->assertSame('15.00', $order->fresh()->total_price);
+        $this->assertSame('15.75', $order->fresh()->total_price);
+        $this->assertSame('0.75', $order->fresh()->service_fee);
         $this->assertEquals($checkout->withdrawal_waived_at, $order->withdrawal_waived_at);
         $this->assertSame(WithdrawalWaiver::VERSION, $order->withdrawal_waiver_version);
         $this->assertSame(GameKeyStatus::SOLD, $key->fresh()->status);
@@ -210,7 +214,7 @@ class CartCheckoutTest extends TestCase
         $checkout = PaymentCheckout::query()->firstOrFail();
         $checkout->forceFill(['withdrawal_waived_at' => null, 'withdrawal_waiver_version' => null])->save();
 
-        $order = app(PaymentCheckoutService::class)->complete($checkout, 'pi_legacy', 1000, 'eur');
+        $order = app(PaymentCheckoutService::class)->complete($checkout, 'pi_legacy', 1050, 'eur');
 
         $this->assertNotNull($order);
         $this->assertSame(StatusEnum::PAID, $order->status);
@@ -235,7 +239,7 @@ class CartCheckoutTest extends TestCase
                 'id' => 'cs_test_success',
                 'payment_status' => 'paid',
                 'payment_intent' => 'pi_test_success',
-                'amount_total' => 1500,
+                'amount_total' => 1575,
                 'currency' => 'eur',
             ]);
         });
@@ -264,7 +268,7 @@ class CartCheckoutTest extends TestCase
             ->assertJsonValidationErrors('accepted');
     }
 
-    public function test_the_checkout_page_exposes_the_exact_waiver_text_and_hides_the_warranty_link(): void
+    public function test_the_checkout_page_exposes_the_exact_waiver_text_and_the_warranty_link(): void
     {
         $key = GamesKeys::factory()->create();
         $buyer = User::factory()->create();
@@ -274,13 +278,7 @@ class CartCheckoutTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Cart/Checkout')
                 ->where('waiver.text', 'Je demande la livraison immédiate de mes clés et je renonce à mon droit de rétractation de 14 jours. La garantie ggdeals reste valable.')
-                ->where('waiver.warranty_url', null));
-
-        Route::get('/garantie', fn () => 'ok')->name('warranty');
-        app('router')->getRoutes()->refreshNameLookups();
-
-        $this->get(route('cart.checkout'))
-            ->assertInertia(fn (Assert $page) => $page->where('waiver.warranty_url', route('warranty')));
+                ->where('waiver.warranty_url', route('warranty')));
     }
 
     public function test_guest_cart_is_transferred_into_the_account_cart_after_user_choice(): void

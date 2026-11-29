@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\GameKeyStatus;
+use App\Enums\KeyReportStatus;
 use App\Enums\Launcher;
 use App\Enums\SellerStatus;
 use App\Enums\SellerType;
@@ -10,8 +11,10 @@ use App\Enums\StatusEnum;
 use App\Enums\UserRole;
 use App\Models\Games;
 use App\Models\GamesKeys;
+use App\Models\KeyReport;
 use App\Models\Order;
 use App\Models\SellerProfile;
+use App\Models\SellerRating;
 use App\Models\User;
 use App\Rules\Iban;
 use App\Rules\Siren;
@@ -38,6 +41,7 @@ class DemoDataSeederTest extends TestCase
 
         // Les pièces d'identité fictives de la démo ne vont pas sur le vrai disque.
         Storage::fake(SellerProfile::DISK);
+        Storage::fake(KeyReport::DISK);
         $this->fakeSeedApis();
         $this->seed(DatabaseSeeder::class);
     }
@@ -130,6 +134,58 @@ class DemoDataSeederTest extends TestCase
         $this->assertSame('Utilisateur supprimé', $line['seller_name']);
     }
 
+    public function test_seller_ratings_are_varied_and_the_beginner_has_none(): void
+    {
+        $scores = SellerRating::query()->where('seller_id', $this->user('vendeur')->id)->pluck('rating');
+
+        $this->assertGreaterThanOrEqual(3, $scores->count());
+        $this->assertGreaterThanOrEqual(4, $scores->unique()->count());
+        // « vendeuse@ » reste un nouveau vendeur : 2 notes seulement.
+        $this->assertSame(2, SellerRating::query()->where('seller_id', $this->user('vendeuse')->id)->count());
+        $this->assertSame(0, SellerRating::query()->where('seller_id', $this->user('debutant')->id)->count());
+        // Les notes ne portent que sur des commandes payées de l'acheteur et de ses clés.
+        $this->assertSame(0, SellerRating::query()->whereDoesntHave('order', fn ($orders) => $orders
+            ->where('status', StatusEnum::PAID)->whereColumn('orders.user_id', 'seller_ratings.buyer_id'))->count());
+        // Il reste des commandes récentes à noter pour la démonstration.
+        $this->assertTrue(Order::query()->whereBelongsTo($this->user('acheteur'))->where('status', StatusEnum::PAID)
+            ->where('paid_at', '>=', now()->subDays(7))->whereDoesntHave('ratings')->exists());
+    }
+
+    public function test_the_buyer_has_one_open_and_one_resolved_key_report_within_the_guarantee(): void
+    {
+        $buyer = $this->user('acheteur');
+        $reports = KeyReport::query()->with('order')->get();
+
+        $this->assertCount(2, $reports);
+        $this->assertTrue($reports->every(fn (KeyReport $report): bool => $report->buyer_id === $buyer->id
+            && $report->order->user_id === $buyer->id
+            && $report->order->isPaid()
+            && $report->order->paid_at->gte(now()->subDays(14))));
+
+        $open = $reports->sole(fn (KeyReport $report): bool => ! $report->status->isResolved());
+        $resolved = $reports->sole(fn (KeyReport $report): bool => $report->status->isResolved());
+
+        $this->assertSame(KeyReportStatus::OPEN, $open->status);
+        $this->assertSame($this->user('vendeur')->id, $open->seller_id);
+        $this->assertTrue($open->respond_before->equalTo($open->created_at->addHours(72)));
+        $this->assertNull($resolved->seller_id);
+        $this->assertSame(KeyReportStatus::REJECTED, $resolved->status);
+        $this->assertNotNull($resolved->resolved_at);
+        $this->assertSame(1, $resolved->messages()->count());
+
+        // L'acheteur les retrouve dans « Mes signalements », et la capture n'est lisible que par les bonnes personnes.
+        $this->actingAs($buyer)->get('/profile/reports')->assertOk()
+            ->assertInertia(fn ($page) => $page->has('reports.data', 2));
+        $this->actingAs($buyer)->get("/profile/reports/{$open->id}")->assertOk();
+
+        if ($open->screenshot_path !== null) {
+            Storage::disk(KeyReport::DISK)->assertExists($open->screenshot_path);
+            $this->actingAs($buyer)->get("/reports/{$open->id}/screenshot")->assertOk();
+            $this->actingAs($this->user('vendeur'))->get("/reports/{$open->id}/screenshot")->assertOk();
+            $this->actingAs($this->user('client'))->get("/reports/{$open->id}/screenshot")->assertForbidden();
+        }
+    }
+
     public function test_the_catalogue_comes_from_rawg_only(): void
     {
         $this->assertFalse(Games::query()->where('licence', 'not like', 'RAWG-%')->exists());
@@ -202,6 +258,7 @@ class DemoDataSeederTest extends TestCase
         $this->assertGreaterThanOrEqual(60, Order::query()->count());
         $this->assertTrue(Order::query()->where('status', StatusEnum::PAID)->exists());
         $this->assertTrue(Order::query()->where('status', StatusEnum::AWAITING_PAYMENT)->exists());
+        $this->assertTrue(Order::query()->where('status', StatusEnum::EXPIRED)->exists());
         $this->assertFalse(Order::query()->where('created_at', '<', now()->subDays(91))->exists());
         $this->assertTrue(Order::query()->where('status', StatusEnum::PAID)->where('paid_at', '>=', today())->exists());
         $this->assertFalse(Order::query()->whereDoesntHave('gameKeys')->exists());
@@ -268,7 +325,11 @@ class DemoDataSeederTest extends TestCase
         $this->assertFalse(GamesKeys::query()->whereDoesntHave('orders')->where('status', '!=', GameKeyStatus::AVAILABLE)->exists());
 
         foreach (Order::query()->with('gameKeys')->get() as $order) {
-            $expected = $order->isPaid() ? GameKeyStatus::SOLD : GameKeyStatus::RESERVED;
+            $expected = match ($order->status) {
+                StatusEnum::PAID => GameKeyStatus::SOLD,
+                StatusEnum::EXPIRED => GameKeyStatus::AVAILABLE,
+                default => GameKeyStatus::RESERVED,
+            };
 
             foreach ($order->gameKeys as $key) {
                 $this->assertSame($expected, $key->status);
@@ -279,7 +340,7 @@ class DemoDataSeederTest extends TestCase
                 );
             }
 
-            $this->assertEqualsWithDelta((float) $order->total_price, $order->gameKeys->sum(fn (GamesKeys $key): float => (float) $key->pivot->unit_price), 0.001);
+            $this->assertEqualsWithDelta((float) $order->total_price, $order->gameKeys->sum(fn (GamesKeys $key): float => (float) $key->pivot->unit_price) + (float) $order->service_fee, 0.001);
 
             if ($order->isPaid()) {
                 $this->assertNotNull($order->paid_at);

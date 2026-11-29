@@ -206,12 +206,13 @@ Compter **2 à 4 minutes pour 50 jeux** : chaque jeu RAWG est cherché sur Steam
 | `RAWG_SEED_LIMIT` | `50` | Nombre maximal de jeux importés par la seed, 12 au minimum |
 | `STEAM_SEARCH_DELAY_MS` | `250` | Attente avant chaque recherche Steam |
 | `CHEAPSHARK_REQUEST_DELAY_MS` | `1100` | Attente avant chaque appel CheapShark |
+| `GGDEALS_GUARANTEE_DAYS` | `14` | Jours après le paiement pendant lesquels l'acheteur peut signaler une clé (page `/garantie`) |
 
 ### Étapes
 
 1. **Catalogue** (`GamesSeeder`) : `ImportGamesJob` lit RAWG page par page ; seuls les jeux validés sur Steam sont gardés, comme avec `games:import`. Les noms, images et genres viennent de RAWG, et les images sont servies par RAWG. La seed s'arrête si l'import donne moins de 12 jeux avec un Steam AppID ou moins de 6 genres : le reste des données ne serait pas représentatif.
 2. **Stock ggdeals** (`GamesKeysSeeder`) : `GenerateGameKeysJob` crée 5 à 10 clés sans vendeur par jeu, au prix CheapShark majoré de 10 %. Un jeu sans prix CheapShark n'a pas de stock.
-3. **Comptes, offres et commandes** (`DemoDataSeeder`), dans une seule transaction : les vendeurs reçoivent des offres proches du prix CheapShark (± 15 %, ou un prix plausible si le jeu n'en a pas), une sur trois en promotion de 5 à 80 %. Plus de 60 commandes, payées et en attente, sont réparties sur 90 jours, dont certaines aujourd'hui et de part et d'autre du début des périodes de 7, 30 et 90 jours. Une commande payée donne des clés `sold`, une commande en attente des clés `reserved` ; une clé n'est que dans une seule commande et `unit_price` vaut son prix remisé.
+3. **Comptes, offres et commandes** (`DemoDataSeeder`), dans une seule transaction : les vendeurs reçoivent des offres proches du prix CheapShark (± 15 %, ou un prix plausible si le jeu n'en a pas), une sur trois en promotion de 5 à 80 %. Plus de 60 commandes, payées et en attente, sont réparties sur 90 jours, dont certaines aujourd'hui et de part et d'autre du début des périodes de 7, 30 et 90 jours. Une commande payée donne des clés `sold`, une commande en attente des clés `reserved` ; une clé n'est que dans une seule commande et `unit_price` vaut son prix remisé. Deux signalements de `acheteur@` sont ajoutés, dans le délai de garantie : un ouvert (avec une capture) sur une clé de `vendeur@`, un rejeté par un admin sur une clé du stock ggdeals.
 
 Si RAWG, Steam ou CheapShark ne répond pas, la seed s'arrête avec un message qui nomme le service. Une panne ne laisse ni compte ni commande à moitié créés ; le catalogue et le stock déjà importés restent et sont réutilisés à la relance.
 
@@ -263,6 +264,8 @@ Les codes de clés sont chiffrés avec `APP_KEY` et leur unicité repose sur `co
 - avec l'ancienne clé dans `APP_PREVIOUS_KEYS`, les codes restent lisibles, mais `code_hash` ne s'appuie que sur la clé courante : un code déjà présent sur la plateforme est de nouveau accepté, sans erreur visible.
 
 Une rotation demande donc de recalculer `code_hash` de toutes les clés, en renseignant `APP_PREVIOUS_KEYS` le temps de l'opération.
+
+Les captures jointes à un signalement sont stockées sur le disque privé `key_reports` (`storage/app/private/key-reports`), jamais dans `public/`. Elles ne sont servies que par `/reports/{id}/screenshot`, à l'acheteur, au vendeur concerné et aux admins.
 
 Le code de clé ne quitte le serveur que sur le détail d'une commande payée, pour son acheteur : un admin ne voit que les clés de ses propres commandes. Il n'est pas gardé dans la session après une erreur de formulaire. Les rapports GlitchTip ne contiennent ni corps de requête, ni variables de la pile d'appels, ni valeurs SQL : `App\Support\SentryEventScrubber` les retire avant l'envoi (`before_send` dans `config/sentry.php`).
 

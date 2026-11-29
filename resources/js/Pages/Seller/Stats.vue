@@ -2,6 +2,7 @@
 import EmptyState from '@/Components/Account/EmptyState.vue';
 import Panel from '@/Components/Account/Panel.vue';
 import PeriodSelector from '@/Components/Account/PeriodSelector.vue';
+import SellerReviews from '@/Components/Account/SellerReviews.vue';
 import StatTile from '@/Components/Account/StatTile.vue';
 import TopTable from '@/Components/Account/TopTable.vue';
 import PieChart from '@/Components/Charts/PieChart.vue';
@@ -35,6 +36,10 @@ defineProps({
     },
     top_games: {
         type: Array,
+        required: true,
+    },
+    reputation: {
+        type: Object,
         required: true,
     },
 });
@@ -83,6 +88,8 @@ const loading = ref(false);
                     :hint="formatPeriod(period)"
                 />
             </dl>
+
+            <SellerReviews :reputation="reputation" />
 
             <EmptyState
                 v-if="!has_sales"

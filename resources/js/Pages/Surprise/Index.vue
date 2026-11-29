@@ -2,6 +2,7 @@
 import EmptyState from '@/Components/Account/EmptyState.vue';
 import SelectInput from '@/Components/Account/SelectInput.vue';
 import PublicNavbar from '@/Components/Catalog/PublicNavbar.vue';
+import SiteFooter from '@/Components/Catalog/SiteFooter.vue';
 import Checkbox from '@/Components/Checkbox.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import { useCartStore } from '@/stores/cart';
@@ -416,6 +417,8 @@ onBeforeUnmount(() => {
             <p class="sr-only" role="status" aria-live="polite">{{ announcement }}</p>
         </div>
     </main>
+
+    <SiteFooter />
 </template>
 
 <style scoped>

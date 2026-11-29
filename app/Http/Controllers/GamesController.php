@@ -10,6 +10,8 @@ use App\Models\Games;
 use App\Models\GamesKeys;
 use App\Models\GameType;
 use App\Models\SellerProfile;
+use App\Services\SellerReputation;
+use App\Services\ServiceFee;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -59,11 +61,12 @@ class GamesController extends Controller
                 ->get(['slug', 'name']),
             'launchers' => Launcher::options(),
             'can_filter_discount' => $canFilterDiscount,
+            'service_fee_enabled' => ServiceFee::enabled(),
             'price_bounds' => $this->priceBounds($filters['launchers']),
         ]);
     }
 
-    public function show(GameShowRequest $request, Games $game): Response
+    public function show(GameShowRequest $request, Games $game, SellerReputation $reputation): Response
     {
         $game->load('types');
 
@@ -96,12 +99,18 @@ class GamesController extends Controller
 
         $sellers = $offers->map(fn (GamesKeys $key) => $key->user?->sellerProfile)->filter();
 
-        $offers = $offers->map(function (GamesKeys $key) use ($requested): array {
+        // Note et ventes de tous les vendeurs de la fiche, en une requête.
+        $reputations = $reputation->forSellers($offers->pluck('user_id'));
+
+        $offers = $offers->map(function (GamesKeys $key) use ($requested, $reputations): array {
             $promotion = (int) ($key->promotion ?? 0);
+            $paidPrice = round((float) $key->price * (100 - $promotion) / 100, 2);
 
             return [
                 'id' => $key->id,
                 'seller' => $key->user?->sellerPublicName() ?? 'GGDeals',
+                // Le stock ggdeals n'a pas de vendeur à noter.
+                'seller_reputation' => $key->user_id === null ? null : ($reputations[$key->user_id] ?? null),
                 'launcher' => $key->launcher->value,
                 'launcher_label' => $key->launcher->label(),
                 'seller_type' => $this->sellerType($key),
@@ -109,7 +118,10 @@ class GamesController extends Controller
                 'seller_ref' => $key->user?->sellerProfile?->isProfessional() ? $key->user->sellerProfile->id : null,
                 'price' => (float) $key->price,
                 'promotion' => $promotion,
-                'paid_price' => round((float) $key->price * (100 - $promotion) / 100, 2),
+                'paid_price' => $paidPrice,
+                // Frais par clé et prix final, calculés côté serveur : la fiche les montre sans clic.
+                'service_fee' => ServiceFee::for($paidPrice),
+                'final_price' => ServiceFee::priceWithFee($paidPrice),
                 'matches_filter' => $requested === [] || in_array($key->launcher, $requested, true),
                 'available' => true,
             ];

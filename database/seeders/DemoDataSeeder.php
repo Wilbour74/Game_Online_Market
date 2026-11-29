@@ -3,15 +3,22 @@
 namespace Database\Seeders;
 
 use App\Enums\GameKeyStatus;
+use App\Enums\KeyReportReason;
+use App\Enums\KeyReportStatus;
 use App\Enums\Launcher;
 use App\Enums\SellerStatus;
 use App\Enums\StatusEnum;
 use App\Enums\UserRole;
 use App\Models\Games;
 use App\Models\GamesKeys;
+use App\Models\KeyReport;
+use App\Models\KeyReportMessage;
 use App\Models\Order;
 use App\Models\SellerProfile;
+use App\Models\SellerRating;
 use App\Models\User;
+use App\Notifications\SaleNotification;
+use App\Services\ServiceFee;
 use App\Services\UserAccountService;
 use App\Support\WithdrawalWaiver;
 use Carbon\CarbonImmutable;
@@ -128,6 +135,9 @@ trailer<</Root 1 0 R/Size 6>>
             $this->accounts();
             $this->offers();
             $this->orders();
+            $this->saleNotifications();
+            $this->ratings();
+            $this->keyReports();
             $this->markedKey?->update(['code' => self::SEED_MARK]);
 
             // Par le service, pas à la main : l'anonymisation de la démo est
@@ -366,7 +376,199 @@ trailer<</Root 1 0 R/Size 6>>
         $this->order($buyer, $now->subDays(60), true, [$formerSeller, null]);
         $this->order($otherBuyer, $now->subDays(5), false, [$formerSeller]);
 
+        // Des checkouts abandonnés : la commande a expiré et ses clés sont revenues en vente.
+        // Seulement des clés de vendeurs : le stock ggdeals disponible reste libre de toute commande.
+        $this->order($otherBuyer, $now->subDays(4), false, [$seller, $otherSeller], expired: true);
+        $this->order($buyer, $now->subDays(12), false, [$otherSeller], expired: true);
+
         $this->fillHistory($now);
+    }
+
+    /**
+     * Les six dernières ventes de « vendeur@ » : trois non lues, trois lues.
+     * Les lignes sont écrites à la main, pas par `notify()` : la seed ne doit
+     * ni envoyer d'e-mail ni empiler de travaux dans la file d'attente.
+     */
+    private function saleNotifications(): void
+    {
+        $seller = $this->users['vendeur@ggdeals.test'];
+        $orders = Order::query()
+            ->where('status', StatusEnum::PAID)
+            ->whereHas('gameKeys', fn ($keys) => $keys->where('game_key.user_id', $seller->id))
+            ->orderByDesc('paid_at')
+            ->orderByDesc('id')
+            ->limit(6)
+            ->get();
+
+        foreach ($orders as $index => $order) {
+            $notification = SaleNotification::forSeller($order, $seller);
+            $paidAt = $order->paid_at;
+
+            $seller->notifications()->create([
+                'id' => (string) Str::uuid(),
+                'type' => SaleNotification::class,
+                'data' => $notification->toDatabase($seller),
+                'order_id' => $order->id,
+                'read_at' => $index < 3 ? null : $paidAt->copy()->addHours(2)->min(now()),
+                'created_at' => $paidAt,
+                'updated_at' => $paidAt,
+            ]);
+        }
+    }
+
+    /**
+     * Notes des acheteurs sur les commandes payées il y a plus de 7 jours : les
+     * commandes récentes restent à noter pour la démonstration (la plus récente
+     * n'est même pas encore ouverte, 2 jours après le paiement).
+     *
+     * - « vendeur@ » : de nombreuses notes variées, donc une note affichée ;
+     * - « vendeuse@ » et l'ancien vendeur : 2 notes, donc « Nouveau vendeur » ;
+     * - « debutant@ » : aucune note.
+     */
+    private function ratings(): void
+    {
+        $limits = [
+            $this->users['vendeur@ggdeals.test']->id => null,
+            $this->users['vendeuse@ggdeals.test']->id => 2,
+            $this->users['ancien.vendeur@ggdeals.test']->id => 2,
+        ];
+        $scores = [5, 5, 4, 5, 3, 4, 5, 2, 5, 4, 5, 1];
+        $comments = [
+            5 => ['Clé reçue tout de suite, activée en 2 minutes.', null, 'Parfait, je rachèterai chez lui.'],
+            4 => ['Bon vendeur, la clé a fonctionné du premier coup.', null],
+            3 => ['Clé valide, mais le prix a baissé le lendemain.'],
+            2 => ['Clé fonctionnelle après un second essai.'],
+            1 => ['Clé déjà utilisée, je n’ai pas pu l’activer.'],
+        ];
+        $counts = [];
+        $now = CarbonImmutable::now();
+
+        $pairs = Order::query()
+            ->where('status', StatusEnum::PAID)
+            ->where('paid_at', '<=', $now->subDays(7))
+            ->with('gameKeys:id,user_id')
+            ->orderBy('paid_at')
+            ->orderBy('id')
+            ->get()
+            ->flatMap(fn (Order $order): Collection => $order->gameKeys
+                ->pluck('user_id')
+                ->filter()
+                ->unique()
+                ->map(fn (int $sellerId): array => [$order, $sellerId]));
+
+        foreach ($pairs as [$order, $sellerId]) {
+            if (! array_key_exists($sellerId, $limits) || ($counts[$sellerId] ?? 0) >= ($limits[$sellerId] ?? PHP_INT_MAX)) {
+                continue;
+            }
+
+            $index = $counts[$sellerId] = ($counts[$sellerId] ?? 0) + 1;
+            $score = $scores[($index - 1) % count($scores)];
+            $pool = $comments[$score];
+            $ratedAt = CarbonImmutable::instance($order->paid_at)->addDays(3)->min($now);
+
+            SellerRating::query()->create([
+                'seller_id' => $sellerId,
+                'buyer_id' => $order->user_id,
+                'order_id' => $order->id,
+                'rating' => $score,
+                'comment' => $pool[$index % count($pool)],
+            ])->forceFill(['created_at' => $ratedAt, 'updated_at' => $ratedAt])->save();
+        }
+    }
+
+    /**
+     * Deux signalements de « acheteur@ », dans le délai de garantie : un ouvert
+     * sur une clé de « vendeur@ » (avec une capture), un résolu sur une clé du
+     * stock ggdeals, tranché par un admin.
+     */
+    private function keyReports(): void
+    {
+        $buyer = $this->users['acheteur@ggdeals.test'];
+        $seller = $this->users['vendeur@ggdeals.test'];
+        $admin = $this->users['admin@ggdeals.test'];
+        $now = CarbonImmutable::now();
+
+        $orders = Order::query()
+            ->whereBelongsTo($buyer)
+            ->where('status', StatusEnum::PAID)
+            ->where('paid_at', '>=', $now->subDays(max(1, (int) config('ggdeals.guarantee_days'))))
+            ->with('gameKeys')
+            ->orderByDesc('paid_at')
+            ->orderByDesc('id')
+            ->get();
+
+        $open = $orders->first(fn (Order $order): bool => $order->gameKeys->contains('user_id', $seller->id));
+        $resolved = $orders->first(fn (Order $order): bool => $order->isNot($open) && $order->gameKeys->contains('user_id', null));
+
+        if ($open !== null) {
+            $key = $open->gameKeys->firstWhere('user_id', $seller->id);
+            $createdAt = CarbonImmutable::instance($open->paid_at)->addMinutes(20)->min($now);
+
+            $this->keyReport($open, $key, $createdAt, KeyReportReason::ALREADY_USED, KeyReportStatus::OPEN, [
+                'description' => 'Steam affiche « Cette clé a déjà été utilisée » quand je la saisis. Je n’ai jamais activé cette clé avant.',
+                'screenshot_path' => $this->demoScreenshot(),
+            ]);
+        }
+
+        if ($resolved !== null) {
+            $key = $resolved->gameKeys->firstWhere('user_id', null);
+            $createdAt = CarbonImmutable::instance($resolved->paid_at)->addMinutes(20)->min($now);
+            $report = $this->keyReport($resolved, $key, $createdAt, KeyReportReason::WRONG_LAUNCHER_OR_REGION, KeyReportStatus::REJECTED, [
+                'description' => 'La clé est refusée par mon launcher, je pense que ce n’est pas le bon.',
+                'resolved_at' => $createdAt->addHours(5)->min($now),
+            ]);
+
+            KeyReportMessage::query()->create([
+                'key_report_id' => $report->id,
+                'author_id' => $admin->id,
+                'author_role' => KeyReportMessage::ADMIN,
+                'body' => sprintf('Cette clé s’active sur %s. Après vérification, elle est valide : signalement rejeté. Si le problème continue sur le bon launcher, écris-nous depuis ce suivi.', $key->launcher->label()),
+            ])->forceFill(['created_at' => $createdAt->addHours(5)->min($now), 'updated_at' => $createdAt->addHours(5)->min($now)])->save();
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function keyReport(Order $order, GamesKeys $key, CarbonImmutable $createdAt, KeyReportReason $reason, KeyReportStatus $status, array $attributes): KeyReport
+    {
+        $report = KeyReport::query()->create([
+            'order_id' => $order->id,
+            'game_key_id' => $key->id,
+            'buyer_id' => $order->user_id,
+            'seller_id' => $key->user_id,
+            'reason' => $reason,
+            'status' => $status,
+            'respond_before' => $createdAt->addHours(KeyReport::RESPOND_WITHIN_HOURS),
+            ...$attributes,
+        ]);
+        $report->forceFill(['created_at' => $createdAt, 'updated_at' => $createdAt])->save();
+
+        return $report;
+    }
+
+    /**
+     * Fausse capture d'un message d'erreur, déposée sur le disque privé. Sans GD,
+     * le signalement de démonstration n'a simplement pas de capture.
+     */
+    private function demoScreenshot(): ?string
+    {
+        if (! function_exists('imagecreatetruecolor') || ! function_exists('imagepng')) {
+            return null;
+        }
+
+        $image = imagecreatetruecolor(560, 160);
+        imagefilledrectangle($image, 0, 0, 559, 159, imagecolorallocate($image, 27, 40, 56));
+        imagestring($image, 5, 20, 30, 'Steam - Activer un produit', imagecolorallocate($image, 200, 210, 220));
+        imagestring($image, 4, 20, 80, 'Erreur : cette cle a deja ete utilisee.', imagecolorallocate($image, 255, 120, 120));
+        ob_start();
+        imagepng($image);
+        $bytes = (string) ob_get_clean();
+
+        $path = 'demo-'.Str::lower(Str::random(16)).'.png';
+        Storage::disk(KeyReport::DISK)->put($path, $bytes);
+
+        return $path;
     }
 
     /**
@@ -400,20 +602,35 @@ trailer<</Root 1 0 R/Size 6>>
      * commande, et elle n'appartient à aucune autre. Le prix payé est le prix
      * remisé de la clé.
      *
+     * Une commande expirée n'a rien payé et rend ses clés disponibles, comme
+     * `orders:expire-unpaid`.
+     *
      * @param  list<User|null>  $owners  vendeur de chaque ligne, null pour le stock ggdeals
      */
-    private function order(User $buyer, CarbonImmutable $createdAt, bool $paid, array $owners, ?int $paidAfterMinutes = null): void
+    private function order(User $buyer, CarbonImmutable $createdAt, bool $paid, array $owners, ?int $paidAfterMinutes = null, bool $expired = false): void
     {
-        $status = $paid ? GameKeyStatus::SOLD : GameKeyStatus::RESERVED;
+        $status = match (true) {
+            $paid => GameKeyStatus::SOLD,
+            $expired => GameKeyStatus::AVAILABLE,
+            default => GameKeyStatus::RESERVED,
+        };
         $keys = collect($owners)->map(fn (?User $owner): GamesKeys => $owner === null
             ? $this->stockKey($this->nextStockGame(), $status, $createdAt)
             : $this->sellerKey($this->nextGame('sales'), $owner, $status, $createdAt));
         $lines = $keys->mapWithKeys(fn (GamesKeys $key): array => [$key->id => ['unit_price' => $this->salePrice($key)]]);
 
+        // Les frais de service s'ajoutent aux prix des clés, comme à un vrai paiement.
+        $serviceFee = ServiceFee::totalCents($lines->pluck('unit_price')) / 100;
+
         $order = Order::factory()->create([
             'user_id' => $buyer->id,
-            'total_price' => round($lines->sum('unit_price'), 2),
-            'status' => $paid ? StatusEnum::PAID : StatusEnum::AWAITING_PAYMENT,
+            'total_price' => round($lines->sum('unit_price') + $serviceFee, 2),
+            'service_fee' => $serviceFee,
+            'status' => match (true) {
+                $paid => StatusEnum::PAID,
+                $expired => StatusEnum::EXPIRED,
+                default => StatusEnum::AWAITING_PAYMENT,
+            },
             'paid_at' => $paid ? $createdAt->addMinutes($paidAfterMinutes ?? random_int(1, 30))->min(now()) : null,
             'withdrawal_waived_at' => $paid ? $createdAt : null,
             'withdrawal_waiver_version' => $paid ? WithdrawalWaiver::VERSION : null,

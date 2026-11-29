@@ -6,6 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\OrderListRequest;
 use App\Models\GamesKeys;
 use App\Models\Order;
+use App\Models\SellerRating;
+use App\Services\KeyReportService;
+use App\Services\SellerRatingService;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -37,11 +40,13 @@ class OrderController extends Controller
         ]);
     }
 
-    public function show(Order $order): Response
+    public function show(Order $order, SellerRatingService $ratings, KeyReportService $reports): Response
     {
         Gate::authorize('view', $order);
 
-        $order->load(['gameKeys.game', 'gameKeys.user:id,role,anonymized_at', 'gameKeys.user.sellerProfile:id,user_id,type,pseudo,company_name']);
+        $order->load(['gameKeys.game', 'gameKeys.user:id,role,anonymized_at', 'gameKeys.user.sellerProfile:id,user_id,type,pseudo,company_name', 'gameKeys.keyReport']);
+
+        $guaranteeEndsAt = $reports->deadline($order);
 
         return Inertia::render('Profile/Orders/Show', [
             'order' => [
@@ -51,10 +56,19 @@ class OrderController extends Controller
                 'expires_at' => $order->expires_at?->toIso8601String(),
                 'withdrawal_waived_at' => $order->withdrawal_waived_at?->toIso8601String(),
                 'total_price' => (float) $order->total_price,
+                'service_fee' => (float) $order->service_fee,
                 'status' => $order->status->value,
+                'seller_ratings' => $this->sellerRatings($order, $ratings),
+                // Délai de garantie : le bouton « Signaler un problème » n'existe que pendant ce délai.
+                'guarantee' => [
+                    'days' => $reports->guaranteeDays(),
+                    'ends_at' => $guaranteeEndsAt?->toIso8601String(),
+                    'active' => $reports->isWithinGuarantee($order),
+                ],
                 'lines' => $order->gameKeys
                     ->map(fn (GamesKeys $key): array => [
                         'id' => $key->pivot->id,
+                        'game_key_id' => $key->id,
                         'game_name' => $key->game->name,
                         'game_image' => $key->game->image,
                         'unit_price' => (float) $key->pivot->unit_price,
@@ -62,9 +76,58 @@ class OrderController extends Controller
                         'launcher' => $key->launcher->value,
                         'launcher_label' => $key->launcher->label(),
                         'code' => $order->isPaid() ? $key->code : null,
+                        'can_report' => $reports->canReport($order, $key, $key->keyReport !== null),
+                        'report_url' => route('profile.orders.keys.report.create', ['order' => $order, 'gameKey' => $key]),
+                        'report' => $key->keyReport === null ? null : [
+                            'id' => $key->keyReport->id,
+                            'status' => $key->keyReport->status->value,
+                            'url' => route('profile.reports.show', $key->keyReport),
+                        ],
                     ])
                     ->values(),
             ],
         ]);
+    }
+
+    /**
+     * Un bloc par vendeur de la commande (le stock ggdeals ne se note pas), avec
+     * l'état de la note : `locked` avant l'ouverture, `open`, `closed` après la
+     * période de modification.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function sellerRatings(Order $order, SellerRatingService $ratings): array
+    {
+        $window = $ratings->window($order);
+
+        if ($window === null) {
+            return [];
+        }
+
+        $existing = SellerRating::query()->where('order_id', $order->id)->get()->keyBy('seller_id');
+        $state = match (true) {
+            now()->lt($window['opens_at']) => 'locked',
+            now()->gt($window['closes_at']) => 'closed',
+            default => 'open',
+        };
+
+        $sellerIds = $ratings->sellerIds($order);
+
+        return $order->gameKeys
+            ->whereIn('user_id', $sellerIds->all())
+            ->groupBy('user_id')
+            ->map(fn ($keys, int $sellerId): array => [
+                'seller_id' => $sellerId,
+                'seller_name' => $keys->first()->user->name,
+                'games' => $keys->map(fn (GamesKeys $key): string => $key->game->name)->unique()->values()->all(),
+                'state' => $state,
+                'opens_at' => $window['opens_at']->toIso8601String(),
+                'closes_at' => $window['closes_at']->toIso8601String(),
+                'rating' => $existing->get($sellerId)?->rating,
+                'comment' => $existing->get($sellerId)?->comment,
+                'url' => route('profile.orders.ratings.update', ['order' => $order, 'seller' => $sellerId]),
+            ])
+            ->values()
+            ->all();
     }
 }

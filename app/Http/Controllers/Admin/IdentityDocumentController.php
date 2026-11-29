@@ -10,8 +10,8 @@ use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Seul point d'accès à une pièce d'identité. La route est hors du groupe `auth`
- * pour répondre 403, et non une redirection, à un invité comme à un acheteur.
+ * Seul point d'accès à une pièce d'identité : un invité est renvoyé vers la
+ * connexion, un acheteur ou un vendeur reçoit 403.
  */
 class IdentityDocumentController extends Controller
 {

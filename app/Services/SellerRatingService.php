@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\KeyReportStatus;
 use App\Models\Order;
 use App\Models\SellerRating;
 use App\Models\User;
@@ -22,7 +23,9 @@ class SellerRatingService
     /**
      * Vendeurs d'une commande, sans doublon. Le stock ggdeals n'a pas de vendeur
      * et ne se note pas, et un vendeur n'est jamais noté sur sa propre commande :
-     * sinon il achèterait ses clés pour se mettre cinq étoiles.
+     * sinon il achèterait ses clés pour se mettre cinq étoiles. Un vendeur dont
+     * toutes les clés de la commande ont été remboursées, ou dont le compte est
+     * anonymisé, ne se note plus non plus.
      *
      * @return Collection<int, int>
      */
@@ -31,6 +34,10 @@ class SellerRatingService
         return $order->gameKeys()
             ->whereNotNull('game_key.user_id')
             ->where('game_key.user_id', '!=', $order->user_id)
+            ->whereHas('user', fn ($seller) => $seller->whereNull('anonymized_at'))
+            ->whereDoesntHave('keyReports', fn ($report) => $report
+                ->where('order_id', $order->id)
+                ->where('status', KeyReportStatus::REFUNDED))
             ->distinct()
             ->pluck('game_key.user_id')
             ->map(fn ($id): int => (int) $id)

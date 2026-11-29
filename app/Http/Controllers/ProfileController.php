@@ -74,6 +74,6 @@ class ProfileController extends Controller
         $request->session()->regenerateToken();
         Inertia::clearHistory();
 
-        return Redirect::to('/')->with('success', 'Votre compte a été supprimé.');
+        return Redirect::to('/')->with('success', 'Ton compte a été supprimé.');
     }
 }

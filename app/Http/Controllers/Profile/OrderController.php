@@ -8,6 +8,7 @@ use App\Http\Requests\OrderListRequest;
 use App\Models\GamesKeys;
 use App\Models\Order;
 use App\Models\SellerRating;
+use App\Services\DisputeService;
 use App\Services\KeyReportService;
 use App\Services\SellerLabel;
 use App\Services\SellerRatingService;
@@ -42,13 +43,20 @@ class OrderController extends Controller
         ]);
     }
 
-    public function show(Order $order, SellerRatingService $ratings, KeyReportService $reports): Response
+    public function show(Order $order, SellerRatingService $ratings, KeyReportService $reports, DisputeService $disputes): Response
     {
         Gate::authorize('view', $order);
 
         $order->load(['gameKeys.game', 'gameKeys.user:id,role,anonymized_at', 'gameKeys.user.sellerProfile:id,user_id,type,pseudo,company_name', 'gameKeys.keyReport']);
 
         $guaranteeEndsAt = $reports->deadline($order);
+
+        // Montant rendu à l'acheteur, par clé remboursée (prix + part des frais).
+        $refundedReports = $order->gameKeys
+            ->map(fn (GamesKeys $key) => $key->keyReport)
+            ->filter(fn ($report): bool => $report !== null && $report->status === KeyReportStatus::REFUNDED);
+        $refundCents = $disputes->refundCentsFor($refundedReports);
+        $refundedByKey = $refundedReports->mapWithKeys(fn ($report): array => [$report->game_key_id => ($refundCents[$report->id] ?? 0) / 100]);
 
         return Inertia::render('Profile/Orders/Show', [
             'order' => [
@@ -59,6 +67,7 @@ class OrderController extends Controller
                 'withdrawal_waived_at' => $order->withdrawal_waived_at?->toIso8601String(),
                 'total_price' => (float) $order->total_price,
                 'service_fee' => (float) $order->service_fee,
+                'refunded_total' => (float) $refundedByKey->sum(),
                 'status' => $order->status->value,
                 'seller_ratings' => $this->sellerRatings($order, $ratings),
                 // Délai de garantie : le bouton « Signaler un problème » n'existe que pendant ce délai.
@@ -79,6 +88,7 @@ class OrderController extends Controller
                         'launcher_label' => $key->launcher->label(),
                         // Une clé remboursée ne s'affiche plus : l'acheteur n'a plus à l'utiliser.
                         'code' => $order->isPaid() && $key->keyReport?->status !== KeyReportStatus::REFUNDED ? $key->code : null,
+                        'refunded_amount' => $refundedByKey->get($key->id),
                         'can_report' => $reports->canReport($order, $key, $key->keyReport?->key_code_hash === $key->code_hash),
                         'report_url' => route('profile.orders.keys.report.create', ['order' => $order, 'gameKey' => $key]),
                         'report' => $key->keyReport === null ? null : [

@@ -76,8 +76,8 @@ class GameKeyLauncherTest extends TestCase
     public static function invalidLaunchers(): array
     {
         return [
-            'absent' => [null, 'Choisissez le launcher sur lequel la clé s\'active.'],
-            'vide' => ['', 'Choisissez le launcher sur lequel la clé s\'active.'],
+            'absent' => [null, 'Choisis le launcher sur lequel la clé s\'active.'],
+            'vide' => ['', 'Choisis le launcher sur lequel la clé s\'active.'],
             'inconnu' => ['battlenet', 'Ce launcher n\'est pas proposé sur ggdeals.'],
             'en majuscules' => ['STEAM', 'Ce launcher n\'est pas proposé sur ggdeals.'],
             'tableau' => [['steam'], 'Ce launcher n\'est pas proposé sur ggdeals.'],
@@ -134,7 +134,7 @@ class GameKeyLauncherTest extends TestCase
 
         $this->actingAs($seller)
             ->patch("/seller/keys/{$key->id}", ['price' => 10])
-            ->assertSessionHasErrors(['launcher' => 'Choisissez le launcher sur lequel la clé s\'active.']);
+            ->assertSessionHasErrors(['launcher' => 'Choisis le launcher sur lequel la clé s\'active.']);
         $this->actingAs($seller)
             ->patch("/seller/keys/{$key->id}", ['launcher' => 'origin', 'price' => 10])
             ->assertSessionHasErrors('launcher');

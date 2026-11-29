@@ -65,7 +65,7 @@ class CartController extends Controller
     {
         if ($request->user() === null) {
             return redirect()->guest(route('login'))
-                ->with('error', 'Connectez-vous pour continuer vers le paiement.');
+                ->with('error', 'Connecte-toi pour continuer vers le paiement.');
         }
 
         $guestCount = $cart->guestItemCount($request);
@@ -82,13 +82,13 @@ class CartController extends Controller
         $state = $cart->state($userCart);
 
         if ($state['count'] === 0) {
-            return redirect()->route('games.index')->with('error', 'Votre panier est vide.');
+            return redirect()->route('games.index')->with('error', 'Ton panier est vide.');
         }
 
         if (collect($state['items'])->contains(fn (array $item): bool => ! $item['available'])) {
             return redirect()->route('games.index')->with(
                 'error',
-                'Une ou plusieurs offres ne sont plus disponibles. Vérifiez votre panier avant de recommencer.',
+                'Une ou plusieurs offres ne sont plus disponibles. Vérifie ton panier avant de recommencer.',
             );
         }
 

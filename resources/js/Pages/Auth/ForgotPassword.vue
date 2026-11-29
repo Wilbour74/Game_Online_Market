@@ -23,7 +23,7 @@ const submit = () => {
 <template>
     <GuestLayout
         title="Mot de passe oublié"
-        description="Indiquez votre adresse e-mail : nous vous enverrons un lien pour en choisir un nouveau."
+        description="Indique ton adresse e-mail : nous t’enverrons un lien pour en choisir un nouveau."
     >
         <Head title="Mot de passe oublié" />
 

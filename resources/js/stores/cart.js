@@ -4,7 +4,7 @@ import { defineStore } from 'pinia';
 const errorMessage = (error) =>
     error.response?.data?.errors?.offer_id?.[0]
     ?? error.response?.data?.message
-    ?? 'Le panier n’a pas pu être mis à jour. Réessayez.';
+    ?? 'Le panier n’a pas pu être mis à jour. Réessaie.';
 
 const importLegacyCart = async () => {
     const stored = localStorage.getItem('ggdeals-cart');

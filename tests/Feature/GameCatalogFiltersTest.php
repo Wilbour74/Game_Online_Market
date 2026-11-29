@@ -595,7 +595,7 @@ class GameCatalogFiltersTest extends TestCase
 
         $this->get(route('games.index', ['genres' => $slugs]))
             ->assertRedirect(route('games.index'))
-            ->assertSessionHas('error', 'Vous pouvez choisir 20 genres au plus.');
+            ->assertSessionHas('error', 'Tu peux choisir 20 genres au plus.');
     }
 
     public function test_genre_slugs_ignore_case_and_come_back_canonical(): void

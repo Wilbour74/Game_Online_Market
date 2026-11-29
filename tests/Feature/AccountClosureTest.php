@@ -33,7 +33,7 @@ class AccountClosureTest extends TestCase
         $this->actingAs($buyer)
             ->delete('/profile', ['password' => 'password'])
             ->assertSessionHasNoErrors()
-            ->assertSessionHas('success', 'Votre compte a été supprimé.')
+            ->assertSessionHas('success', 'Ton compte a été supprimé.')
             ->assertRedirect('/');
 
         $this->assertGuest();

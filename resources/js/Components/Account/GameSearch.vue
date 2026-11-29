@@ -47,7 +47,7 @@ const statusMessage = computed(() => {
     }
 
     if (state.value === 'error') {
-        return 'La recherche a échoué. Réessayez.';
+        return 'La recherche a échoué. Réessaie.';
     }
 
     if (state.value === 'done') {
@@ -171,7 +171,7 @@ onBeforeUnmount(cancelSearch);
             :error="error"
             role="combobox"
             autocomplete="off"
-            placeholder="Saisissez au moins 2 caractères"
+            placeholder="Saisis au moins 2 caractères"
             aria-autocomplete="list"
             :aria-controls="listboxId"
             :aria-expanded="expanded"

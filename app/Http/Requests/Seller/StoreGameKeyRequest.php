@@ -62,8 +62,8 @@ class StoreGameKeyRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'game_id.required' => 'Choisissez un jeu du catalogue.',
-            'game_id.integer' => 'Choisissez un jeu du catalogue.',
+            'game_id.required' => 'Choisis un jeu du catalogue.',
+            'game_id.integer' => 'Choisis un jeu du catalogue.',
             'game_id.exists' => 'Ce jeu n\'existe pas dans le catalogue.',
             'code.required' => 'Le code de la clé est obligatoire.',
             'code.string' => 'Le code de la clé doit être un texte.',

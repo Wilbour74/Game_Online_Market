@@ -281,6 +281,53 @@ class DisputeService
     }
 
     /**
+     * Part de frais de service rendue aux acheteurs, en centimes, par commande
+     * parmi `$orderIds` : pour chaque clé remboursée, ce que `lineAmounts`
+     * rembourse au-delà de son prix (même répartition que `refundCentsFor`).
+     *
+     * @param  list<int>  $orderIds
+     * @return array<int, int> order_id => centimes
+     */
+    public function refundedFeeCents(array $orderIds): array
+    {
+        if ($orderIds === []) {
+            return [];
+        }
+
+        $refundedKeys = DB::table('key_reports')
+            ->whereIn('order_id', $orderIds)
+            ->where('status', KeyReportStatus::REFUNDED->value)
+            ->get(['order_id', 'game_key_id'])
+            ->groupBy('order_id');
+
+        if ($refundedKeys->isEmpty()) {
+            return [];
+        }
+
+        $fees = DB::table('orders')->whereIn('id', $refundedKeys->keys()->all())->pluck('service_fee', 'id');
+        $linesByOrder = DB::table('products_orders')
+            ->whereIn('order_id', $refundedKeys->keys()->all())
+            ->orderBy('id')
+            ->get(['order_id', 'game_key_id', 'unit_price'])
+            ->groupBy('order_id');
+
+        $result = [];
+
+        foreach ($refundedKeys as $orderId => $keys) {
+            $lines = $linesByOrder->get($orderId, collect());
+            $amounts = $this->lineAmounts($lines, (int) round((float) ($fees[$orderId] ?? 0) * 100));
+            $prices = $lines->mapWithKeys(fn (object $line): array => [
+                (int) $line->game_key_id => (int) round((float) $line->unit_price * 100),
+            ]);
+
+            $result[(int) $orderId] = $keys->pluck('game_key_id')->map(fn ($id): int => (int) $id)->unique()
+                ->sum(fn (int $keyId): int => ($amounts[$keyId] ?? 0) - ($prices[$keyId] ?? 0));
+        }
+
+        return $result;
+    }
+
+    /**
      * Centimes remboursables par clé d'une commande : prix payé + part des frais.
      *
      * @param  Collection<int, object>  $lines  lignes `products_orders`, dans l'ordre des id

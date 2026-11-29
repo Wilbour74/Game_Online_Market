@@ -259,7 +259,29 @@ class SellerOnboardingTest extends TestCase
         $user = User::factory()->create();
         $this->step($user, 1, ['type' => 'individual']);
 
-        $this->step($user, 2, $this->identity())->assertSessionHasErrors(['pseudo' => 'Ce pseudo est déjà pris.']);
+        $this->step($user, 2, $this->identity())->assertSessionHasErrors(['pseudo' => 'Ce nom est déjà pris.']);
+    }
+
+    public function test_a_pseudo_taken_with_another_case_gives_the_same_message(): void
+    {
+        SellerProfile::factory()->create(['pseudo' => 'CamKeys']);
+        $user = User::factory()->create();
+        $this->step($user, 1, ['type' => 'individual']);
+
+        $this->step($user, 2, $this->identity(['pseudo' => 'camkeys']))->assertSessionHasErrors(['pseudo' => 'Ce nom est déjà pris.']);
+    }
+
+    public function test_an_identity_document_rejected_by_php_for_its_size_says_so(): void
+    {
+        $user = User::factory()->create();
+        $this->step($user, 1, ['type' => 'individual']);
+        $tooBig = new UploadedFile('', 'id.pdf', 'application/pdf', UPLOAD_ERR_INI_SIZE, true);
+
+        $this->step($user, 2, $this->identity(['identity_document' => $tooBig]))
+            ->assertSessionHasErrors(['identity_document' => 'La pièce d\'identité ne doit pas dépasser 5 Mo.']);
+
+        $this->step($user, 2, $this->identity(['identity_document' => null]))
+            ->assertSessionHasErrors(['identity_document' => 'Ajoute ta pièce d\'identité.']);
     }
 
     public function test_a_pseudo_cannot_be_reserved_whatever_its_case(): void
@@ -548,13 +570,13 @@ class SellerOnboardingTest extends TestCase
         $this->assertStringNotContainsString($path, $response->headers->get('Content-Disposition'));
     }
 
-    public function test_guests_buyers_sellers_and_the_owner_get_a_403_on_the_identity_document(): void
+    public function test_guests_go_to_login_and_the_others_get_a_403_on_the_identity_document(): void
     {
         $applicant = $this->applicantWithDocument();
         $url = "/admin/users/{$applicant->id}/identity-document";
 
         $this->app['auth']->forgetGuards();
-        $this->get($url)->assertForbidden();
+        $this->get($url)->assertRedirect('/login');
         $this->actingAs(User::factory()->create())->get($url)->assertForbidden();
         $this->actingAs(User::factory()->seller()->create())->get($url)->assertForbidden();
         $this->actingAs($applicant)->get($url)->assertForbidden();

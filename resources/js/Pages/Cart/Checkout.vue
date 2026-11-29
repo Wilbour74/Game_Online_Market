@@ -6,7 +6,8 @@ import Checkbox from '@/Components/Checkbox.vue';
 import OrderTotals from '@/Components/Catalog/OrderTotals.vue';
 import InputError from '@/Components/InputError.vue';
 import { formatCurrency } from '@/utils/format';
-import { Head, Link, useForm } from '@inertiajs/vue3';
+import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
+import { computed } from 'vue';
 
 const props = defineProps({
     cart: {
@@ -18,6 +19,11 @@ const props = defineProps({
         required: true,
     },
 });
+
+const page = usePage();
+const reservation = computed(() =>
+    page.props.reservation_minutes ? `pendant ${page.props.reservation_minutes} minutes` : 'pendant la durée de réservation',
+);
 
 const form = useForm({
     accepted: false,
@@ -89,7 +95,7 @@ const pay = () => {
             </p>
 
             <p class="mt-2 text-sm leading-relaxed text-slate-400">
-                Les offres seront revérifiées et réservées pendant 32 minutes. Si tu annules le paiement, ton panier restera disponible.
+                Les offres seront revérifiées et réservées {{ reservation }}. Si tu annules le paiement, ton panier restera disponible.
             </p>
 
             <form novalidate @submit.prevent="pay">

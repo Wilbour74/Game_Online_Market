@@ -86,7 +86,7 @@ const ROLE_TONES = {
                 <dd class="mt-1 text-sm">{{ formatDateTime(dispute.resolved_at) }}</dd>
             </div>
             <div>
-                <dt class="text-sm text-gg-soft">Montant remboursé à l’acheteur</dt>
+                <dt class="text-sm text-gg-soft">{{ dispute.status === 'refunded' ? 'Montant remboursé' : 'Montant remboursable' }}</dt>
                 <dd class="mt-1 font-gg-mono text-sm">{{ formatCurrency(dispute.refund_amount) }}</dd>
             </div>
         </dl>

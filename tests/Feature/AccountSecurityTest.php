@@ -212,7 +212,7 @@ class AccountSecurityTest extends TestCase
 
         $this->get('/profile')
             ->assertRedirect('/login')
-            ->assertSessionHas('error', 'Votre session a expiré. Reconnectez-vous.');
+            ->assertSessionHas('error', 'Ta session a expiré. Reconnecte-toi.');
     }
 
     public function test_the_password_hash_is_also_written_at_registration(): void
@@ -238,7 +238,7 @@ class AccountSecurityTest extends TestCase
         $this->{$method}($url)
             ->assertStatus(303)
             ->assertRedirect('/login')
-            ->assertSessionHas('error', 'Votre session a expiré. Reconnectez-vous.');
+            ->assertSessionHas('error', 'Ta session a expiré. Reconnecte-toi.');
     }
 
     public function test_a_guest_reading_a_private_page_gets_a_plain_redirection(): void
@@ -261,7 +261,7 @@ class AccountSecurityTest extends TestCase
             ->patch('/profile', ['firstname' => 'X', 'lastname' => 'Y', 'email' => $user->email])
             ->assertStatus(303)
             ->assertRedirect('/login')
-            ->assertSessionHas('error', 'Votre session a expiré. Reconnectez-vous.');
+            ->assertSessionHas('error', 'Ta session a expiré. Reconnecte-toi.');
 
         $this->assertNotSame('X', $user->fresh()->firstname);
     }

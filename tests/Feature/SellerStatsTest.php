@@ -2,8 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Enums\KeyReportStatus;
 use App\Models\Games;
 use App\Models\GamesKeys;
+use App\Models\KeyReport;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -140,6 +142,22 @@ class SellerStatsTest extends TestCase
             ['status' => 'reserved', 'count' => 1],
             ['status' => 'sold', 'count' => 4],
         ], $this->stats()['keys_by_status']);
+    }
+
+    public function test_a_refunded_key_is_not_counted_as_sold_in_keys_by_status(): void
+    {
+        $refunded = $this->soldKey();
+        $order = $this->paidOrder([[$refunded, 5], [$this->soldKey(), 5]], now()->subDay());
+        KeyReport::factory()->withStatus(KeyReportStatus::REFUNDED)->create([
+            'order_id' => $order->id,
+            'game_key_id' => $refunded->id,
+            'seller_id' => $this->seller->id,
+        ]);
+
+        $stats = $this->stats();
+
+        $this->assertSame(1, $stats['summary']['keys_sold']);
+        $this->assertSame(['status' => 'sold', 'count' => 1], collect($stats['keys_by_status'])->firstWhere('status', 'sold'));
     }
 
     public function test_top_games_are_ordered_and_limited_to_five(): void

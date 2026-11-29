@@ -2,8 +2,8 @@
 import OrderTotals from '@/Components/Catalog/OrderTotals.vue';
 import { useCartStore } from '@/stores/cart';
 import { formatCurrency } from '@/utils/format';
-import { Link } from '@inertiajs/vue3';
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { Link, usePage } from '@inertiajs/vue3';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 
 const props = defineProps({
     open: {
@@ -14,6 +14,11 @@ const props = defineProps({
 
 const emit = defineEmits(['close']);
 const cart = useCartStore();
+const page = usePage();
+// Durée partagée par le serveur (`reservation_minutes`) : jamais écrite en dur ici.
+const reservation = computed(() =>
+    page.props.reservation_minutes ? `pendant ${page.props.reservation_minutes} minutes` : 'pendant la durée de réservation',
+);
 const closeButton = ref(null);
 let previousFocus = null;
 
@@ -119,8 +124,8 @@ onBeforeUnmount(() => {
             </div>
 
             <div v-else class="flex flex-1 flex-col items-center justify-center px-6 text-center">
-                <p class="text-lg font-semibold">Votre panier est vide</p>
-                <p class="mt-2 text-sm text-slate-400">Ajoutez une clé depuis les offres d’un jeu.</p>
+                <p class="text-lg font-semibold">Ton panier est vide</p>
+                <p class="mt-2 text-sm text-slate-400">Ajoute une clé depuis les offres d’un jeu.</p>
                 <Link
                     :href="route('games.index')"
                     class="mt-5 rounded-lg bg-lime-400 px-5 py-3 font-semibold text-[#151710] hover:bg-lime-300"
@@ -139,7 +144,7 @@ onBeforeUnmount(() => {
                     subtotal-label="Sous-total des offres"
                 />
                 <p class="text-xs leading-relaxed text-slate-400">
-                    Les offres seront revérifiées avant paiement et réservées pendant 30 minutes. Aucune commande ne sera créée avant la confirmation du paiement par Stripe.
+                    Les offres seront revérifiées avant paiement et réservées {{ reservation }}. Aucune commande ne sera créée avant la confirmation du paiement par Stripe.
                 </p>
                 <Link
                     :href="route('warranty')"

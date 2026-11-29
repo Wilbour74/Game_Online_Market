@@ -119,7 +119,7 @@ class ErrorPagesTest extends TestCase
             ->get($this->route(fn () => abort(419)))
             ->assertStatus(303)
             ->assertRedirect('/login')
-            ->assertSessionHas('error', 'La page a expiré. Réessayez.');
+            ->assertSessionHas('error', 'La page a expiré. Réessaie.');
     }
 
     public function test_json_clients_keep_json_errors(): void

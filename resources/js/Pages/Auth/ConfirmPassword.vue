@@ -17,8 +17,8 @@ const submit = () => {
 
 <template>
     <GuestLayout
-        title="Confirmez votre mot de passe"
-        description="Cette zone est sécurisée : confirmez votre mot de passe pour continuer."
+        title="Confirme ton mot de passe"
+        description="Cette zone est sécurisée : confirme ton mot de passe pour continuer."
     >
         <Head title="Confirmation du mot de passe" />
 

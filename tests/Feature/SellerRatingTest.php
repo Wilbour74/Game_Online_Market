@@ -2,8 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Enums\KeyReportStatus;
 use App\Models\Games;
 use App\Models\GamesKeys;
+use App\Models\KeyReport;
 use App\Models\Order;
 use App\Models\SellerRating;
 use App\Models\User;
@@ -210,6 +212,35 @@ class SellerRatingTest extends TestCase
         $this->app['auth']->forgetGuards();
         $this->put("/profile/orders/{$order->id}/ratings/{$seller->id}", ['rating' => 1])->assertRedirect('/login');
         $this->assertSame(0, SellerRating::query()->count());
+    }
+
+    public function test_a_seller_whose_keys_were_all_refunded_or_who_is_anonymized_cannot_be_rated(): void
+    {
+        $buyer = User::factory()->create();
+        $refundedSeller = User::factory()->seller()->create();
+        $partialSeller = User::factory()->seller()->create();
+        $ghost = User::factory()->seller()->create();
+        $order = $this->orderOf($buyer, [$refundedSeller, $partialSeller, $partialSeller, $ghost]);
+
+        $refundedKey = $order->gameKeys->firstWhere('user_id', $refundedSeller->id);
+        $partialKey = $order->gameKeys->firstWhere('user_id', $partialSeller->id);
+        foreach ([$refundedKey, $partialKey] as $key) {
+            KeyReport::factory()->withStatus(KeyReportStatus::REFUNDED)->create([
+                'order_id' => $order->id,
+                'game_key_id' => $key->id,
+                'seller_id' => $key->user_id,
+                'buyer_id' => $buyer->id,
+            ]);
+        }
+        $ghost->forceFill(['anonymized_at' => now()])->save();
+
+        $this->rate($buyer, $order, $refundedSeller, ['rating' => 5])->assertNotFound();
+        $this->rate($buyer, $order, $ghost, ['rating' => 5])->assertNotFound();
+        $this->rate($buyer, $order, $partialSeller, ['rating' => 5])->assertSessionHasNoErrors();
+
+        $ratings = $this->props($this->actingAs($buyer)->get("/profile/orders/{$order->id}"))['order']['seller_ratings'];
+        $this->assertSame([$partialSeller->id], array_column($ratings, 'seller_id'));
+        $this->assertSame(1, SellerRating::query()->count());
     }
 
     public function test_the_note_and_the_comment_are_validated(): void
@@ -479,7 +510,7 @@ class SellerRatingTest extends TestCase
         $this->assertSame(4.0, $reputation['average']);
 
         $props = $this->props($this->actingAs($buyer)->get("/profile/orders/{$order->id}")->assertOk());
-        $this->assertSame('Utilisateur supprimé', $props['order']['seller_ratings'][0]['seller_name']);
-        $this->assertSame(4, $props['order']['seller_ratings'][0]['rating']);
+        // Un vendeur anonymisé ne se note plus : son bloc n'est plus proposé.
+        $this->assertSame([], $props['order']['seller_ratings']);
     }
 }

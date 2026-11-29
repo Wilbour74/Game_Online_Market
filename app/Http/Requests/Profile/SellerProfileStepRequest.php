@@ -10,6 +10,7 @@ use App\Rules\Siren;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 
@@ -152,6 +153,23 @@ class SellerProfileStepRequest extends FormRequest
         };
     }
 
+    /**
+     * Un fichier envoyé mais refusé par PHP (taille au-dessus de `upload_max_filesize`)
+     * arrive invalide, et `required` le prend pour absent : on dit alors la vraie cause.
+     */
+    private function identityDocumentMissingMessage(): string
+    {
+        $file = $this->file('identity_document');
+
+        if (! $file instanceof UploadedFile || $file->isValid()) {
+            return 'Ajoute ta pièce d\'identité.';
+        }
+
+        return in_array($file->getError(), [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)
+            ? 'La pièce d\'identité ne doit pas dépasser 5 Mo.'
+            : 'Le fichier n\'a pas pu être envoyé : réessaie.';
+    }
+
     private function profile(): SellerProfile
     {
         return $this->user()->sellerProfile ?? new SellerProfile;
@@ -183,9 +201,9 @@ class SellerProfileStepRequest extends FormRequest
             'phone.required' => 'Indique ton numéro de téléphone.',
             'phone.max' => 'Le numéro de téléphone ne doit pas dépasser 30 caractères.',
 
-            'identity_document.required' => 'Ajoute ta pièce d\'identité.',
+            'identity_document.required' => $this->identityDocumentMissingMessage(),
             'identity_document.file' => 'La pièce d\'identité doit être un fichier.',
-            'identity_document.uploaded' => 'Le fichier n\'a pas pu être envoyé : il ne doit pas dépasser 5 Mo.',
+            'identity_document.uploaded' => $this->identityDocumentMissingMessage(),
             'identity_document.mimes' => 'La pièce d\'identité doit être un PDF, un JPG ou un PNG.',
             'identity_document.mimetypes' => 'La pièce d\'identité doit être un PDF, un JPG ou un PNG.',
             'identity_document.max' => 'La pièce d\'identité ne doit pas dépasser 5 Mo.',
@@ -201,7 +219,7 @@ class SellerProfileStepRequest extends FormRequest
             'pseudo.min' => 'Le pseudo doit contenir au moins 3 caractères.',
             'pseudo.max' => 'Le pseudo ne doit pas dépasser 30 caractères.',
             'pseudo.regex' => 'Le pseudo ne peut contenir que des lettres, des chiffres, des points, des tirets et des soulignés.',
-            'pseudo.unique' => 'Ce pseudo est déjà pris.',
+            'pseudo.unique' => 'Ce nom est déjà pris.',
 
             'iban.required' => 'Indique ton IBAN.',
             'iban.max' => 'L\'IBAN ne doit pas dépasser 34 caractères.',

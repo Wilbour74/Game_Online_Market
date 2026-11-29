@@ -39,8 +39,8 @@ const closeModal = () => {
             </h2>
 
             <p class="mt-1 text-sm text-gg-soft">
-                Sans commande ni vente, votre compte est définitivement
-                supprimé. Sinon, vos données personnelles sont anonymisées, vos
+                Sans commande ni vente, ton compte est définitivement
+                supprimé. Sinon, tes données personnelles sont anonymisées, tes
                 clés disponibles retirées, et l'historique est conservé.
             </p>
         </header>
@@ -51,14 +51,14 @@ const closeModal = () => {
 
         <ConfirmModal
             :show="confirmingUserDeletion"
-            title="Voulez-vous vraiment supprimer votre compte ?"
+            title="Veux-tu vraiment supprimer ton compte ?"
             confirm-label="Supprimer le compte"
             :disabled="form.processing"
             @close="closeModal"
             @confirm="deleteUser"
         >
             <p>
-                Cette action est irréversible. Saisissez votre mot de passe pour
+                Cette action est irréversible. Saisis ton mot de passe pour
                 la confirmer.
             </p>
 

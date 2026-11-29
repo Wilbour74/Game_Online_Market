@@ -37,7 +37,6 @@ const launchersLabel = computed(() => (props.game.launchers ?? []).map(({ label 
 <template>
     <Link
         :href="showHref"
-        :aria-label="`Voir les détails de ${game.name}`"
         class="block overflow-hidden rounded-xl border border-white/5 bg-[#171923] shadow-lg transition hover:-translate-y-1 hover:shadow-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime-400"
     >
         <div class="relative flex aspect-[4/3] items-end bg-gradient-to-br from-slate-700 to-slate-950">

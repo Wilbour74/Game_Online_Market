@@ -83,7 +83,7 @@ const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
                             {{ platformLabel }}
                         </span>
                     </div>
-                    <div class="grid grid-cols-4 gap-3" aria-label="Galerie du jeu">
+                    <div role="group" class="grid grid-cols-4 gap-3" aria-label="Galerie du jeu">
                         <div class="aspect-[4/2.5] overflow-hidden rounded-lg border border-lime-400/70 bg-gradient-to-br from-violet-950 to-slate-900">
                             <img
                                 v-if="game.image"
@@ -216,7 +216,7 @@ const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
                         <ul class="mt-4 space-y-2 text-xs text-slate-400">
                             <li class="flex items-start gap-2">
                                 <span class="text-lime-400" aria-hidden="true">✓</span>
-                                Comparez les prix et les vendeurs avant de choisir.
+                                Compare les prix et les vendeurs avant de choisir.
                             </li>
                             <li class="flex items-start gap-2">
                                 <span class="text-lime-400" aria-hidden="true">✓</span>
@@ -402,7 +402,7 @@ const addOfferToCart = (offer) => cart.addOffer({ offerId: offer.id });
                 </div>
                 <div v-else class="rounded-xl border border-white/5 bg-[#171923] px-5 py-10 text-center">
                     <p class="font-semibold text-slate-200">Aucune clé en vente pour le moment.</p>
-                    <p class="mt-2 text-sm text-slate-400">Revenez plus tard pour consulter les nouvelles offres.</p>
+                    <p class="mt-2 text-sm text-slate-400">Reviens plus tard pour consulter les nouvelles offres.</p>
                 </div>
             </section>
 

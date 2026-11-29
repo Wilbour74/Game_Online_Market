@@ -5,6 +5,7 @@ use App\Http\Middleware\AuthenticateSession;
 use App\Http\Middleware\EnsureAccountIsActive;
 use App\Http\Middleware\EnsureUserHasRole;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\SecurityHeaders;
 use App\Models\SellerProfile;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -24,6 +25,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [
             // Les pages portent des clés de jeu et des données personnelles : chiffré,
             // l'historique du navigateur devient illisible une fois la session fermée.
+            SecurityHeaders::class,
             EncryptHistoryMiddleware::class,
             EnsureAccountIsActive::class,
             HandleInertiaRequests::class,

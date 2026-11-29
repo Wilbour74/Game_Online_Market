@@ -22,11 +22,14 @@ class StoreGameKeyRequest extends FormRequest
      */
     public function authorize(): bool
     {
-        return ! $this->user()->needsSellerProfile();
+        // Un admin ne vend pas : il n'a pas de dossier vendeur (DSA) à présenter.
+        return ! $this->user()->isAdmin() && ! $this->user()->needsSellerProfile();
     }
 
     protected function failedAuthorization(): void
     {
+        abort_if($this->user()->isAdmin(), 403, 'Un administrateur ne peut pas vendre de clé.');
+
         throw new HttpResponseException(
             redirect()->route('profile.seller-request.create')->with('error', self::INCOMPLETE_PROFILE_MESSAGE),
         );

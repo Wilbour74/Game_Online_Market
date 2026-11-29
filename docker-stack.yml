@@ -138,6 +138,9 @@ services:
     command: php artisan schedule:work
     environment: *app-env
     secrets: *app-secrets
+    # seller-profiles:purge efface les pieces d'identite echues : meme volume que l'app.
+    volumes:
+      - storage_app:/var/www/storage/app
     networks:
       - net
     deploy:

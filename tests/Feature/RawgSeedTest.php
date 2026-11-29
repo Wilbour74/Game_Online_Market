@@ -13,6 +13,7 @@ use App\Models\GamesKeys;
 use App\Models\Order;
 use App\Models\SellerProfile;
 use App\Models\User;
+use App\Services\CheapSharkPriceResolver;
 use App\Services\RawgGameImporter;
 use App\Services\SteamAppIdResolver;
 use App\Services\UserAccountService;
@@ -289,6 +290,53 @@ class RawgSeedTest extends TestCase
         // Une attente avant chacun des 16 appels CheapShark, aucune n'est sautée.
         $this->assertSame(16, collect(Http::recorded())->filter(fn (array $pair): bool => str_contains($pair[0]->url(), 'cheapshark.com'))->count());
         Sleep::assertSlept(fn (CarbonInterval $duration): bool => (int) $duration->totalMilliseconds === 1100, 16);
+    }
+
+    public function test_a_cheapshark_429_is_retried_after_the_wait_it_asks_for(): void
+    {
+        $calls = 0;
+        $this->fakeSeedApis(responses: [
+            'www.cheapshark.com/api/1.0/games*' => function (Request $request) use (&$calls) {
+                if (++$calls <= 2) {
+                    return Http::response('Too Many Requests', 429, ['Retry-After' => '3']);
+                }
+
+                return Http::response($this->cheapSharkGames((int) $request['steamAppID']));
+            },
+        ]);
+
+        $this->artisan('db:seed', ['--class' => DatabaseSeeder::class])
+            ->doesntExpectOutputToContain('Prix de repli')
+            ->assertSuccessful();
+
+        // Deux attentes de 3 s (Retry-After), puis le vrai prix CheapShark.
+        Sleep::assertSlept(fn (CarbonInterval $duration): bool => (int) $duration->totalMilliseconds === 3000, 2);
+        $game = Games::query()->whereNotNull('steam_id')->get()->first(fn (Games $game): bool => $game->steam_id % 4 !== 0);
+        $this->assertSame($this->cheapSharkPrice($game->steam_id), (float) $game->initial_price);
+        $this->assertGreaterThanOrEqual(60, Order::query()->count());
+    }
+
+    public function test_a_lasting_cheapshark_429_finishes_the_seed_with_fallback_prices(): void
+    {
+        $this->fakeSeedApis(responses: [
+            'www.cheapshark.com/api/1.0/games*' => Http::response('Too Many Requests', 429),
+        ]);
+
+        $this->artisan('db:seed', ['--class' => DatabaseSeeder::class])
+            ->expectsOutputToContain('CheapShark limite les requêtes (HTTP 429')
+            ->expectsOutputToContain('16 jeux ont un prix de repli')
+            ->assertSuccessful();
+
+        // Un seul jeu a essayé CheapShark (4 fois, attentes de 2, 4 puis 8 s) ; les suivants ne l'appellent plus.
+        $this->assertCount(CheapSharkPriceResolver::ATTEMPTS, $this->cheapSharkRequests());
+        foreach ([2000, 4000, 8000] as $wait) {
+            Sleep::assertSlept(fn (CarbonInterval $duration): bool => (int) $duration->totalMilliseconds === $wait, 1);
+        }
+
+        // Tous les jeux ont du stock, à un prix plausible, et la démo est complète.
+        $this->assertSame(16, GamesKeys::query()->whereNull('user_id')->distinct()->count('game_id'));
+        $this->assertFalse(Games::query()->where(fn ($query) => $query->where('initial_price', '<', 4.99)->orWhere('initial_price', '>', 59.99))->exists());
+        $this->assertGreaterThanOrEqual(60, Order::query()->count());
     }
 
     public function test_the_import_limit_is_read_from_the_documented_variable(): void

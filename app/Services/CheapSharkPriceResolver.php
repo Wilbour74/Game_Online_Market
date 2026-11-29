@@ -2,13 +2,21 @@
 
 namespace App\Services;
 
+use App\Exceptions\ExternalServiceRateLimited;
 use App\Exceptions\ExternalServiceUnavailable;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Sleep;
 
 class CheapSharkPriceResolver
 {
+    /** Nombre d'essais d'un même appel avant d'abandonner. */
+    public const ATTEMPTS = 4;
+
+    /** Attente maximale entre deux essais, même si Retry-After demande plus. */
+    private const MAX_WAIT_MS = 30_000;
+
     /**
      * @return array{game_id: string, price: float}|null
      */
@@ -23,7 +31,13 @@ class CheapSharkPriceResolver
             $response = Http::acceptJson()
                 ->withUserAgent('GameOnlineMarket/1.0 (demo inventory price lookup)')
                 ->timeout(15)
-                ->retry(3, 1000, throw: false)
+                // 429 (trop de requêtes) et 5xx sont passagers : on attend ce que
+                // demande Retry-After, sinon 2 s, 4 s puis 8 s, avant de réessayer.
+                ->retry(
+                    self::ATTEMPTS,
+                    fn (int $attempt, mixed $exception): int => $this->waitBeforeRetry($attempt, $exception),
+                    throw: false,
+                )
                 ->get('https://www.cheapshark.com/api/1.0/games', [
                     'steamAppID' => $steamAppId,
                     'limit' => 1,
@@ -33,6 +47,13 @@ class CheapSharkPriceResolver
                 'CheapShark',
                 "CheapShark ne répond pas (Steam AppID {$steamAppId}).",
                 $exception,
+            );
+        }
+
+        if ($response->status() === 429) {
+            throw new ExternalServiceRateLimited(
+                'CheapShark',
+                "CheapShark limite les requêtes (HTTP 429, Steam AppID {$steamAppId}).",
             );
         }
 
@@ -69,5 +90,18 @@ class CheapSharkPriceResolver
         }
 
         return null;
+    }
+
+    private function waitBeforeRetry(int $attempt, mixed $exception): int
+    {
+        $retryAfter = $exception instanceof RequestException
+            ? $exception->response->header('Retry-After')
+            : '';
+
+        $wait = is_numeric($retryAfter)
+            ? (int) $retryAfter * 1000
+            : 1000 * 2 ** $attempt;
+
+        return min($wait, self::MAX_WAIT_MS);
     }
 }

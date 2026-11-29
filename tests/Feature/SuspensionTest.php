@@ -11,7 +11,7 @@ class SuspensionTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_a_suspended_account_cannot_log_in_and_a_wrong_password_does_not_reveal_it(): void
+    public function test_a_suspended_account_cannot_log_in_and_a_live_session_is_closed_on_suspension(): void
     {
         $user = User::factory()->suspended()->create();
 
@@ -21,10 +21,7 @@ class SuspensionTest extends TestCase
 
         $this->post('/login', ['email' => $user->email, 'password' => 'wrong'])
             ->assertSessionHasErrors(['email' => trans('auth.failed')]);
-    }
 
-    public function test_a_live_session_is_closed_when_the_account_gets_suspended(): void
-    {
         $user = User::factory()->create();
 
         $this->post('/login', ['email' => $user->email, 'password' => 'password']);

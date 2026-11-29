@@ -24,20 +24,15 @@ class HistoryPrivacyTest extends TestCase
         return $response->assertOk()->viewData('page');
     }
 
-    public function test_the_history_is_encrypted_and_kept_while_the_session_lives(): void
+    public function test_the_history_is_encrypted_then_cleared_whenever_the_session_ends(): void
     {
         $this->assertTrue($this->page($this->get('/login'))['encryptHistory']);
 
         $this->actingAs(User::factory()->create());
         $page = $this->page($this->get('/profile'));
-
         $this->assertTrue($page['encryptHistory']);
         $this->assertFalse($page['clearHistory']);
-    }
 
-    public function test_the_history_is_cleared_when_the_session_ends(): void
-    {
-        $this->actingAs(User::factory()->create());
         $this->post('/logout')->assertRedirect('/');
         $this->assertTrue($this->page($this->get('/'))['clearHistory']);
         $this->assertFalse($this->page($this->get('/'))['clearHistory']);

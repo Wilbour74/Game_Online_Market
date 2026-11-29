@@ -97,6 +97,8 @@ class HandleInertiaRequests extends Middleware
             'email_verified_at' => $user->email_verified_at?->toIso8601String(),
             'role' => $user->role->value,
             'seller_status' => $user->seller_status?->value,
+            // Vendeur approuvé sans profil complet : bannière, et ajout de clé refusé.
+            'needs_seller_profile' => $user->needsSellerProfile(),
         ];
     }
 }

@@ -18,6 +18,8 @@ class UserAccountService
 
     private const INTEGRITY_VIOLATION = '23000';
 
+    public function __construct(private readonly SellerProfileService $profiles) {}
+
     /**
      * @param  array<string, mixed>  $attributes
      */
@@ -73,13 +75,23 @@ class UserAccountService
         });
     }
 
-    public function reviewSellerRequest(User $target, SellerStatus $decision): void
+    public function reviewSellerRequest(User $target, SellerStatus $decision, ?string $reason = null): void
     {
-        $this->lockingUser($target, function (User $user) use ($decision): void {
+        $this->lockingUser($target, function (User $user) use ($decision, $reason): void {
             $this->ensureNotAnonymized($user);
 
             if ($user->seller_status !== SellerStatus::PENDING) {
                 throw new AccountActionRefused('Aucune demande vendeur en attente pour ce compte.');
+            }
+
+            if ($decision === SellerStatus::APPROVED) {
+                if (! $user->hasCompleteSellerProfile()) {
+                    throw new AccountActionRefused('Le dossier de ce demandeur est incomplet : refuse la demande en indiquant ce qui manque.');
+                }
+
+                $this->profiles->clearRejection($user);
+            } else {
+                $this->profiles->reject($user, trim((string) $reason));
             }
 
             $user->seller_status = $decision;
@@ -92,12 +104,27 @@ class UserAccountService
         });
     }
 
+    /**
+     * Dépose la demande vendeur d'un acheteur dont le dossier est complet. Un
+     * vendeur déjà approuvé qui complète son profil garde son rôle et son
+     * statut : il n'y a rien à faire valider.
+     */
     public function requestSellerRole(User $requester): void
     {
         $this->lockingUser($requester, function (User $user): void {
             if ($user->seller_status === SellerStatus::PENDING) {
-                throw new AccountActionRefused('Votre demande est déjà en attente de validation.');
+                throw new AccountActionRefused('Ta demande est déjà en attente de validation.');
             }
+
+            if (! $user->hasCompleteSellerProfile()) {
+                throw new AccountActionRefused('Ton dossier est incomplet : reprends les étapes de l\'inscription.');
+            }
+
+            if ($user->role === UserRole::SELLER) {
+                return;
+            }
+
+            $this->profiles->clearRejection($user);
 
             $user->seller_status = SellerStatus::PENDING;
             $user->seller_requested_at = now();
@@ -143,6 +170,7 @@ class UserAccountService
                 return;
             }
 
+            $this->profiles->erase($user, keepLegalData: false);
             $user->delete();
 
             // Sans jeton, la déconnexion n'essaie pas de le renouveler, ce qui
@@ -168,10 +196,14 @@ class UserAccountService
             ->whereDoesntHave('orders')
             ->delete();
 
+        // Le DSA (art. 30) ne vaut que pour un vendeur qui a vendu : sans vente,
+        // le profil part tout de suite.
+        $this->profiles->erase($user, keepLegalData: $user->gameKeys()->whereHas('orders')->exists());
+
         $randomPart = Str::lower(Str::random(24));
 
         $user->forceFill([
-            'name' => 'Utilisateur supprimé',
+            'name' => User::ANONYMIZED_NAME,
             'firstname' => '',
             'lastname' => '',
             'email' => "deleted-{$user->id}-{$randomPart}@".User::ANONYMIZED_EMAIL_DOMAIN,

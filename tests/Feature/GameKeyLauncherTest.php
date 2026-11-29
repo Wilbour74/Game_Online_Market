@@ -294,7 +294,8 @@ class GameKeyLauncherTest extends TestCase
     public function test_each_offer_of_the_game_page_shows_its_launcher(): void
     {
         $game = Games::factory()->create(['steam_id' => 620]);
-        $seller = User::factory()->seller()->create(['name' => 'Vera Vendeuse']);
+        $seller = User::factory()->seller()->create(['name' => 'Vera Dupont']);
+        $seller->sellerProfile->update(['pseudo' => 'Vera Vendeuse']);
         $gog = GamesKeys::factory()->forSeller($seller)->onLauncher(Launcher::GOG)->create(['game_id' => $game->id, 'price' => 5]);
         $steam = GamesKeys::factory()->create(['game_id' => $game->id, 'price' => 8]);
         // Pas en vente : son launcher n'est pas proposé.

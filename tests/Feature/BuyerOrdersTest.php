@@ -88,6 +88,7 @@ class BuyerOrdersTest extends TestCase
     {
         $buyer = User::factory()->create();
         $seller = User::factory()->seller()->create(['name' => 'Vera Vendeuse']);
+        $seller->sellerProfile->update(['pseudo' => 'VeraKeys']);
         $game = Games::factory()->create(['name' => 'Portal', 'image' => 'portal.jpg']);
         $key = GamesKeys::factory()->sold()->forSeller($seller)->create(['game_id' => $game->id, 'price' => 30]);
         $order = $this->paidOrder([[$key, 24.5]], now(), $buyer);
@@ -102,7 +103,8 @@ class BuyerOrdersTest extends TestCase
         $this->assertSame('Portal', $line['game_name']);
         $this->assertSame('portal.jpg', $line['game_image']);
         $this->assertSame(24.5, (float) $line['unit_price']);
-        $this->assertSame('Vera Vendeuse', $line['seller_name']);
+        // Le pseudo, jamais le nom du compte.
+        $this->assertSame('VeraKeys', $line['seller_name']);
         $this->assertSame($key->code, $line['code']);
     }
 

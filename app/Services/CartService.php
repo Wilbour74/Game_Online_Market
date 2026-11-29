@@ -34,14 +34,14 @@ class CartService
     }
 
     /**
-     * @return array{items: list<array<string, int|float|string|bool|null>>, count: int, total: float, authenticated: bool}
+     * @return array{items: list<array<string, int|float|string|bool|null>>, count: int, subtotal: float, savings: float, service_fee: float, total: float, authenticated: bool}
      */
     public function state(Cart $cart): array
     {
         $items = $cart->items()
             ->with([
                 'gameKey:id,game_id,user_id,launcher,price,promotion',
-                'gameKey.game:id,name,image',
+                'gameKey.game:id,name,image,initial_price',
                 'gameKey.user:id,name',
             ])
             ->orderBy('id')
@@ -55,9 +55,11 @@ class CartService
             ->all();
 
         $available = array_fill_keys($availableIds, true);
-        $totalCents = 0;
+        $subtotalCents = 0;
+        $savingsCents = 0;
+        $paidPrices = [];
         $serialized = $items
-            ->map(function ($item) use ($available, &$totalCents): array {
+            ->map(function ($item) use ($available, &$subtotalCents, &$savingsCents, &$paidPrices): array {
                 $key = $item->gameKey;
                 $isAvailable = isset($available[$item->game_key_id]);
                 $promotion = $isAvailable ? (int) ($key->promotion ?? 0) : null;
@@ -66,7 +68,14 @@ class CartService
                     : null;
 
                 if ($price !== null) {
-                    $totalCents += (int) round($price * 100);
+                    $subtotalCents += (int) round($price * 100);
+                    $paidPrices[] = $price;
+
+                    // Économie par rapport au prix officiel, quand l'offre le bat.
+                    $initialPrice = $key->game->initial_price;
+                    if ($initialPrice !== null && (float) $initialPrice > $price) {
+                        $savingsCents += (int) round(((float) $initialPrice - $price) * 100);
+                    }
                 }
 
                 return [
@@ -86,10 +95,16 @@ class CartService
             ->values()
             ->all();
 
+        $feeCents = ServiceFee::totalCents($paidPrices);
+
         return [
             'items' => $serialized,
             'count' => count($serialized),
-            'total' => $totalCents / 100,
+            'subtotal' => $subtotalCents / 100,
+            'savings' => $savingsCents / 100,
+            'service_fee' => $feeCents / 100,
+            // Le même montant que le total encaissé par Stripe.
+            'total' => ($subtotalCents + $feeCents) / 100,
             'authenticated' => $cart->user_id !== null,
         ];
     }

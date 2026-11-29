@@ -15,12 +15,13 @@ class Order extends Model
     /** @use HasFactory<OrderFactory> */
     use HasFactory;
 
-    protected $fillable = ['user_id', 'total_price', 'status', 'paid_at', 'expires_at', 'withdrawal_waived_at', 'withdrawal_waiver_version'];
+    protected $fillable = ['user_id', 'total_price', 'service_fee', 'status', 'paid_at', 'expires_at', 'withdrawal_waived_at', 'withdrawal_waiver_version'];
 
     protected function casts(): array
     {
         return [
             'total_price' => 'decimal:2',
+            'service_fee' => 'decimal:2',
             'status' => StatusEnum::class,
             'paid_at' => 'datetime',
             'expires_at' => 'datetime',

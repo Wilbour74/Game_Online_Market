@@ -19,22 +19,50 @@ class StripePaymentService
             'customer_email' => $user->email,
             'client_reference_id' => (string) $checkout->id,
             'metadata' => ['checkout_id' => (string) $checkout->id],
-            'line_items' => $checkout->items->map(fn ($item): array => [
-                'quantity' => 1,
-                'price_data' => [
-                    'currency' => config('services.stripe.currency', 'eur'),
-                    'unit_amount' => (int) round((float) $item->unit_price * 100),
-                    'product_data' => [
-                        'name' => $item->gameKey->game->name,
-                    ],
-                ],
-            ])->all(),
+            'line_items' => $this->lineItems($checkout),
             'success_url' => route('cart.payment.success').'?session_id={CHECKOUT_SESSION_ID}',
             'cancel_url' => route('cart.payment.cancel').'?session_id={CHECKOUT_SESSION_ID}',
             'expires_at' => now()->addMinutes(31)->timestamp,
         ]);
 
         return ['id' => $session->id, 'url' => $session->url];
+    }
+
+    /**
+     * Une ligne par clé, puis une ligne « Frais de service » : leur somme est le
+     * `total_price` du checkout, le montant que le webhook vérifie.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function lineItems(PaymentCheckout $checkout): array
+    {
+        $currency = config('services.stripe.currency', 'eur');
+        /** @var list<array<string, mixed>> $lineItems */
+        $lineItems = $checkout->items->map(fn ($item): array => [
+            'quantity' => 1,
+            'price_data' => [
+                'currency' => $currency,
+                'unit_amount' => (int) round((float) $item->unit_price * 100),
+                'product_data' => [
+                    'name' => $item->gameKey->game->name,
+                ],
+            ],
+        ])->all();
+
+        // Les frais sont une ligne à part : l'acheteur les retrouve sur la page Stripe.
+        $feeCents = (int) round((float) $checkout->service_fee * 100);
+        if ($feeCents > 0) {
+            $lineItems[] = [
+                'quantity' => 1,
+                'price_data' => [
+                    'currency' => $currency,
+                    'unit_amount' => $feeCents,
+                    'product_data' => ['name' => 'Frais de service'],
+                ],
+            ];
+        }
+
+        return $lineItems;
     }
 
     /**

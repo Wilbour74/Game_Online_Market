@@ -106,7 +106,7 @@
                         </EmptyState>
 
                         <div v-else class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                            <GameCard v-for="game in games.data" :key="game.id" :game="game" :launchers="filters.launchers ?? []" />
+                            <GameCard v-for="game in games.data" :key="game.id" :game="game" :launchers="filters.launchers ?? []" :service-fee="service_fee_enabled" />
                         </div>
 
                         <Pagination class="mt-8 justify-center" :paginator="games" />
@@ -151,6 +151,10 @@ const props = defineProps({
     launchers: {
         type: Array,
         default: () => [],
+    },
+    service_fee_enabled: {
+        type: Boolean,
+        default: false,
     },
     can_filter_discount: {
         type: Boolean,

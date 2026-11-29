@@ -79,6 +79,11 @@ const hasOrders = computed(() =>
                     :hint="formatPeriod(period)"
                 />
                 <StatTile
+                    label="Frais de service encaissés"
+                    :value="formatCurrency(summary.service_fees)"
+                    :hint="`${formatPeriod(period)} · hors volume de ventes`"
+                />
+                <StatTile
                     label="Commandes"
                     :value="formatNumber(summary.orders_count)"
                     :hint="formatPeriod(period)"

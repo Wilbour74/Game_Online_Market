@@ -44,6 +44,11 @@ const importLegacyCart = async () => {
 export const useCartStore = defineStore('cart', {
     state: () => ({
         items: [],
+        // Montants calculés par le serveur : le total est celui que Stripe encaisse.
+        subtotal: 0,
+        savings: 0,
+        serviceFee: 0,
+        total: 0,
         authenticated: false,
         loading: false,
         error: null,
@@ -52,11 +57,6 @@ export const useCartStore = defineStore('cart', {
 
     getters: {
         count: (state) => state.items.length,
-        total: (state) =>
-            state.items.reduce(
-                (sum, item) => sum + (item.available ? Math.round(item.price * 100) : 0),
-                0,
-            ) / 100,
         hasOffer: (state) => (offerId) =>
             state.items.some((item) => item.offerId === Number(offerId)),
         hasUnavailable: (state) => state.items.some((item) => !item.available),
@@ -65,6 +65,10 @@ export const useCartStore = defineStore('cart', {
     actions: {
         applyServerCart(cart) {
             this.items = cart.items;
+            this.subtotal = cart.subtotal;
+            this.savings = cart.savings;
+            this.serviceFee = cart.service_fee;
+            this.total = cart.total;
             this.authenticated = cart.authenticated;
         },
 

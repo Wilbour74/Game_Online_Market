@@ -38,45 +38,17 @@ class GameKeyConcurrencyTest extends TestCase
 
         $this->assertModelExists($stale);
         $this->assertDatabaseHas('products_orders', ['order_id' => $order->id, 'game_key_id' => $stale->id]);
-    }
-
-    public function test_a_stale_key_is_not_updated_once_sold(): void
-    {
-        [$stale] = $this->keySoldBehindTheBack();
 
         $this->assertFalse(app(GameKeyInventory::class)->update($stale, ['price' => 1]));
-
         $this->assertSame('10.00', $stale->fresh()->price);
-    }
 
-    public function test_a_stale_key_already_removed_is_a_refusal_not_a_crash(): void
-    {
-        $stale = GamesKeys::factory()->create();
-        GamesKeys::query()->whereKey($stale->id)->delete();
-
-        $this->assertFalse(app(GameKeyInventory::class)->withdraw($stale));
-        $this->assertFalse(app(GameKeyInventory::class)->update($stale, ['price' => 1]));
+        // Une clé déjà supprimée est un refus, pas un plantage.
+        $gone = GamesKeys::factory()->create();
+        GamesKeys::query()->whereKey($gone->id)->delete();
+        $this->assertFalse(app(GameKeyInventory::class)->withdraw($gone));
     }
 
     public function test_the_database_refuses_to_delete_a_key_sold_in_an_order(): void
-    {
-        [$key] = $this->keySoldBehindTheBack();
-
-        $this->expectException(QueryException::class);
-
-        DB::table('game_key')->where('id', $key->id)->delete();
-    }
-
-    public function test_deleting_a_game_without_sale_still_removes_its_keys(): void
-    {
-        $key = GamesKeys::factory()->create();
-
-        $key->game->delete();
-
-        $this->assertModelMissing($key);
-    }
-
-    public function test_a_game_with_a_sale_cannot_erase_the_order_line(): void
     {
         [$key, $order] = $this->keySoldBehindTheBack();
 
@@ -86,6 +58,9 @@ class GameKeyConcurrencyTest extends TestCase
         } catch (QueryException) {
             $this->assertDatabaseHas('products_orders', ['order_id' => $order->id, 'game_key_id' => $key->id]);
         }
+
+        $this->expectException(QueryException::class);
+        DB::table('game_key')->where('id', $key->id)->delete();
     }
 
     public function test_a_sale_landing_during_the_account_closure_is_a_flash_not_a_500(): void

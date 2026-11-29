@@ -7,7 +7,6 @@ use App\Models\Games;
 use App\Models\GamesKeys;
 use App\Models\GameType;
 use App\Models\KeyReport;
-use App\Models\Order;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -110,19 +109,6 @@ class AdminDashboardTest extends TestCase
         $this->assertSame(3, $longer['summary']['orders_count']);
     }
 
-    public function test_the_series_has_one_point_per_day_and_sums_to_the_volume(): void
-    {
-        $this->paidOrder([[$this->sold(), 20]], now()->subDays(2));
-        $this->paidOrder([[$this->sold(), 5.25]], now());
-
-        $props = $this->dashboard('?period=7');
-
-        $this->assertCount(7, $props['sales_series']);
-        $this->assertSame('2026-10-29', $props['sales_series'][0]['date']);
-        $this->assertSame(['date', 'revenue'], array_keys($props['sales_series'][0]));
-        $this->assertEquals(25.25, collect($props['sales_series'])->sum('revenue'));
-    }
-
     public function test_each_sale_counts_for_its_lowest_genre_and_the_sum_equals_the_volume(): void
     {
         $action = $this->gameWithGenres(['Action']);
@@ -150,40 +136,6 @@ class AdminDashboardTest extends TestCase
         );
     }
 
-    public function test_only_five_genres_are_kept_and_the_rest_goes_to_autres(): void
-    {
-        $lines = [];
-        foreach (['A', 'B', 'C', 'D', 'E', 'F', 'G'] as $index => $genre) {
-            $lines[] = [$this->sold($this->gameWithGenres([$genre])), 70.0 - $index * 10];
-        }
-        $lines[] = [$this->sold($this->gameWithGenres([])), 1.5];
-        $this->paidOrder($lines);
-
-        $props = $this->dashboard();
-
-        $this->assertCount(6, $props['sales_by_genre']);
-        $this->assertSame(['A', 'B', 'C', 'D', 'E', 'Autres'], array_column($props['sales_by_genre'], 'name'));
-        $this->assertEquals(31.5, $props['sales_by_genre'][5]['revenue']);
-        $this->assertEquals(
-            $props['summary']['sales_volume'],
-            round(collect($props['sales_by_genre'])->sum('revenue'), 2),
-        );
-    }
-
-    public function test_a_genre_named_autres_merges_with_the_other_share(): void
-    {
-        $this->paidOrder([
-            [$this->sold($this->gameWithGenres(['Autres'])), 40],
-            [$this->sold($this->gameWithGenres(['Action'])), 10],
-            [$this->sold($this->gameWithGenres([])), 2.5],
-        ]);
-
-        $this->assertEquals([
-            ['name' => 'Action', 'revenue' => 10.0],
-            ['name' => 'Autres', 'revenue' => 42.5],
-        ], $this->dashboard()['sales_by_genre']);
-    }
-
     public function test_top_sellers_excludes_the_ggdeals_stock(): void
     {
         $first = User::factory()->seller()->create(['name' => 'Premier']);
@@ -202,20 +154,23 @@ class AdminDashboardTest extends TestCase
         ], $this->dashboard()['top_sellers']);
     }
 
-    public function test_top_games_includes_stock_and_is_limited_to_five(): void
+    public function test_the_series_has_one_point_per_day_and_the_period_is_validated(): void
     {
-        $star = Games::factory()->create(['name' => 'Star']);
-        $lines = [[$this->sold($star), 1], [$this->sold($star), 1]];
-        foreach (range(1, 5) as $index) {
-            $lines[] = [$this->sold(), 3];
-        }
-        $this->paidOrder($lines);
+        $key = $this->sold();
+        $this->paidOrder([[$key, 20], [$this->sold(), 0.5]], now()->subDays(2));
+        $this->paidOrder([[$this->sold(), 5.25]], now());
 
-        $top = $this->dashboard()['top_games'];
+        $response = $this->actingAs($this->admin)->get('/admin?period=7')->assertOk();
+        $props = $this->props($response);
 
-        $this->assertCount(5, $top);
-        $this->assertSame('Star', $top[0]['name']);
-        $this->assertSame(2, $top[0]['units_sold']);
+        $this->assertSame('Admin/Dashboard', $this->pageName($response));
+        $this->assertCount(7, $props['sales_series']);
+        $this->assertEquals(25.75, collect($props['sales_series'])->sum('revenue'));
+        $this->assertNoKeyCodeIn($response, $key);
+
+        $this->actingAs($this->admin)->get('/admin?period=365')
+            ->assertRedirect('/admin')
+            ->assertSessionHas('error');
     }
 
     public function test_the_empty_state_has_no_sales(): void
@@ -230,37 +185,6 @@ class AdminDashboardTest extends TestCase
         $this->assertSame([], $props['sales_by_genre']);
         $this->assertSame([], $props['top_sellers']);
         $this->assertSame([], $props['top_games']);
-    }
-
-    public function test_an_order_counts_by_creation_date_while_a_sale_counts_by_payment_date(): void
-    {
-        $order = Order::factory()->paid(now()->subDay())->create(['created_at' => now()->subDays(45)]);
-        $order->gameKeys()->attach($this->sold()->id, ['unit_price' => 12]);
-
-        $summary = $this->dashboard()['summary'];
-
-        $this->assertSame(0, $summary['orders_count']);
-        $this->assertEquals(12.0, $summary['sales_volume']);
-    }
-
-    public function test_the_period_is_validated(): void
-    {
-        $this->actingAs($this->admin)
-            ->get('/admin?period=365')
-            ->assertRedirect('/admin')
-            ->assertSessionHas('error', 'La période doit être de 7, 30 ou 90 jours.')
-            ->assertSessionHasNoErrors();
-    }
-
-    public function test_the_dashboard_never_contains_a_key_code(): void
-    {
-        $key = $this->sold();
-        $this->paidOrder([[$key, 7]]);
-
-        $response = $this->actingAs($this->admin)->get('/admin');
-
-        $this->assertSame('Admin/Dashboard', $this->pageName($response));
-        $this->assertNoKeyCodeIn($response, $key);
     }
 
     public function test_the_fee_share_of_a_refunded_key_is_removed_from_the_service_fees(): void

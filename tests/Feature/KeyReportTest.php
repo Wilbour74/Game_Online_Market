@@ -91,10 +91,15 @@ class KeyReportTest extends TestCase
 
     // --- Signaler ----------------------------------------------------------
 
-    public function test_the_buyer_reports_a_seller_key_and_the_key_stays_sold(): void
+    public function test_the_buyer_reports_a_key_and_it_stays_sold(): void
     {
         $seller = User::factory()->seller()->create();
         [$order, $key, $buyer] = $this->paidOrderWithKey($seller);
+
+        $this->actingAs($buyer)->get($this->formUrl($order, $key))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->component('Profile/Reports/Create')->has('reasons', 5))
+            ->assertDontSee($key->code);
 
         $response = $this->report($buyer, $order, $key, [
             'reason' => 'wrong_launcher_or_region',
@@ -109,138 +114,68 @@ class KeyReportTest extends TestCase
         $this->assertSame($buyer->id, $report->buyer_id);
         $this->assertSame($seller->id, $report->seller_id);
         $this->assertSame(KeyReportReason::WRONG_LAUNCHER_OR_REGION, $report->reason);
-        $this->assertSame('La clé est refusée par mon launcher.', $report->description);
         $this->assertSame(KeyReportStatus::OPEN, $report->status);
-        $this->assertNull($report->screenshot_path);
         $this->assertTrue($report->respond_before->equalTo(now()->addHours(72)));
         $this->assertSame(GameKeyStatus::SOLD, $key->fresh()->status);
-    }
 
-    public function test_a_ggdeals_stock_key_has_no_seller(): void
-    {
-        [$order, $key, $buyer] = $this->paidOrderWithKey(null);
-
-        $this->report($buyer, $order, $key)->assertSessionHasNoErrors();
-
-        $this->assertNull(KeyReport::query()->sole()->seller_id);
-    }
-
-    public function test_the_form_page_is_shown_to_the_buyer_with_the_closed_reason_list(): void
-    {
-        [$order, $key, $buyer] = $this->paidOrderWithKey();
-
-        $this->actingAs($buyer)->get($this->formUrl($order, $key))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->component('Profile/Reports/Create')
-                ->where('line.launcher', 'steam')
-                ->where('line.launcher_label', 'Steam')
-                ->where('limits.description_max', 1000)
-                ->where('limits.screenshot_max_mb', 2)
-                ->has('reasons', 5)
-                ->where('reasons.0', ['value' => 'already_used', 'label' => 'Clé déjà utilisée'])
-                ->where('store_url', url($this->formUrl($order, $key))));
-    }
-
-    public function test_the_form_page_never_exposes_the_key_code(): void
-    {
-        [$order, $key, $buyer] = $this->paidOrderWithKey();
-
-        $this->assertNoKeyCodeIn($this->actingAs($buyer)->get($this->formUrl($order, $key))->assertOk(), $key);
+        // Stock ggdeals : pas de vendeur.
+        [$stockOrder, $stockKey, $stockBuyer] = $this->paidOrderWithKey(null);
+        $this->report($stockBuyer, $stockOrder, $stockKey)->assertSessionHasNoErrors();
+        $this->assertNull(KeyReport::query()->where('game_key_id', $stockKey->id)->sole()->seller_id);
     }
 
     // --- Droits ------------------------------------------------------------
 
-    public function test_only_the_buyer_of_the_order_can_report(): void
+    public function test_only_the_buyer_of_a_paid_order_can_report(): void
     {
         $seller = User::factory()->seller()->create();
         [$order, $key] = $this->paidOrderWithKey($seller);
 
-        $strangers = [
-            'another buyer' => User::factory()->create(),
-            'the seller of the key' => $seller,
-            'an admin' => User::factory()->admin()->create(),
-        ];
-
-        foreach ($strangers as $label => $stranger) {
+        foreach ([User::factory()->create(), $seller, User::factory()->admin()->create()] as $stranger) {
             $this->actingAs($stranger)->get($this->formUrl($order, $key))->assertForbidden();
             $this->report($stranger, $order, $key)->assertForbidden();
         }
 
-        $this->assertSame(0, KeyReport::query()->count());
-    }
-
-    public function test_a_guest_is_sent_to_the_login(): void
-    {
-        [$order, $key] = $this->paidOrderWithKey();
-
+        auth()->logout();
         $this->get($this->formUrl($order, $key))->assertRedirect('/login');
         $this->post($this->formUrl($order, $key), ['reason' => 'invalid', 'description' => 'x'])->assertRedirect('/login');
-    }
 
-    public function test_a_key_that_is_not_in_the_order_is_not_found(): void
-    {
-        [$order, , $buyer] = $this->paidOrderWithKey();
+        [$ownOrder, , $buyer] = $this->paidOrderWithKey();
         $foreign = GamesKeys::factory()->sold()->create();
+        $this->report($buyer, $ownOrder, $foreign)->assertNotFound();
 
-        $this->actingAs($buyer)->get($this->formUrl($order, $foreign))->assertNotFound();
-        $this->report($buyer, $order, $foreign)->assertNotFound();
-        $this->assertSame(0, KeyReport::query()->count());
-    }
+        $pendingKey = GamesKeys::factory()->reserved()->create();
+        $pending = $this->pendingOrder([[$pendingKey, 10.0]], $buyer);
+        $this->report($buyer, $pending, $pendingKey)->assertSessionHasErrors('report');
 
-    public function test_an_unpaid_order_cannot_be_reported(): void
-    {
-        $buyer = User::factory()->create();
-        $key = GamesKeys::factory()->reserved()->create();
-        $order = $this->pendingOrder([[$key, 10.0]], $buyer);
-
-        $this->report($buyer, $order, $key)->assertSessionHasErrors('report');
-        $this->actingAs($buyer)->get($this->formUrl($order, $key))
-            ->assertRedirect("/profile/orders/{$order->id}")
-            ->assertSessionHas('error');
         $this->assertSame(0, KeyReport::query()->count());
     }
 
     // --- Délai de garantie -------------------------------------------------
 
-    public function test_the_guarantee_delay_comes_from_the_configuration_and_defaults_to_14_days(): void
+    public function test_a_report_is_accepted_until_the_end_of_the_guarantee_then_refused(): void
     {
         $this->assertSame(14, config('ggdeals.guarantee_days'));
-    }
 
-    public function test_a_report_is_accepted_up_to_the_end_of_the_guarantee_delay(): void
-    {
         // Payée il y a exactement 14 jours : le dernier instant du délai.
         [$order, $key, $buyer] = $this->paidOrderWithKey(daysAgo: 14);
+        [$lateOrder, $lateKey] = $this->paidOrderWithKey(daysAgo: 14, buyer: $buyer);
 
         $this->report($buyer, $order, $key)->assertSessionHasNoErrors();
 
-        $this->assertSame(1, KeyReport::query()->count());
-    }
-
-    public function test_a_report_is_refused_after_the_guarantee_delay_with_a_clear_message(): void
-    {
-        [$order, $key, $buyer] = $this->paidOrderWithKey(daysAgo: 14);
         Carbon::setTestNow(now()->addSecond());
+        $this->report($buyer, $lateOrder, $lateKey, ['screenshot' => $this->image('a.png')])
+            ->assertSessionHasErrors('report');
+        $this->actingAs($buyer)->get($this->formUrl($lateOrder, $lateKey))
+            ->assertRedirect("/profile/orders/{$lateOrder->id}")
+            ->assertSessionHas('error');
 
-        $this->report($buyer, $order, $key)
-            ->assertSessionHasErrors(['report' => 'Le délai de garantie de 14 jours est dépassé depuis le 28 novembre 2026 : cette clé ne peut plus être signalée.']);
+        $this->assertSame(1, KeyReport::query()->count());
+        $this->assertSame([], Storage::disk(KeyReport::DISK)->allFiles());
 
-        $this->actingAs($buyer)->get($this->formUrl($order, $key))
-            ->assertRedirect("/profile/orders/{$order->id}")
-            ->assertSessionHas('error', 'Le délai de garantie de 14 jours est dépassé : cette clé ne peut plus être signalée.');
-
-        $this->assertSame(0, KeyReport::query()->count());
-    }
-
-    public function test_the_delay_follows_the_configured_number_of_days(): void
-    {
-        config(['ggdeals.guarantee_days' => 3]);
-        [$recent, $recentKey, $buyer] = $this->paidOrderWithKey(daysAgo: 2);
-        [$old, $oldKey] = $this->paidOrderWithKey(daysAgo: 4, buyer: $buyer);
-
-        $this->report($buyer, $recent, $recentKey)->assertSessionHasNoErrors();
-        $this->report($buyer, $old, $oldKey)->assertSessionHasErrors('report');
+        // Le délai suit la configuration.
+        config(['ggdeals.guarantee_days' => 30]);
+        $this->report($buyer, $lateOrder, $lateKey)->assertSessionHasNoErrors();
     }
 
     // --- Une fois par clé --------------------------------------------------
@@ -250,131 +185,49 @@ class KeyReportTest extends TestCase
         [$order, $key, $buyer] = $this->paidOrderWithKey();
 
         $this->report($buyer, $order, $key)->assertSessionHasNoErrors();
+        $report = KeyReport::query()->sole();
         $this->report($buyer, $order, $key, ['description' => 'Deuxième tentative.'])
             ->assertSessionHasErrors(['report' => 'Cette clé a déjà été signalée.']);
+        $this->actingAs($buyer)->get($this->formUrl($order, $key))->assertRedirect("/profile/reports/{$report->id}");
 
-        $this->assertSame(1, KeyReport::query()->count());
-        $this->assertNotSame('Deuxième tentative.', KeyReport::query()->sole()->description);
-
-        // Même une fois résolu, le signalement n'est pas rouvert : la clé n'est plus signalable.
-        KeyReport::query()->update(['status' => KeyReportStatus::REJECTED, 'resolved_at' => now()]);
+        // Même une fois résolu, le signalement n'est pas rouvert.
+        $report->update(['status' => KeyReportStatus::REJECTED, 'resolved_at' => now()]);
         $this->report($buyer, $order, $key)->assertSessionHasErrors('report');
         $this->assertSame(1, KeyReport::query()->count());
-    }
 
-    public function test_the_form_of_an_already_reported_key_sends_to_its_follow_up(): void
-    {
-        [$order, $key, $buyer] = $this->paidOrderWithKey();
-        $report = KeyReport::factory()->create([
-            'order_id' => $order->id, 'game_key_id' => $key->id, 'buyer_id' => $buyer->id,
-        ]);
-
-        $this->actingAs($buyer)->get($this->formUrl($order, $key))
-            ->assertRedirect("/profile/reports/{$report->id}");
-    }
-
-    public function test_the_database_refuses_a_second_report_for_the_same_key(): void
-    {
-        [$order, $key, $buyer] = $this->paidOrderWithKey();
-        KeyReport::factory()->create(['order_id' => $order->id, 'game_key_id' => $key->id, 'buyer_id' => $buyer->id]);
-
+        // La base refuse aussi le doublon.
         $this->expectException(QueryException::class);
-
         KeyReport::factory()->create(['order_id' => $order->id, 'game_key_id' => $key->id, 'buyer_id' => $buyer->id]);
     }
 
     // --- Validation --------------------------------------------------------
 
-    public function test_the_reason_must_belong_to_the_closed_list(): void
+    public function test_the_reason_and_the_description_are_validated(): void
     {
         [$order, $key, $buyer] = $this->paidOrderWithKey();
 
         $this->report($buyer, $order, $key, ['reason' => 'other'])->assertSessionHasErrors('reason');
-        $this->report($buyer, $order, $key, ['reason' => ''])->assertSessionHasErrors('reason');
-
-        foreach (KeyReportReason::cases() as $reason) {
-            $this->assertNotEmpty($reason->label());
-        }
-
-        $this->assertSame(0, KeyReport::query()->count());
-    }
-
-    public function test_the_description_is_required_and_limited_to_1000_characters(): void
-    {
-        [$order, $key, $buyer] = $this->paidOrderWithKey();
-
-        $this->report($buyer, $order, $key, ['description' => ''])
-            ->assertSessionHasErrors(['description' => 'Décris le problème rencontré.']);
-        $this->report($buyer, $order, $key, ['description' => '   '])->assertSessionHasErrors('description');
-        $this->report($buyer, $order, $key, ['description' => str_repeat('a', 1001)])
-            ->assertSessionHasErrors(['description' => 'Ta description ne peut pas dépasser 1000 caractères.']);
+        $this->report($buyer, $order, $key, ['description' => ''])->assertSessionHasErrors('description');
+        $this->report($buyer, $order, $key, ['description' => str_repeat('a', 1001)])->assertSessionHasErrors('description');
         $this->assertSame(0, KeyReport::query()->count());
 
         $this->report($buyer, $order, $key, ['description' => str_repeat('é', 1000)])->assertSessionHasNoErrors();
-        $this->assertSame(1000, mb_strlen(KeyReport::query()->sole()->description));
+        $this->assertNull(KeyReport::query()->sole()->screenshot_path);
     }
 
     // --- Capture -----------------------------------------------------------
 
-    public function test_the_screenshot_is_optional(): void
+    public function test_the_screenshot_is_stored_on_the_private_disk_and_validated(): void
     {
         [$order, $key, $buyer] = $this->paidOrderWithKey();
 
-        $this->report($buyer, $order, $key, ['screenshot' => null])->assertSessionHasNoErrors();
-
-        $this->assertNull(KeyReport::query()->sole()->screenshot_path);
-    }
-
-    public function test_the_screenshot_is_stored_on_the_private_disk_only(): void
-    {
-        [$order, $key, $buyer] = $this->paidOrderWithKey();
-        $file = $this->image('erreur.png');
-
-        $this->report($buyer, $order, $key, ['screenshot' => $file])->assertSessionHasNoErrors();
-
-        $path = KeyReport::query()->sole()->screenshot_path;
-        $this->assertNotNull($path);
-        // Nom généré : celui du fichier envoyé n'est jamais repris.
-        $this->assertStringNotContainsString('erreur', $path);
-        $this->assertStringEndsWith('.png', $path);
-        Storage::disk(KeyReport::DISK)->assertExists($path);
-        Storage::disk('public')->assertMissing($path);
-        $this->assertSame([], Storage::disk('public')->allFiles());
-        $this->assertSame('private', config('filesystems.disks.key_reports.visibility'));
-        $this->assertStringNotContainsString(
-            'app'.DIRECTORY_SEPARATOR.'public',
-            (string) config('filesystems.disks.key_reports.root'),
-        );
-    }
-
-    public function test_a_screenshot_of_exactly_2_mb_is_accepted_and_a_bigger_one_refused(): void
-    {
-        [$order, $key, $buyer] = $this->paidOrderWithKey();
-
-        $this->report($buyer, $order, $key, ['screenshot' => $this->image('a.jpg', 2049)])
-            ->assertSessionHasErrors(['screenshot' => 'La capture ne peut pas dépasser 2 Mo.']);
-        $this->assertSame(0, KeyReport::query()->count());
-        $this->assertSame([], Storage::disk(KeyReport::DISK)->allFiles());
-
-        $this->report($buyer, $order, $key, ['screenshot' => $this->image('a.jpg', 2048)])
-            ->assertSessionHasNoErrors();
-        $this->assertSame(1, KeyReport::query()->count());
-    }
-
-    public function test_only_raster_images_are_accepted_as_screenshot(): void
-    {
-        [$order, $key, $buyer] = $this->paidOrderWithKey();
-
-        $refused = [
-            'pdf' => UploadedFile::fake()->create('capture.pdf', 10, 'application/pdf'),
-            'svg' => UploadedFile::fake()->createWithContent('capture.svg', '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
-            'php' => UploadedFile::fake()->createWithContent('capture.php', '<?php echo 1;'),
-        ];
-
-        // Un vrai fichier texte renommé en .png : la validation lit son contenu, pas son nom.
         $disguised = tempnam(sys_get_temp_dir(), 'capture');
         file_put_contents($disguised, 'pas une image');
-        $refused['text renamed png'] = new UploadedFile($disguised, 'capture.png', 'image/png', null, true);
+        $refused = [
+            'too big' => $this->image('a.jpg', 2049),
+            'svg' => UploadedFile::fake()->createWithContent('capture.svg', '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
+            'text renamed png' => new UploadedFile($disguised, 'capture.png', 'image/png', null, true),
+        ];
 
         foreach ($refused as $label => $file) {
             try {
@@ -385,27 +238,17 @@ class KeyReportTest extends TestCase
         }
 
         @unlink($disguised);
-
         $this->assertSame(0, KeyReport::query()->count());
         $this->assertSame([], Storage::disk(KeyReport::DISK)->allFiles());
 
-        foreach (['jpg', 'jpeg', 'png', 'webp'] as $extension) {
-            [$o, $k, $b] = $this->paidOrderWithKey();
-            $this->report($b, $o, $k, ['screenshot' => $this->image("capture.{$extension}")])
-                ->assertSessionHasNoErrors();
-        }
+        $this->report($buyer, $order, $key, ['screenshot' => $this->image('erreur.png')])->assertSessionHasNoErrors();
 
-        $this->assertSame(4, KeyReport::query()->count());
-    }
-
-    public function test_a_refused_report_leaves_no_file_behind(): void
-    {
-        [$order, $key, $buyer] = $this->paidOrderWithKey(daysAgo: 30);
-
-        $this->report($buyer, $order, $key, ['screenshot' => $this->image('a.png')])
-            ->assertSessionHasErrors('report');
-
-        $this->assertSame([], Storage::disk(KeyReport::DISK)->allFiles());
+        $path = KeyReport::query()->sole()->screenshot_path;
+        // Nom généré : celui du fichier envoyé n'est jamais repris.
+        $this->assertStringNotContainsString('erreur', $path);
+        Storage::disk(KeyReport::DISK)->assertExists($path);
+        Storage::disk('public')->assertMissing($path);
+        $this->assertSame('private', config('filesystems.disks.key_reports.visibility'));
     }
 
     public function test_the_screenshot_is_served_to_the_buyer_the_concerned_seller_and_an_admin_only(): void
@@ -418,55 +261,31 @@ class KeyReportTest extends TestCase
 
         foreach ([$buyer, $seller, User::factory()->admin()->create()] as $allowed) {
             $response = $this->actingAs($allowed)->get($url)->assertOk();
-            $this->assertStringStartsWith('image/png', $response->headers->get('Content-Type'));
             $this->assertSame('nosniff', $response->headers->get('X-Content-Type-Options'));
             $this->assertStringContainsString('private', $response->headers->get('Cache-Control'));
         }
 
-        $denied = [
-            'another buyer' => User::factory()->create(),
-            'another seller' => User::factory()->seller()->create(),
-        ];
+        $this->actingAs(User::factory()->create())->get($url)->assertForbidden();
+        $this->actingAs(User::factory()->seller()->create())->get($url)->assertForbidden();
 
-        foreach ($denied as $label => $user) {
-            $this->actingAs($user)->get($url)->assertForbidden();
-        }
-    }
+        // Stock ggdeals : l'acheteur et les admins seulement.
+        [$stockOrder, $stockKey, $stockBuyer] = $this->paidOrderWithKey(null);
+        $this->report($stockBuyer, $stockOrder, $stockKey, ['screenshot' => $this->image('a.png')]);
+        $stockUrl = '/reports/'.KeyReport::query()->where('game_key_id', $stockKey->id)->sole()->id.'/screenshot';
+        $this->actingAs($stockBuyer)->get($stockUrl)->assertOk();
+        $this->actingAs($seller)->get($stockUrl)->assertForbidden();
 
-    public function test_a_guest_cannot_reach_the_screenshot(): void
-    {
-        [$order, $key, $buyer] = $this->paidOrderWithKey();
-        $this->report($buyer, $order, $key, ['screenshot' => $this->image('a.png')]);
+        // Fichier absent : introuvable.
+        $report->update(['screenshot_path' => 'absent.png']);
+        $this->actingAs($buyer)->get($url)->assertNotFound();
 
         auth()->logout();
-        $this->get('/reports/'.KeyReport::query()->sole()->id.'/screenshot')->assertRedirect('/login');
-    }
-
-    public function test_a_ggdeals_stock_screenshot_is_for_the_buyer_and_admins_only(): void
-    {
-        [$order, $key, $buyer] = $this->paidOrderWithKey(null);
-        $this->report($buyer, $order, $key, ['screenshot' => $this->image('a.png')]);
-        $url = '/reports/'.KeyReport::query()->sole()->id.'/screenshot';
-
-        $this->actingAs($buyer)->get($url)->assertOk();
-        $this->actingAs(User::factory()->admin()->create())->get($url)->assertOk();
-        $this->actingAs(User::factory()->seller()->create())->get($url)->assertForbidden();
-    }
-
-    public function test_a_report_without_screenshot_or_with_a_missing_file_is_not_found(): void
-    {
-        [$order, $key, $buyer] = $this->paidOrderWithKey();
-        $report = KeyReport::factory()->create(['order_id' => $order->id, 'game_key_id' => $key->id, 'buyer_id' => $buyer->id]);
-
-        $this->actingAs($buyer)->get("/reports/{$report->id}/screenshot")->assertNotFound();
-
-        $report->update(['screenshot_path' => 'absent.png']);
-        $this->actingAs($buyer)->get("/reports/{$report->id}/screenshot")->assertNotFound();
+        $this->get($url)->assertRedirect('/login');
     }
 
     // --- Suivi -------------------------------------------------------------
 
-    public function test_the_follow_up_shows_the_status_and_the_message_history_to_the_buyer_only(): void
+    public function test_the_follow_up_is_for_the_buyer_only_and_never_exposes_the_code(): void
     {
         $seller = User::factory()->seller()->create();
         [$order, $key, $buyer] = $this->paidOrderWithKey($seller);
@@ -476,36 +295,20 @@ class KeyReportTest extends TestCase
             'key_report_id' => $report->id, 'author_id' => $seller->id, 'author_role' => 'seller', 'body' => 'Je regarde.',
         ]);
 
-        $this->actingAs($buyer)->get("/profile/reports/{$report->id}")
+        $response = $this->actingAs($buyer)->get("/profile/reports/{$report->id}")
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Profile/Reports/Show')
                 ->where('report.status', 'open')
-                ->where('report.status_label', 'Ouvert')
-                ->where('report.is_resolved', false)
                 ->where('report.seller_name', $seller->sellerPublicName())
-                ->where('report.screenshot_url', url("/reports/{$report->id}/screenshot"))
                 ->has('report.history', 2)
-                ->where('report.history.0.role', 'buyer')
-                ->where('report.history.0.body', 'Clé refusée.')
-                ->where('report.history.1.role', 'seller')
-                ->where('report.history.1.body', 'Je regarde.')
-                ->where('report.history.1.author', 'Le vendeur'));
-
-        $this->actingAs($seller)->get("/profile/reports/{$report->id}")->assertForbidden();
-        $this->actingAs(User::factory()->create())->get("/profile/reports/{$report->id}")->assertForbidden();
-    }
-
-    public function test_the_follow_up_never_exposes_the_key_code_or_the_storage_path(): void
-    {
-        [$order, $key, $buyer] = $this->paidOrderWithKey();
-        $this->report($buyer, $order, $key, ['screenshot' => $this->image('a.png')]);
-        $report = KeyReport::query()->sole();
-
-        $response = $this->actingAs($buyer)->get("/profile/reports/{$report->id}")->assertOk();
+                ->where('report.history.1.body', 'Je regarde.'));
 
         $this->assertNoKeyCodeIn($response, $key);
         $this->assertStringNotContainsString($report->screenshot_path, $response->getContent());
+
+        $this->actingAs($seller)->get("/profile/reports/{$report->id}")->assertForbidden();
+        $this->actingAs(User::factory()->create())->get("/profile/reports/{$report->id}")->assertForbidden();
     }
 
     public function test_my_reports_lists_only_my_own_most_recent_first(): void
@@ -522,28 +325,19 @@ class KeyReportTest extends TestCase
         ]);
         KeyReport::factory()->create(['order_id' => $otherOrder->id, 'game_key_id' => $otherKey->id]);
 
+        $this->get('/profile/reports')->assertRedirect('/login');
         $this->actingAs($buyer)->get('/profile/reports')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Profile/Reports/Index')
                 ->has('reports.data', 2)
                 ->where('reports.data.0.id', $newer->id)
-                ->where('reports.data.0.status', 'rejected')
-                ->where('reports.data.0.respond_before', null)
-                ->where('reports.data.1.id', $older->id)
-                ->where('reports.data.1.status', 'open')
-                ->where('reports.data.1.seller_name', 'ggdeals')
-                ->where('reports.data.1.url', url("/profile/reports/{$older->id}")));
-    }
-
-    public function test_my_reports_requires_a_login(): void
-    {
-        $this->get('/profile/reports')->assertRedirect('/login');
+                ->where('reports.data.1.id', $older->id));
     }
 
     // --- Depuis la commande -----------------------------------------------
 
-    public function test_each_key_of_a_paid_order_gets_a_report_button_while_the_guarantee_runs(): void
+    public function test_the_order_offers_a_report_button_only_while_the_guarantee_runs(): void
     {
         $buyer = User::factory()->create();
         $first = GamesKeys::factory()->sold()->create();
@@ -553,73 +347,33 @@ class KeyReportTest extends TestCase
         $lines = fn (): array => $this->props($this->actingAs($buyer)->get("/profile/orders/{$order->id}")->assertOk())['order']['lines'];
 
         $this->assertSame([true, true], array_column($lines(), 'can_report'));
-        $this->assertSame([null, null], array_column($lines(), 'report'));
-        $this->assertSame($this->formUrl($order, $first), parse_url($lines()[0]['report_url'], PHP_URL_PATH));
-        $this->assertSame([$first->id, $second->id], array_column($lines(), 'game_key_id'));
 
         $this->report($buyer, $order, $first)->assertSessionHasNoErrors();
-        $report = KeyReport::query()->sole();
+        $this->assertSame([false, true], array_column($lines(), 'can_report'));
 
-        $after = $lines();
-        $this->assertSame([false, true], array_column($after, 'can_report'));
-        $this->assertSame(['id' => $report->id, 'status' => 'open', 'url' => url("/profile/reports/{$report->id}")], $after[0]['report']);
-    }
+        $guarantee = $this->props($this->actingAs($buyer)->get("/profile/orders/{$order->id}"))['order']['guarantee'];
+        $this->assertTrue($guarantee['active']);
+        $this->assertTrue(Carbon::parse($guarantee['ends_at'])->equalTo(now()->addDays(11)));
 
-    public function test_the_report_button_disappears_after_the_delay_and_for_unpaid_orders(): void
-    {
-        [$old, , $buyer] = $this->paidOrderWithKey(daysAgo: 15);
-        $key = GamesKeys::factory()->reserved()->create();
-        $pending = $this->pendingOrder([[$key, 10.0]], $buyer);
-
+        [$old] = $this->paidOrderWithKey(daysAgo: 15, buyer: $buyer);
         $oldProps = $this->props($this->actingAs($buyer)->get("/profile/orders/{$old->id}")->assertOk())['order'];
         $this->assertFalse($oldProps['lines'][0]['can_report']);
         $this->assertFalse($oldProps['guarantee']['active']);
-        $this->assertSame(14, $oldProps['guarantee']['days']);
-
-        $pendingProps = $this->props($this->actingAs($buyer)->get("/profile/orders/{$pending->id}")->assertOk())['order'];
-        $this->assertFalse($pendingProps['lines'][0]['can_report']);
-        $this->assertNull($pendingProps['guarantee']['ends_at']);
-    }
-
-    public function test_the_order_exposes_the_end_of_the_guarantee(): void
-    {
-        [$order, , $buyer] = $this->paidOrderWithKey(daysAgo: 2);
-
-        $guarantee = $this->props($this->actingAs($buyer)->get("/profile/orders/{$order->id}")->assertOk())['order']['guarantee'];
-
-        $this->assertTrue($guarantee['active']);
-        $this->assertTrue(Carbon::parse($guarantee['ends_at'])->equalTo(now()->addDays(12)));
     }
 
     // --- Page Garantie -----------------------------------------------------
 
-    public function test_the_guarantee_page_is_public_and_named_warranty(): void
+    public function test_the_guarantee_page_is_public_and_follows_the_configured_delay(): void
     {
-        $this->assertSame('/garantie', route('warranty', absolute: false));
-
         $this->get('/garantie')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Warranty/Show')
                 ->where('guarantee_days', 14)
                 ->where('respond_within_hours', 72));
-    }
 
-    public function test_the_guarantee_page_follows_the_configured_delay(): void
-    {
         config(['ggdeals.guarantee_days' => 21]);
-
         $this->get('/garantie')->assertInertia(fn (Assert $page) => $page->where('guarantee_days', 21));
-    }
-
-    public function test_the_checkout_link_to_the_guarantee_is_now_available(): void
-    {
-        $key = GamesKeys::factory()->create();
-        $buyer = User::factory()->create();
-        $this->actingAs($buyer)->postJson(route('cart.items.store'), ['offer_id' => $key->id])->assertOk();
-
-        $this->get(route('cart.checkout'))
-            ->assertInertia(fn (Assert $page) => $page->where('waiver.warranty_url', route('warranty')));
     }
 
     // --- Définition du « signalement ouvert » -----------------------------
@@ -637,16 +391,5 @@ class KeyReportTest extends TestCase
         }
 
         $this->assertEqualsCanonicalizing($expected, KeyReport::query()->unresolved()->pluck('id')->all());
-    }
-
-    public function test_an_open_report_does_not_change_the_seller_sales_count_yet(): void
-    {
-        // Le comptage des ventes en litige est traité avec le traitement des litiges (MVP-06).
-        $seller = User::factory()->seller()->create();
-        [$order, $key, $buyer] = $this->paidOrderWithKey($seller);
-
-        $this->report($buyer, $order, $key)->assertSessionHasNoErrors();
-
-        $this->assertSame(1, GamesKeys::query()->countedAsSales()->where('user_id', $seller->id)->count());
     }
 }

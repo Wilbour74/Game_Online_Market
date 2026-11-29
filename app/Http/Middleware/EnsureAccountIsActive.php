@@ -21,7 +21,7 @@ class EnsureAccountIsActive
             return $next($request);
         }
 
-        $message = $user->isAnonymized() ? 'Ce compte a été supprimé.' : 'Votre compte est suspendu.';
+        $message = $user->isAnonymized() ? 'Ce compte a été supprimé.' : 'Ton compte est suspendu.';
 
         Auth::guard('web')->logout();
 

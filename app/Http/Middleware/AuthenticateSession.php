@@ -8,7 +8,7 @@ use Inertia\Inertia;
 
 class AuthenticateSession extends BaseAuthenticateSession
 {
-    public const EXPIRED_MESSAGE = 'Votre session a expiré. Reconnectez-vous.';
+    public const EXPIRED_MESSAGE = 'Ta session a expiré. Reconnecte-toi.';
 
     /**
      * Ferme une session dont le mot de passe a changé, en disant pourquoi : la

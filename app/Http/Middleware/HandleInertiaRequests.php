@@ -41,6 +41,8 @@ class HandleInertiaRequests extends Middleware
             'auth' => [
                 'user' => $this->authUser($request->user()),
             ],
+            // Durée pendant laquelle les offres d'un panier sont réservées pendant le paiement.
+            'reservation_minutes' => (int) config('services.stripe.reservation_minutes', 32),
             'dispute_counts' => fn (): ?array => $this->disputeCounts($request->user()),
             'sellerNotifications' => fn (): ?array => $this->sellerNotifications($request->user()),
             'flash' => fn (): array => [

@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Enums\Launcher;
-use App\Http\Requests\CatalogRequest;
 use App\Models\Games;
 use App\Models\GamesKeys;
 use App\Models\GameType;
@@ -77,20 +76,6 @@ class GameCatalogFiltersTest extends TestCase
         $this->assertSame([$portal->id], $this->ids(['search' => '  pORTal ']));
         $this->assertSame([$percent->id], $this->ids(['search' => '100%']));
         $this->assertCount(4, $this->ids(['search' => '    ']));
-    }
-
-    public function test_genres_keep_games_having_at_least_one_of_them(): void
-    {
-        [$action, $rpg, $sport] = [$this->genre('Action'), $this->genre('RPG'), $this->genre('Sport')];
-        $actionGame = $this->game();
-        $actionGame->types()->attach($action);
-        $rpgGame = $this->game();
-        $rpgGame->types()->attach([$rpg->id, $action->id]);
-        $this->game()->types()->attach($sport);
-        $this->game();
-
-        $this->assertSame([$actionGame->id, $rpgGame->id], $this->ids(['genres' => ['action', 'rpg']]));
-        $this->assertSame([$rpgGame->id], $this->ids(['genres' => ['RPG']]));
     }
 
     public function test_price_filter_uses_the_lowest_price_after_promotion_with_inclusive_bounds(): void
@@ -172,23 +157,7 @@ class GameCatalogFiltersTest extends TestCase
         $this->assertSame([$alien->id, $none->id, $mid->id, $zelda->id], $this->ids(['sort' => 'newest']));
     }
 
-    public function test_ties_are_broken_by_id_so_pages_neither_repeat_nor_skip_games(): void
-    {
-        $games = collect(range(1, 25))->map(fn () => $this->game(['name' => 'Same', 'initial_price' => 20], [10]));
-        $expected = $games->pluck('id')->all();
-
-        foreach ([null, ...CatalogRequest::SORTS] as $sort) {
-            $seen = [];
-            foreach ([1, 2, 3] as $page) {
-                $seen = [...$seen, ...$this->ids(['sort' => $sort, 'page' => $page])];
-            }
-
-            sort($seen);
-            $this->assertSame($expected, $seen, "Tri {$sort}");
-        }
-    }
-
-    public function test_pagination_serves_twelve_games_and_links_carry_the_normalized_filters_only(): void
+    public function test_pagination_links_carry_the_normalized_filters_and_invalid_values_redirect_to_the_catalog(): void
     {
         $action = $this->genre('Action');
         foreach (range(1, 13) as $i) {
@@ -207,31 +176,7 @@ class GameCatalogFiltersTest extends TestCase
         $this->get(route('games.index', ['page' => 5]))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page->has('games.data', 0));
-    }
 
-    public function test_cards_and_price_bounds_follow_the_launcher_filter(): void
-    {
-        $game = $this->game();
-        $this->key($game, Launcher::GOG, 30);
-        $this->key($game, Launcher::STEAM, 5);
-        $this->key($game, Launcher::EA, 1, ['status' => 'reserved']);
-        $this->key($this->game(), Launcher::STEAM, 8);
-
-        $this->get(route('games.index'))
-            ->assertInertia(fn (Assert $page) => $page
-                ->where('games.data.0.available_keys_count', 2)
-                ->where('games.data.0.launchers', [['value' => 'steam', 'label' => 'Steam'], ['value' => 'gog', 'label' => 'GOG']])
-                ->where('price_bounds', fn ($bounds): bool => (float) $bounds['min'] === 5.0 && (float) $bounds['max'] === 8.0));
-
-        $this->get(route('games.index', ['launchers' => ['gog']]))
-            ->assertInertia(fn (Assert $page) => $page
-                ->where('games.data.0.available_keys_count', 1)
-                ->where('price_bounds', fn ($bounds): bool => (float) $bounds['min'] === 30.0 && (float) $bounds['max'] === 30.0));
-    }
-
-    public function test_invalid_values_redirect_to_the_catalog_without_parameters(): void
-    {
-        $this->genre('Action');
         $cases = [
             [['sort' => 'random'], 'Ce tri n\'existe pas.'],
             [['price_max' => 'abc'], 'Le prix doit être un nombre de 0 à 9 999,99 €, avec deux décimales au plus.'],

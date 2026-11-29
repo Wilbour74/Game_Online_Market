@@ -20,7 +20,7 @@ class ErrorPagesTest extends TestCase
         return '/_test/erreur';
     }
 
-    public function test_forbidden_and_unknown_pages_are_rendered_with_the_error_component(): void
+    public function test_http_errors_are_rendered_with_the_error_component(): void
     {
         $user = User::factory()->create();
 
@@ -35,10 +35,7 @@ class ErrorPagesTest extends TestCase
         $this->actingAs(User::factory()->suspended()->create())
             ->get('/profile/orders/999999')
             ->assertRedirect('/login');
-    }
 
-    public function test_a_get_on_a_post_only_route_is_a_405_and_an_unknown_url_stays_a_404(): void
-    {
         $user = User::factory()->create();
 
         $response = $this->actingAs($user)->get('/cart/items')->assertStatus(405);
@@ -47,27 +44,21 @@ class ErrorPagesTest extends TestCase
         $this->assertStringContainsString('POST', $response->headers->get('Allow'));
 
         $this->actingAs($user)->get('/cette-page-nexiste-pas')->assertNotFound();
-    }
 
-    public function test_a_500_is_rendered_outside_local(): void
-    {
         $response = $this->get($this->route(fn () => throw new RuntimeException('panne')))->assertStatus(500);
 
         $this->assertSame('Error', $this->pageName($response));
         $this->assertSame(500, $this->props($response)['status']);
     }
 
-    public function test_an_expired_page_goes_back_with_a_flash(): void
+    public function test_an_expired_page_goes_back_with_a_flash_and_json_clients_keep_json_errors(): void
     {
         $this->from('/login')
             ->get($this->route(fn () => abort(419)))
             ->assertStatus(303)
             ->assertRedirect('/login')
             ->assertSessionHas('error', 'La page a expiré. Réessaie.');
-    }
 
-    public function test_json_clients_keep_json_errors(): void
-    {
         $this->actingAs(User::factory()->create())
             ->getJson('/seller/games/search')
             ->assertForbidden()

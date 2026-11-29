@@ -27,7 +27,7 @@ class ActivationGuideTest extends TestCase
         $this->withoutVite();
     }
 
-    public function test_the_guide_file_covers_every_launcher_with_three_to_five_steps(): void
+    public function test_the_guides_cover_every_launcher_publicly_and_the_game_page_links_those_on_sale(): void
     {
         $file = json_decode(file_get_contents(base_path('resources/js/utils/activationGuides.json')), true, flags: JSON_THROW_ON_ERROR);
 
@@ -42,10 +42,7 @@ class ActivationGuideTest extends TestCase
 
         $this->assertStringContainsString('Ne partage jamais ta clé ni tes identifiants en dehors de ggdeals', $file['warning']);
         $this->assertStringContainsString('ggdeals et ses vendeurs ne te demanderont jamais ton mot de passe', $file['warning']);
-    }
 
-    public function test_the_public_guide_page_answers_for_each_launcher_and_unknown_ones_are_a_404(): void
-    {
         foreach (Launcher::cases() as $launcher) {
             // Page publique : pas besoin d'être connecté.
             $this->get("/activation/{$launcher->value}")
@@ -56,6 +53,20 @@ class ActivationGuideTest extends TestCase
         }
 
         $this->get('/activation/origin')->assertNotFound();
+
+        $game = Games::factory()->create();
+        GamesKeys::factory()->onLauncher(Launcher::GOG)->create(['game_id' => $game->id]);
+        GamesKeys::factory()->onLauncher(Launcher::EA)->create(['game_id' => $game->id]);
+        // Pas en vente : pas de lien.
+        GamesKeys::factory()->reserved()->onLauncher(Launcher::UBISOFT)->create(['game_id' => $game->id]);
+
+        $this->get(route('games.show', $game))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('game.launchers', [
+                    ['value' => 'gog', 'label' => 'GOG'],
+                    ['value' => 'ea', 'label' => 'EA app'],
+                ]));
     }
 
     public function test_codes_are_given_for_a_paid_order_only_and_never_on_the_public_guide(): void
@@ -80,22 +91,5 @@ class ActivationGuideTest extends TestCase
         }
 
         $this->assertNoKeyCodeIn($this->actingAs($buyer)->get('/activation/gog')->assertOk(), $sold);
-    }
-
-    public function test_the_game_page_gives_one_guide_link_per_launcher_on_sale(): void
-    {
-        $game = Games::factory()->create();
-        GamesKeys::factory()->onLauncher(Launcher::GOG)->create(['game_id' => $game->id]);
-        GamesKeys::factory()->onLauncher(Launcher::EA)->create(['game_id' => $game->id]);
-        // Pas en vente : pas de lien.
-        GamesKeys::factory()->reserved()->onLauncher(Launcher::UBISOFT)->create(['game_id' => $game->id]);
-
-        $this->get(route('games.show', $game))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->where('game.launchers', [
-                    ['value' => 'gog', 'label' => 'GOG'],
-                    ['value' => 'ea', 'label' => 'EA app'],
-                ]));
     }
 }

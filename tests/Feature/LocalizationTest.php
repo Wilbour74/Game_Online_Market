@@ -12,7 +12,7 @@ class LocalizationTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_every_framework_line_is_translated(): void
+    public function test_the_application_is_fully_in_french(): void
     {
         foreach (['auth', 'pagination', 'passwords', 'validation'] as $file) {
             $english = require base_path("vendor/laravel/framework/src/Illuminate/Translation/lang/en/{$file}.php");
@@ -23,10 +23,7 @@ class LocalizationTest extends TestCase
                 array_keys(Arr::dot($french)),
             )), $file);
         }
-    }
 
-    public function test_the_application_speaks_french_by_default(): void
-    {
         $this->assertSame('fr', app()->getLocale());
         $this->assertStringContainsString("env('APP_LOCALE', 'fr')", file_get_contents(config_path('app.php')));
         $this->assertStringContainsString('APP_LOCALE=fr', file_get_contents(base_path('.env.example')));
@@ -34,10 +31,7 @@ class LocalizationTest extends TestCase
 
         $this->post('/login', ['email' => '', 'password' => ''])
             ->assertSessionHasErrors(['email' => 'Le champ adresse e-mail est obligatoire.']);
-    }
 
-    public function test_the_reset_email_is_in_french(): void
-    {
         $mail = (new ResetPassword('jeton'))->toMail(User::factory()->make());
 
         $this->assertSame('Réinitialise ton mot de passe', $mail->subject);

@@ -14,7 +14,7 @@ class TermsPageTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_a_guest_reads_the_terms_with_the_real_settings(): void
+    public function test_the_terms_follow_the_settings_for_guests_and_members(): void
     {
         config([
             'services.service_fee.percent' => 5,
@@ -32,10 +32,7 @@ class TermsPageTest extends TestCase
                 ->where('respond_within_hours', KeyReport::RESPOND_WITHIN_HOURS)
                 ->where('reservation_minutes', 32)
                 ->where('retention_months', SellerProfileService::RETENTION_MONTHS));
-    }
 
-    public function test_the_terms_follow_a_change_of_settings(): void
-    {
         config([
             'services.service_fee.percent' => 7.5,
             'ggdeals.guarantee_days' => 30,
@@ -47,10 +44,7 @@ class TermsPageTest extends TestCase
                 ->where('service_fee_percent', 7.5)
                 ->where('guarantee_days', 30)
                 ->where('reservation_minutes', 15));
-    }
 
-    public function test_a_signed_in_user_reads_them_too(): void
-    {
         $this->actingAs(User::factory()->create())
             ->get('/cgv')
             ->assertOk()

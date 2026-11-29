@@ -16,8 +16,7 @@ use Tests\TestCase;
 
 /**
  * Launcher d'activation d'une clé : saisie vendeur, stock ggdeals et affichage.
- * Le filtre du catalogue est dans GameCatalogFiltersTest, la migration dans
- * LauncherMigrationTest.
+ * Le filtre du catalogue est dans GameCatalogFiltersTest.
  */
 class GameKeyLauncherTest extends TestCase
 {
@@ -46,7 +45,7 @@ class GameKeyLauncherTest extends TestCase
         ];
     }
 
-    public function test_the_launcher_is_required_comes_from_the_closed_list_and_changes_while_available(): void
+    public function test_the_launcher_is_validated_changes_while_available_is_locked_afterwards_and_stock_is_steam(): void
     {
         $seller = User::factory()->seller()->create();
 
@@ -70,11 +69,7 @@ class GameKeyLauncherTest extends TestCase
             ->patch("/seller/keys/{$key->id}", ['launcher' => 'ea', 'price' => 10, 'promotion' => null])
             ->assertSessionHas('success');
         $this->assertSame(Launcher::EA, $key->refresh()->launcher);
-    }
 
-    public function test_the_launcher_of_a_reserved_sold_or_ordered_key_is_locked(): void
-    {
-        $seller = User::factory()->seller()->create();
         $reserved = GamesKeys::factory()->reserved()->forSeller($seller)->create();
         $sold = GamesKeys::factory()->sold()->forSeller($seller)->create();
         $ordered = GamesKeys::factory()->forSeller($seller)->create();
@@ -87,10 +82,7 @@ class GameKeyLauncherTest extends TestCase
 
             $this->assertSame(Launcher::STEAM, $key->refresh()->launcher);
         }
-    }
 
-    public function test_the_ggdeals_stock_is_created_on_steam(): void
-    {
         config(['services.cheapshark.request_delay_ms' => 0]);
         Http::fake([
             'www.cheapshark.com/api/1.0/games*' => Http::response([[

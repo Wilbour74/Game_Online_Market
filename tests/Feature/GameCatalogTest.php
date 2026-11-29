@@ -23,7 +23,7 @@ class GameCatalogTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_orchestration_queues_import_and_then_key_generation(): void
+    public function test_the_refresh_queues_the_import_then_the_key_generation_and_the_import_needs_an_exact_steam_match(): void
     {
         config(['services.rawg.api_key' => 'test-key']);
         Queue::fake();
@@ -43,10 +43,7 @@ class GameCatalogTest extends TestCase
 
         Queue::assertPushed(GenerateGameKeysJob::class, fn (GenerateGameKeysJob $job): bool => $job->gameId === $steamGame->id);
         Queue::assertPushed(GenerateGameKeysJob::class, 1);
-    }
 
-    public function test_import_saves_a_game_only_after_an_exact_steam_match(): void
-    {
         config(['services.steam.search_delay_ms' => 0]);
         Http::fake([
             'store.steampowered.com/api/storesearch/*' => Http::response([
@@ -103,7 +100,7 @@ class GameCatalogTest extends TestCase
         $this->assertSame('50.00', $attached->fresh()->price);
     }
 
-    public function test_catalog_counts_offers_on_sale_and_shows_the_lowest_paid_price(): void
+    public function test_the_catalog_and_the_game_page_show_only_keys_on_sale_and_never_their_codes(): void
     {
         $this->withoutVite();
         $game = Games::factory()->create(['initial_price' => '59.99']);
@@ -127,10 +124,7 @@ class GameCatalogTest extends TestCase
                 ->where('games.data.0.initial_price', '59.99')
                 ->where('games.data.0.available_keys_count', 3)
                 ->where('games.data.0.lowest_key_price', fn ($price): bool => (float) $price === 15.0));
-    }
 
-    public function test_game_details_list_only_keys_currently_on_sale_without_exposing_codes(): void
-    {
         $this->withoutVite();
         $game = Games::factory()->create([
             'name' => 'Example game',

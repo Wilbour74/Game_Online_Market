@@ -55,7 +55,7 @@ class SaleNotificationTest extends TestCase
     {
         app(PaymentCheckoutService::class)->complete(
             $checkout,
-            'pi_sale',
+            'pi_'.$checkout->stripe_session_id,
             (int) round((float) $checkout->total_price * 100),
             'eur',
         );
@@ -67,6 +67,17 @@ class SaleNotificationTest extends TestCase
             ->forSeller($seller)
             ->onLauncher($launcher)
             ->create(['game_id' => Games::factory()->create(['name' => $game])->id, 'price' => 10]);
+    }
+
+    private function notificationFor(User $seller, string $game, int $orderId): DatabaseNotification
+    {
+        $notification = new SaleNotification($orderId, [['game' => $game, 'launcher' => 'Steam', 'price' => 10.0]]);
+        $seller->notifyNow($notification);
+
+        $stored = $seller->notifications()->where('order_id', $orderId)->firstOrFail();
+        $stored->forceFill(['created_at' => now()->addSeconds($orderId)])->save();
+
+        return $stored;
     }
 
     public function test_each_seller_gets_one_notification_that_groups_their_keys(): void
@@ -101,7 +112,7 @@ class SaleNotificationTest extends TestCase
         });
     }
 
-    public function test_a_sale_is_never_notified_twice(): void
+    public function test_a_sale_is_notified_once_and_a_failure_never_cancels_the_payment(): void
     {
         $seller = User::factory()->seller()->create();
         $checkout = $this->checkout([[$this->key($seller, 'Alpha'), 10.0]]);
@@ -113,87 +124,72 @@ class SaleNotificationTest extends TestCase
         $order = $checkout->fresh()->order;
         app(SaleNotifier::class)->notifyOrder($order);
         $this->assertSame(1, $seller->notifications()->count());
+        try {
+            $seller->notifyNow(SaleNotification::forSeller($order, $seller));
+            $this->fail('Le doublon aurait dû être refusé.');
+        } catch (QueryException) {
+            $this->assertSame(1, $seller->notifications()->count());
+        }
 
-        $this->expectException(QueryException::class);
-        $seller->notifyNow(SaleNotification::forSeller($order, $seller));
-    }
-
-    public function test_a_webhook_replay_sends_a_notification_lost_after_the_commit(): void
-    {
-        $seller = User::factory()->seller()->create();
-        $checkout = $this->checkout([[$this->key($seller, 'Alpha'), 10.0]]);
-        $this->complete($checkout);
+        // Un rejeu du webhook renvoie une notification perdue après le commit.
         $seller->notifications()->delete();
-
         $this->mock(StripePaymentService::class, function (MockInterface $mock) use ($checkout): void {
             $mock->shouldReceive('verifyWebhook')->twice()->andReturn([
                 'type' => 'checkout.session.completed',
                 'session' => [
                     'id' => 'cs_sale',
                     'payment_status' => 'paid',
-                    'payment_intent' => 'pi_sale',
+                    'payment_intent' => 'pi_cs_sale',
                     'checkout_id' => (string) $checkout->id,
                     'amount_total' => 1000,
                     'currency' => 'eur',
                 ],
             ]);
         });
-
         $this->post(route('stripe.webhook'), [], ['Stripe-Signature' => 'x'])->assertOk();
         $this->post(route('stripe.webhook'), [], ['Stripe-Signature' => 'x'])->assertOk();
-
         $this->assertSame(1, $seller->notifications()->count());
-    }
 
-    public function test_a_failing_notification_never_cancels_the_payment_or_the_other_sellers(): void
-    {
-        $first = User::factory()->seller()->create();
-        $second = User::factory()->seller()->create();
-        $order = $this->paidOrder([
-            [$this->key($first, 'Alpha'), 10.0],
-            [$this->key($second, 'Beta'), 10.0],
+        // Une notification qui échoue n'annule ni les autres vendeurs ni le paiement.
+        $failing = User::factory()->seller()->create();
+        $working = User::factory()->seller()->create();
+        $paid = $this->paidOrder([
+            [$this->key($failing, 'Beta'), 10.0],
+            [$this->key($working, 'Gamma'), 10.0],
         ]);
-        Event::listen(NotificationSending::class, function (NotificationSending $event) use ($first): void {
-            if ($event->notifiable->is($first)) {
+        Event::listen(NotificationSending::class, function (NotificationSending $event) use ($failing): void {
+            if ($event->notifiable->is($failing)) {
                 throw new \RuntimeException('boom');
             }
         });
+        app(SaleNotifier::class)->notifyOrder($paid);
+        $this->assertSame(0, $failing->notifications()->count());
+        $this->assertSame(1, $working->notifications()->count());
 
-        app(SaleNotifier::class)->notifyOrder($order);
-
-        $this->assertSame(0, $first->notifications()->count());
-        $this->assertSame(1, $second->notifications()->count());
-
-        $seller = User::factory()->seller()->create();
-        $checkout = $this->checkout([[$this->key($seller, 'Gamma'), 10.0]], session: 'cs_boom');
-        $this->mock(SaleNotifier::class, fn (MockInterface $mock) => $mock
-            ->shouldReceive('notifyOrder')->once()->andThrow(new \RuntimeException('boom')));
-
-        $this->complete($checkout);
-
-        $this->assertSame('paid', $checkout->fresh()->status);
-        $this->assertNotNull($checkout->fresh()->order_id);
-    }
-
-    public function test_the_email_is_queued_unless_the_seller_turned_it_off_and_the_database_copy_stays(): void
-    {
+        // L'e-mail part en file, sauf si le vendeur l'a coupé ; la copie en base reste.
         Queue::fake();
-        $seller = User::factory()->seller()->create();
         $muted = User::factory()->seller()->create(['sale_emails_enabled' => false]);
-        $order = $this->paidOrder([
-            [$this->key($seller, 'Alpha'), 10.0],
-            [$this->key($muted, 'Beta'), 10.0],
+        $mail = $this->paidOrder([
+            [$this->key($working, 'Delta'), 10.0],
+            [$this->key($muted, 'Epsilon'), 10.0],
         ]);
-
-        app(SaleNotifier::class)->notifyOrder($order);
-
+        app(SaleNotifier::class)->notifyOrder($mail);
         Queue::assertPushed(SendQueuedNotifications::class, fn (SendQueuedNotifications $job): bool => $job->channels === ['mail']
-            && $job->notifiables->first()->is($seller));
+            && $job->notifiables->first()->is($working));
         Queue::assertNotPushed(SendQueuedNotifications::class, fn (SendQueuedNotifications $job): bool => $job->channels === ['mail']
             && $job->notifiables->first()->is($muted));
+
+        $last = User::factory()->seller()->create();
+        $checkoutBoom = $this->checkout([[$this->key($last, 'Zeta'), 10.0]], session: 'cs_boom');
+        $this->mock(SaleNotifier::class, fn (MockInterface $mock) => $mock
+            ->shouldReceive('notifyOrder')->once()->andThrow(new \RuntimeException('boom')));
+        $this->complete($checkoutBoom);
+
+        $this->assertSame('paid', $checkoutBoom->fresh()->status);
+        $this->assertNotNull($checkoutBoom->fresh()->order_id);
     }
 
-    public function test_the_notification_holds_no_key_code_and_no_buyer_data(): void
+    public function test_the_notification_is_clean_the_bell_is_scoped_and_the_seller_controls_the_emails(): void
     {
         $seller = User::factory()->seller()->create();
         $buyer = User::factory()->create([
@@ -205,22 +201,19 @@ class SaleNotificationTest extends TestCase
         $key = $this->key($seller, 'Alpha');
         $order = $this->paidOrder([[$key, 10.0]], buyer: $buyer);
 
+        // Ni code de clé ni donnée de l'acheteur.
         $notification = SaleNotification::forSeller($order, $seller);
         $mail = $notification->toMail($seller);
         $rendered = (string) $mail->render();
         $payload = json_encode($notification->toDatabase($seller)).serialize($notification).$rendered
             .implode(' ', array_merge($mail->introLines, $mail->outroLines));
-
         foreach ([$key->code, $key->code_hash, 'Camille', 'Acheteuse', 'camille.acheteuse@example.test'] as $secret) {
             $this->assertStringNotContainsString($secret, $payload);
         }
         $this->assertStringContainsString('Alpha', $rendered);
         $this->assertStringContainsString('10,00 €', $rendered);
-    }
 
-    public function test_the_bell_lists_only_the_seller_notifications_and_can_mark_them_read(): void
-    {
-        $seller = User::factory()->seller()->create();
+        // La cloche ne liste que les notifications du vendeur.
         $other = User::factory()->seller()->create();
         $unread = $this->notificationFor($seller, 'Alpha', 1);
         $read = $this->notificationFor($seller, 'Beta', 2);
@@ -235,56 +228,29 @@ class SaleNotificationTest extends TestCase
         $this->assertCount(3, $props['items']);
         $this->assertCount(3, $props['items'][0]['lines']);
         $this->assertSame(2, $props['items'][0]['more']);
-
-        $this->assertNull($this->props($this->actingAs(User::factory()->create())->get('/profile'))['sellerNotifications']);
+        $this->assertNull($this->props($this->actingAs($buyer)->get('/profile'))['sellerNotifications']);
 
         $this->actingAs($seller)->patch(route('seller.notifications.read', $unread->id))
             ->assertRedirect(route('seller.keys.index'));
         $this->assertNotNull($unread->fresh()->read_at);
         $this->actingAs($seller)->patch(route('seller.notifications.read', $theirs->id))->assertNotFound();
-
         $this->actingAs($seller)->post(route('seller.notifications.read-all'))->assertRedirect();
         $this->assertSame(0, $seller->unreadNotifications()->count());
         $this->assertSame(1, $other->unreadNotifications()->count());
+        $this->actingAs($buyer)->post(route('seller.notifications.read-all'))->assertForbidden();
 
-        $this->actingAs(User::factory()->create())->post(route('seller.notifications.read-all'))->assertForbidden();
-    }
-
-    public function test_a_seller_can_turn_sale_emails_off_and_on_but_a_buyer_cannot(): void
-    {
-        $seller = User::factory()->seller()->create();
-
+        // E-mails de vente : le vendeur les coupe et les rétablit, pas l'acheteur.
         $this->actingAs($seller)->patch(route('profile.notifications.update'), ['sale_emails_enabled' => false])
             ->assertRedirect(route('profile.edit'))
             ->assertSessionHas('success');
         $this->assertFalse($seller->fresh()->sale_emails_enabled);
-
         $this->patch(route('profile.notifications.update'), ['sale_emails_enabled' => true]);
         $this->assertTrue($seller->fresh()->sale_emails_enabled);
         $this->patch(route('profile.notifications.update'), [])->assertSessionHasErrors('sale_emails_enabled');
+        $this->actingAs($buyer)->patch(route('profile.notifications.update'), ['sale_emails_enabled' => false])->assertForbidden();
 
-        $this->actingAs(User::factory()->create())->patch(route('profile.notifications.update'), ['sale_emails_enabled' => false])
-            ->assertForbidden();
-    }
-
-    public function test_closing_an_account_removes_its_notifications(): void
-    {
-        $seller = User::factory()->seller()->create();
-        $this->notificationFor($seller, 'Alpha', 1);
-
+        // Fermer le compte supprime ses notifications.
         app(UserAccountService::class)->close($seller);
-
-        $this->assertSame(0, DatabaseNotification::query()->count());
-    }
-
-    private function notificationFor(User $seller, string $game, int $orderId): DatabaseNotification
-    {
-        $notification = new SaleNotification($orderId, [['game' => $game, 'launcher' => 'Steam', 'price' => 10.0]]);
-        $seller->notifyNow($notification);
-
-        $stored = $seller->notifications()->where('order_id', $orderId)->firstOrFail();
-        $stored->forceFill(['created_at' => now()->addSeconds($orderId)])->save();
-
-        return $stored;
+        $this->assertSame(0, DatabaseNotification::query()->where('notifiable_id', $seller->id)->count());
     }
 }

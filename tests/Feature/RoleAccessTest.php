@@ -38,26 +38,18 @@ class RoleAccessTest extends TestCase
         return strtr($path, ['{key}' => (string) $key->id, '{user}' => (string) User::factory()->create()->id]);
     }
 
-    public function test_guests_are_redirected_to_login(): void
+    public function test_guests_buyers_and_sellers_are_kept_out_of_the_restricted_routes(): void
     {
         foreach ([...self::SELLER_ROUTES, ...self::ADMIN_ROUTES, ['get', '/profile'], ['post', '/profile/seller-request']] as [$method, $path]) {
             $this->{$method}($this->url($path))->assertRedirect('/login');
         }
-    }
 
-    public function test_buyers_cannot_reach_seller_or_admin_routes(): void
-    {
         $buyer = User::factory()->create();
-
         foreach ([...self::SELLER_ROUTES, ...self::ADMIN_ROUTES] as [$method, $path]) {
             $this->actingAs($buyer)->{$method}($this->url($path))->assertForbidden();
         }
-    }
 
-    public function test_sellers_cannot_reach_admin_routes_nor_ask_to_become_seller(): void
-    {
         $seller = User::factory()->seller()->create();
-
         foreach (self::ADMIN_ROUTES as [$method, $path]) {
             $this->actingAs($seller)->{$method}($this->url($path))->assertForbidden();
         }

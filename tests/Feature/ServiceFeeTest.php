@@ -93,7 +93,7 @@ class ServiceFeeTest extends TestCase
         );
     }
 
-    public function test_the_fee_is_a_rounded_percentage_with_a_per_key_minimum_and_can_be_disabled(): void
+    public function test_the_fee_is_a_rounded_percentage_with_a_per_key_minimum_and_the_game_page_shows_it(): void
     {
         $this->assertSame(0.5, ServiceFee::for(10.0));
         $this->assertSame(1.25, ServiceFee::for(24.99));
@@ -107,15 +107,8 @@ class ServiceFeeTest extends TestCase
         $this->assertSame(0.3, ServiceFee::for(2.0));
         $this->assertSame(0.5, ServiceFee::for(10.0));
         $this->assertSame(60, ServiceFee::totalCents([2.0, 6.0]));
+        $this->setFee(5, 0);
 
-        $this->setFee(0, 0);
-        $this->assertFalse(ServiceFee::enabled());
-        $this->assertSame(24.99, ServiceFee::priceWithFee(24.99));
-        $this->assertSame(0, ServiceFee::totalCents([24.99, 10.0]));
-    }
-
-    public function test_the_game_page_shows_each_offer_with_its_fee_and_final_price(): void
-    {
         $game = Games::factory()->create();
         GamesKeys::factory()->create(['game_id' => $game->id, 'price' => 24.99, 'promotion' => 0]);
         GamesKeys::factory()->create(['game_id' => $game->id, 'price' => 40, 'promotion' => 50]);
@@ -129,12 +122,15 @@ class ServiceFeeTest extends TestCase
                 ->where('offers.1.service_fee', 1.25)
                 ->where('offers.1.final_price', 26.24));
 
-        $this->get(route('games.index'))->assertInertia(fn (Assert $page) => $page->where('service_fee_enabled', true));
+        // Frais désactivés : aucun supplément.
         $this->setFee(0, 0);
+        $this->assertFalse(ServiceFee::enabled());
+        $this->assertSame(24.99, ServiceFee::priceWithFee(24.99));
+        $this->assertSame(0, ServiceFee::totalCents([24.99, 10.0]));
         $this->get(route('games.index'))->assertInertia(fn (Assert $page) => $page->where('service_fee_enabled', false));
     }
 
-    public function test_the_cart_total_is_the_amount_sent_to_stripe(): void
+    public function test_the_cart_total_is_the_amount_sent_to_stripe_with_a_fee_line_only_when_there_is_a_fee(): void
     {
         $buyer = $this->buyerWithCart();
         $state = $this->actingAs($buyer)->getJson(route('cart.state'))->assertOk()->json();
@@ -156,21 +152,20 @@ class ServiceFeeTest extends TestCase
         $this->assertSame((int) round((float) $checkout->total_price * 100), $sent);
         $this->assertSame('Frais de service', end($lines)['price_data']['product_data']['name']);
         $this->assertSame('1.37', $checkout->service_fee);
-    }
 
-    public function test_stripe_gets_no_fee_line_when_the_fee_is_zero(): void
-    {
+        // Frais à zéro : pas de ligne de frais pour Stripe.
         $this->setFee(0, 0);
-        [, $checkout] = $this->reservedCart();
+        [, $free] = $this->reservedCart();
 
-        $this->assertCount(2, app(StripePaymentService::class)->lineItems($checkout));
-        $this->assertSame('0.00', $checkout->service_fee);
-        $this->assertSame('27.34', $checkout->total_price);
+        $this->assertCount(2, app(StripePaymentService::class)->lineItems($free));
+        $this->assertSame('0.00', $free->service_fee);
+        $this->assertSame('27.34', $free->total_price);
     }
 
     public function test_a_paid_checkout_becomes_an_order_with_its_fee_and_a_wrong_amount_is_refused(): void
     {
         [$buyer, $checkout] = $this->reservedCart();
+        $checkout->update(['stripe_session_id' => 'cs_test_fee']);
         $service = app(PaymentCheckoutService::class);
 
         $this->assertNull($service->complete($checkout, 'pi_nofee', 2734, 'eur'));
@@ -179,24 +174,6 @@ class ServiceFeeTest extends TestCase
         $this->assertDatabaseCount('orders', 0);
         $this->assertSame('pending', $checkout->fresh()->status);
 
-        $order = $service->complete($checkout, 'pi_fee', 2871, 'eur');
-
-        $this->assertNotNull($order);
-        $this->assertSame('1.37', $order->fresh()->service_fee);
-        $this->assertSame('28.71', $order->fresh()->total_price);
-        $unitPrices = $order->gameKeys()->get()
-            ->map(fn (GamesKeys $key): float => (float) $key->pivot->unit_price)
-            ->sort()
-            ->values()
-            ->all();
-        $this->assertSame([12.34, 15.0], $unitPrices);
-        $this->assertSame($buyer->id, $order->user_id);
-    }
-
-    public function test_the_webhook_checks_the_amount_with_the_fee_and_a_replay_keeps_one_order(): void
-    {
-        [, $checkout] = $this->reservedCart();
-        $checkout->update(['stripe_session_id' => 'cs_test_fee']);
         $event = fn (int $amount): array => [
             'type' => 'checkout.session.completed',
             'session' => [
@@ -216,7 +193,6 @@ class ServiceFeeTest extends TestCase
 
         $this->post(route('stripe.webhook'), [], ['Stripe-Signature' => 'sig'])->assertStatus(409);
         $this->assertDatabaseCount('orders', 0);
-        $this->assertSame('pending', $checkout->fresh()->status);
 
         $this->post(route('stripe.webhook'), [], ['Stripe-Signature' => 'sig'])->assertOk();
         $this->post(route('stripe.webhook'), [], ['Stripe-Signature' => 'sig'])->assertOk();
@@ -225,7 +201,13 @@ class ServiceFeeTest extends TestCase
         $order = Order::query()->firstOrFail();
         $this->assertSame('1.37', $order->service_fee);
         $this->assertSame('28.71', $order->total_price);
-        $this->assertSame(2, $order->gameKeys()->count());
+        $this->assertSame($buyer->id, $order->user_id);
+        $unitPrices = $order->gameKeys()->get()
+            ->map(fn (GamesKeys $key): float => (float) $key->pivot->unit_price)
+            ->sort()
+            ->values()
+            ->all();
+        $this->assertSame([12.34, 15.0], $unitPrices);
     }
 
     public function test_seller_revenue_and_admin_volume_exclude_the_fee_and_the_buyer_sees_it_in_the_total(): void

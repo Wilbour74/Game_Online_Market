@@ -30,7 +30,7 @@ class SellerKeyPositionTest extends TestCase
         return $keys;
     }
 
-    public function test_the_position_is_ranked_by_paid_price_among_offers_on_the_same_game_and_launcher(): void
+    public function test_the_position_is_ranked_by_paid_price_oldest_first_and_only_available_keys_get_one(): void
     {
         $seller = User::factory()->seller()->create();
         $game = Games::factory()->create();
@@ -53,36 +53,25 @@ class SellerKeyPositionTest extends TestCase
             ->create(['game_id' => $game->id, 'price' => 3.00]);
 
         $this->assertSame(['position' => 2, 'offers_count' => 4], $this->positions($seller)[$promoted->id]);
-    }
 
-    public function test_ties_go_to_the_oldest_offer(): void
-    {
-        $seller = User::factory()->seller()->create();
-        $game = Games::factory()->create();
-
-        GamesKeys::factory()->create(['game_id' => $game->id, 'price' => 10.00, 'created_at' => now()->subDays(3)]);
-        $mine = GamesKeys::factory()->forSeller($seller)->create(['game_id' => $game->id, 'price' => 10.00, 'created_at' => now()->subDay()]);
-        $newer = GamesKeys::factory()->forSeller($seller)->create(['game_id' => $game->id, 'price' => 10.00, 'created_at' => now()]);
-
-        $positions = $this->positions($seller);
-
-        $this->assertSame(2, $positions[$mine->id]['position']);
-        $this->assertSame(3, $positions[$newer->id]['position']);
-    }
-
-    public function test_only_available_keys_get_a_position(): void
-    {
-        $seller = User::factory()->seller()->create();
-        $game = Games::factory()->create();
-
+        // Seules les clés disponibles et chiffrées ont une position.
         $reserved = GamesKeys::factory()->forSeller($seller)->reserved()->create(['game_id' => $game->id]);
         $sold = GamesKeys::factory()->forSeller($seller)->sold()->create(['game_id' => $game->id]);
         $unpriced = GamesKeys::factory()->forSeller($seller)->create(['game_id' => $game->id, 'price' => null]);
 
         $positions = $this->positions($seller);
-
         foreach ([$reserved, $sold, $unpriced] as $key) {
             $this->assertSame(['position' => null, 'offers_count' => null], $positions[$key->id]);
         }
+
+        // À prix égal, l'offre la plus ancienne passe devant.
+        $tieGame = Games::factory()->create();
+        GamesKeys::factory()->create(['game_id' => $tieGame->id, 'price' => 10.00, 'created_at' => now()->subDays(3)]);
+        $older = GamesKeys::factory()->forSeller($seller)->create(['game_id' => $tieGame->id, 'price' => 10.00, 'created_at' => now()->subDay()]);
+        $newer = GamesKeys::factory()->forSeller($seller)->create(['game_id' => $tieGame->id, 'price' => 10.00, 'created_at' => now()]);
+
+        $positions = $this->positions($seller);
+        $this->assertSame(2, $positions[$older->id]['position']);
+        $this->assertSame(3, $positions[$newer->id]['position']);
     }
 }

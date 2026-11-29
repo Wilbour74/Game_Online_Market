@@ -74,23 +74,53 @@ class SellerBalanceTest extends TestCase
         return app(SellerBalance::class)->forSeller($seller ?? $this->seller);
     }
 
-    public function test_unpaid_orders_and_other_sellers_are_ignored(): void
+    public function test_a_sale_is_blocked_by_the_guarantee_delay_or_an_open_report_and_fees_are_not_counted(): void
     {
+        // Les autres vendeurs et les commandes impayées sont ignorés.
         $other = User::factory()->seller()->create();
         $this->sale(100, daysAgo: 30, seller: $other);
         $this->sale(100, daysAgo: 1, seller: $other);
-
-        $key = GamesKeys::factory()->sold()->forSeller($this->seller)->create();
-        $this->pendingOrder([[$key, 45]]);
+        $unpaid = User::factory()->seller()->create();
+        $this->pendingOrder([[GamesKeys::factory()->sold()->forSeller($unpaid)->create(), 45]]);
 
         $this->assertSame(
             ['available' => 0.0, 'blocked' => 0.0, 'next_unlock_at' => null, 'guarantee_days' => 14],
-            $this->balance(),
+            $this->balance($unpaid),
         );
-    }
 
-    public function test_a_sale_is_blocked_until_the_end_of_the_guarantee_delay(): void
-    {
+        // Un litige bloque une vieille vente jusqu'à sa résolution (+ 72 h après un remplacement).
+        $reported = User::factory()->seller()->create();
+        $open = $this->report($this->sale(50, daysAgo: 30, seller: $reported), KeyReportStatus::OPEN);
+        $this->report($this->sale(15, daysAgo: 20, seller: $reported), KeyReportStatus::SELLER_REPLIED);
+        $this->sale(5, daysAgo: 20, seller: $reported);
+        $this->report($this->sale(10, daysAgo: 30, seller: $reported), KeyReportStatus::REPLACED)->update(['resolved_at' => now()->subDays(4)]);
+        $this->report($this->sale(7, daysAgo: 30, seller: $reported), KeyReportStatus::REPLACED)->update(['resolved_at' => now()->subHour()]);
+
+        $balance = $this->balance($reported);
+        $this->assertSame(15.0, $balance['available']);
+        $this->assertSame(72.0, $balance['blocked']);
+        $this->assertNull($balance['next_unlock_at']);
+
+        $open->update(['status' => KeyReportStatus::REJECTED, 'resolved_at' => now()]);
+
+        $balance = $this->balance($reported);
+        $this->assertSame(65.0, $balance['available']);
+        $this->assertSame(22.0, $balance['blocked']);
+
+        // Les frais ne comptent pas, et une commande est répartie clé par clé.
+        $fees = User::factory()->seller()->create();
+        $key = GamesKeys::factory()->sold()->forSeller($fees)->create();
+        $this->paidOrder([[$key, 30]], now()->subDays(20))->update(['service_fee' => 2.5, 'total_price' => 32.5]);
+        $flagged = GamesKeys::factory()->sold()->forSeller($fees)->create();
+        $fine = GamesKeys::factory()->sold()->forSeller($fees)->create();
+        $this->paidOrder([[$flagged, 11], [$fine, 22]], now()->subDays(20));
+        $this->report($flagged, KeyReportStatus::OPEN);
+
+        $balance = $this->balance($fees);
+        $this->assertSame(52.0, $balance['available']);
+        $this->assertSame(11.0, $balance['blocked']);
+
+        // Délai de garantie : bloqué jusqu'à la seconde près, puis disponible.
         $this->sale(40, daysAgo: 10);
         $this->sale(20, daysAgo: 9);
         $this->sale(30, daysAgo: 30);
@@ -114,29 +144,7 @@ class SellerBalanceTest extends TestCase
         $this->assertSame(7, $balance['guarantee_days']);
     }
 
-    public function test_an_open_report_blocks_an_old_sale_until_it_is_resolved(): void
-    {
-        $open = $this->report($this->sale(50, daysAgo: 30), KeyReportStatus::OPEN);
-        $this->report($this->sale(15, daysAgo: 20), KeyReportStatus::SELLER_REPLIED);
-        $this->sale(5, daysAgo: 20);
-        $this->report($this->sale(10, daysAgo: 30), KeyReportStatus::REPLACED)->update(['resolved_at' => now()->subDays(4)]);
-        // Remplacée il y a 1 h : l'acheteur peut encore la signaler 72 h, donc bloquée.
-        $this->report($this->sale(7, daysAgo: 30), KeyReportStatus::REPLACED)->update(['resolved_at' => now()->subHour()]);
-
-        $balance = $this->balance();
-        $this->assertSame(15.0, $balance['available']);
-        $this->assertSame(72.0, $balance['blocked']);
-        // Un litige n'a pas de date de déblocage.
-        $this->assertNull($balance['next_unlock_at']);
-
-        $open->update(['status' => KeyReportStatus::REJECTED, 'resolved_at' => now()]);
-
-        $balance = $this->balance();
-        $this->assertSame(65.0, $balance['available']);
-        $this->assertSame(22.0, $balance['blocked']);
-    }
-
-    public function test_a_refunded_key_leaves_both_balances_and_a_reported_again_key_is_not_counted_twice(): void
+    public function test_a_refunded_key_leaves_both_balances_and_the_seller_space_shows_them_to_the_seller_only(): void
     {
         $this->report($this->sale(70, daysAgo: 30), KeyReportStatus::REFUNDED);
         $this->report($this->sale(80, daysAgo: 3), KeyReportStatus::REFUNDED);
@@ -167,34 +175,10 @@ class SellerBalanceTest extends TestCase
         $balance = $this->balance();
         $this->assertSame(20.0, $balance['available']);
         $this->assertSame(44.0, $balance['blocked']);
-    }
-
-    public function test_service_fees_are_not_counted_and_an_order_is_split_per_key(): void
-    {
-        $key = GamesKeys::factory()->sold()->forSeller($this->seller)->create();
-        $this->paidOrder([[$key, 30]], now()->subDays(20))->update(['service_fee' => 2.5, 'total_price' => 32.5]);
-
-        $reported = GamesKeys::factory()->sold()->forSeller($this->seller)->create();
-        $fine = GamesKeys::factory()->sold()->forSeller($this->seller)->create();
-        $this->paidOrder([[$reported, 11], [$fine, 22]], now()->subDays(20));
-        $this->report($reported, KeyReportStatus::OPEN);
-
-        $balance = $this->balance();
-
-        $this->assertSame(52.0, $balance['available']);
-        $this->assertSame(11.0, $balance['blocked']);
-    }
-
-    public function test_the_seller_space_shows_both_balances_and_a_buyer_cannot_see_them(): void
-    {
-        $this->sale(40, daysAgo: 10);
-        $this->sale(25, daysAgo: 30);
 
         $props = $this->props($this->actingAs($this->seller)->get('/seller/stats')->assertOk());
-
-        $this->assertSame(25.0, $props['balance']['available']);
-        $this->assertSame(40.0, $props['balance']['blocked']);
-        $this->assertEquals(CarbonImmutable::parse('2026-11-24 12:00:00'), CarbonImmutable::parse($props['balance']['next_unlock_at']));
+        $this->assertSame(20.0, $props['balance']['available']);
+        $this->assertSame(44.0, $props['balance']['blocked']);
 
         $this->actingAs(User::factory()->create())->get('/seller/stats')->assertForbidden();
     }

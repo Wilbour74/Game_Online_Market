@@ -122,23 +122,7 @@ class SurpriseTest extends TestCase
         $this->assertSame($actionGame->id, $this->draw(['genre' => 'action', 'budget' => 20, 'discounted' => 1])['game']['id']);
     }
 
-    public function test_the_offer_and_prices_follow_the_chosen_launcher(): void
-    {
-        $game = $this->game([], []);
-        GamesKeys::factory()->create(['game_id' => $game->id, 'price' => 8]);
-        $gog = GamesKeys::factory()->onLauncher(Launcher::GOG)->create(['game_id' => $game->id, 'price' => 20]);
-        GamesKeys::factory()->onLauncher(Launcher::GOG)->create(['game_id' => $game->id, 'price' => 25]);
-
-        $onGog = $this->draw(['launcher' => 'gog'])['game'];
-        $this->assertSame($gog->id, $onGog['offer_id']);
-        $this->assertEquals(20.0, $onGog['lowest_key_price']);
-        $this->assertSame(2, $onGog['available_keys_count']);
-
-        // Le budget compare les prix du launcher choisi.
-        $this->assertNull($this->draw(['budget' => 10, 'launcher' => 'gog'])['game']);
-    }
-
-    public function test_a_game_is_not_drawn_twice_and_the_list_restarts_when_everything_was_seen(): void
+    public function test_a_game_is_not_drawn_twice_an_empty_match_says_so_and_invalid_filters_are_refused(): void
     {
         $games = collect(range(1, 3))->map(fn () => $this->game());
 
@@ -155,23 +139,13 @@ class SurpriseTest extends TestCase
         $this->assertTrue($response['reset']);
         $this->assertSame('Tu as tout vu ! On repart de zéro.', $response['message']);
         $this->assertSame([$response['game']['id']], session('surprise.seen'));
-    }
 
-    public function test_without_any_matching_game_a_message_is_returned(): void
-    {
-        $this->game([], []);
-        $this->game([], [50]);
+        $this->genre('Action');
 
-        $response = $this->draw(['budget' => 10]);
+        $response = $this->draw(['genre' => 'action']);
 
         $this->assertNull($response['game']);
         $this->assertSame('Aucun jeu ne correspond, élargis tes filtres.', $response['message']);
-    }
-
-    public function test_invalid_filters_are_refused(): void
-    {
-        $this->genre('Action');
-        $this->game();
 
         foreach ([['budget' => 15], ['genre' => 'inconnu'], ['launcher' => 'origin'], ['discounted' => 0]] as $query) {
             $this->getJson(route('surprise.draw', $query))

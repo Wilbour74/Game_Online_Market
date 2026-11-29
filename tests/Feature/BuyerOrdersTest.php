@@ -15,7 +15,7 @@ class BuyerOrdersTest extends TestCase
 {
     use BuildsSales, RefreshDatabase;
 
-    public function test_a_buyer_lists_only_their_own_orders_newest_first_and_can_filter_them(): void
+    public function test_a_buyer_lists_only_their_own_orders_newest_first_and_an_order_is_private(): void
     {
         $buyer = User::factory()->create();
         $old = $this->paidOrder([[GamesKeys::factory()->sold()->create(), 12.5]], now()->subDays(3), $buyer);
@@ -35,17 +35,12 @@ class BuyerOrdersTest extends TestCase
         $this->actingAs($buyer)->get('/profile/orders?status=shipped')
             ->assertRedirect('/profile/orders')
             ->assertSessionHas('error');
-    }
-
-    public function test_an_order_is_private_to_its_buyer(): void
-    {
-        $other = $this->paidOrder([[GamesKeys::factory()->sold()->create(), 5]]);
 
         $this->actingAs(User::factory()->create())->get("/profile/orders/{$other->id}")->assertForbidden();
         $this->actingAs(User::factory()->admin()->create())->get("/profile/orders/{$other->id}")->assertForbidden();
     }
 
-    public function test_the_code_is_visible_on_a_paid_order_with_the_seller_pseudo(): void
+    public function test_the_code_is_visible_on_a_paid_order_with_the_seller_pseudo_and_hidden_until_paid_or_after_a_refund(): void
     {
         $buyer = User::factory()->create();
         $seller = User::factory()->seller()->create(['name' => 'Vera Vendeuse']);
@@ -72,11 +67,8 @@ class BuyerOrdersTest extends TestCase
         $admin = User::factory()->admin()->create();
         $own = $this->paidOrder([[GamesKeys::factory()->sold()->create(), 5]], now(), $admin);
         $this->assertNotNull($this->props($this->actingAs($admin)->get("/profile/orders/{$own->id}"))['order']['lines'][0]['code']);
-    }
 
-    public function test_the_code_is_hidden_until_paid_and_after_a_refund(): void
-    {
-        $buyer = User::factory()->create();
+        // Caché tant que la commande n'est pas payée.
         $reserved = GamesKeys::factory()->reserved()->create();
         $pending = $this->pendingOrder([[$reserved, 15]], $buyer);
 
@@ -84,17 +76,18 @@ class BuyerOrdersTest extends TestCase
         $this->assertNull($this->props($response)['order']['lines'][0]['code']);
         $this->assertStringNotContainsString($reserved->code, $response->getContent());
 
+        // Et après un remboursement.
         $refunded = GamesKeys::factory()->sold()->create();
         $kept = GamesKeys::factory()->sold()->create();
-        $order = $this->paidOrder([[$refunded, 10], [$kept, 5]], now(), $buyer);
+        $mixed = $this->paidOrder([[$refunded, 10], [$kept, 5]], now(), $buyer);
         KeyReport::factory()->withStatus(KeyReportStatus::REFUNDED)->create([
-            'order_id' => $order->id,
+            'order_id' => $mixed->id,
             'game_key_id' => $refunded->id,
             'buyer_id' => $buyer->id,
             'seller_id' => $refunded->user_id,
         ]);
 
-        $payload = $this->props($this->actingAs($buyer)->get("/profile/orders/{$order->id}"))['order'];
+        $payload = $this->props($this->actingAs($buyer)->get("/profile/orders/{$mixed->id}"))['order'];
         $lines = collect($payload['lines'])->keyBy('game_key_id');
 
         $this->assertNull($lines[$refunded->id]['code']);

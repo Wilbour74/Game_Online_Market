@@ -98,7 +98,7 @@ class SentryPipelineTest extends TestCase
         ));
     }
 
-    public function test_a_real_sql_failure_sends_neither_the_code_nor_its_hash(): void
+    public function test_a_real_sql_failure_and_a_duplicate_entry_send_neither_the_code_nor_its_hash(): void
     {
         $this->options = $this->bindSdk([
             'before_send' => config('sentry.before_send'),
@@ -114,10 +114,9 @@ class SentryPipelineTest extends TestCase
         $this->assertStringNotContainsString('"vars"', $payload);
         // Le SQL garde ses placeholders pour le diagnostic.
         $this->assertStringContainsString('insert into', $payload);
-    }
 
-    public function test_a_duplicate_entry_message_loses_its_value(): void
-    {
+        // Un doublon : le message d'erreur perd sa valeur.
+        $this->events = [];
         $this->options = $this->bindSdk(['before_send' => config('sentry.before_send')]);
         $hash = GamesKeys::hashCode(self::CODE);
         $previous = new \PDOException("SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry '{$hash}' for key 'game_key.game_key_code_hash_unique'");

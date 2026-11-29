@@ -145,6 +145,10 @@ const pay = () => {
                 <p v-if="!form.accepted" id="pay-disabled-reason" class="mt-2 text-sm text-slate-400">
                     Coche la case ci-dessus pour activer le paiement.
                 </p>
+                <p class="mt-2 text-sm text-slate-400">
+                    En payant, tu acceptes les
+                    <Link :href="route('terms')" class="gg-link">conditions générales de vente</Link>.
+                </p>
             </form>
             <p v-if="form.errors.message" role="alert" class="mt-3 text-sm text-red-300">
                 {{ form.errors.message }}

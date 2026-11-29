@@ -30,7 +30,7 @@ class DisputeController extends Controller
         $view = $request->query('vue') === 'traites' ? 'traites' : 'a-traiter';
 
         $query = KeyReport::query()
-            ->with(['gameKey.game', 'seller', 'messages'])
+            ->with(['gameKey.game', 'seller.sellerProfile', 'messages'])
             ->when(
                 $view === 'traites',
                 fn (Builder $reports) => $reports->resolved()->orderByDesc('resolved_at'),

@@ -25,7 +25,7 @@ class DisputeController extends Controller
     {
         $query = KeyReport::query()
             ->where('seller_id', $request->user()->id)
-            ->with(['gameKey.game', 'seller', 'messages'])
+            ->with(['gameKey.game', 'seller.sellerProfile', 'messages'])
             // À répondre d'abord, par échéance ; puis en arbitrage ; puis les litiges traités.
             ->orderByRaw("CASE status WHEN 'open' THEN 0 WHEN 'seller_replied' THEN 1 ELSE 2 END")
             ->orderBy('respond_before')

@@ -686,6 +686,18 @@ class DisputeTest extends TestCase
         $this->actingAs($report->buyer)->post("/admin/disputes/{$report->id}/refund")->assertForbidden();
     }
 
+    public function test_the_dispute_card_shows_the_seller_pseudo_not_the_account_name(): void
+    {
+        $seller = User::factory()->seller()->create(['name' => 'Camille Durand']);
+        $seller->sellerProfile->update(['pseudo' => 'CamKeys']);
+        $this->dispute($seller, ['status' => KeyReportStatus::SELLER_REPLIED]);
+
+        $response = $this->actingAs(User::factory()->admin()->create())->get('/admin/disputes')
+            ->assertInertia(fn (Assert $page) => $page->where('disputes.data.0.seller_name', 'CamKeys'));
+
+        $this->assertStringNotContainsString('Durand', $response->getContent());
+    }
+
     public function test_the_seller_never_sees_the_stripe_refund_id(): void
     {
         $seller = $this->seller();

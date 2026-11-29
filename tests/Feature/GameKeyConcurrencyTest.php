@@ -105,7 +105,7 @@ class GameKeyConcurrencyTest extends TestCase
             ->from('/profile')
             ->delete('/profile', ['password' => 'password'])
             ->assertRedirect('/profile')
-            ->assertSessionHas('error', 'Une vente est en cours sur votre compte. Réessayez dans un instant.');
+            ->assertSessionHas('error', 'Une vente est en cours sur ton compte. Réessaie dans un instant.');
 
         $this->assertAuthenticatedAs($seller);
         $this->assertModelExists($key);

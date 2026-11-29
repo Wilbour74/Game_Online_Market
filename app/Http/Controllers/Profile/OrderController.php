@@ -118,7 +118,7 @@ class OrderController extends Controller
             ->groupBy('user_id')
             ->map(fn ($keys, int $sellerId): array => [
                 'seller_id' => $sellerId,
-                'seller_name' => $keys->first()->user->name,
+                'seller_name' => $keys->first()->user->sellerPublicName(),
                 'games' => $keys->map(fn (GamesKeys $key): string => $key->game->name)->unique()->values()->all(),
                 'state' => $state,
                 'opens_at' => $window['opens_at']->toIso8601String(),

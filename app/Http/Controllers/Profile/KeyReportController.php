@@ -29,7 +29,7 @@ class KeyReportController extends Controller
     {
         $query = KeyReport::query()
             ->whereBelongsTo($request->user(), 'buyer')
-            ->with(['gameKey.game', 'seller'])
+            ->with(['gameKey.game', 'seller.sellerProfile'])
             ->latest()
             ->orderByDesc('id');
 
@@ -38,7 +38,7 @@ class KeyReportController extends Controller
                 'id' => $report->id,
                 'game_name' => $report->gameKey->game->name,
                 'game_image' => $report->gameKey->game->image,
-                'seller_name' => $report->seller->name ?? 'ggdeals',
+                'seller_name' => $report->seller?->sellerPublicName() ?? 'ggdeals',
                 'reason_label' => $report->reason->label(),
                 'status' => $report->status->value,
                 'created_at' => $report->created_at?->toIso8601String(),
@@ -68,7 +68,7 @@ class KeyReportController extends Controller
                 ->with('error', $this->refusalMessage($reports, $order));
         }
 
-        $gameKey->load('game');
+        $gameKey->load(['game', 'user.sellerProfile']);
 
         return Inertia::render('Profile/Reports/Create', [
             'order' => ['id' => $order->id, 'url' => route('profile.orders.show', $order)],
@@ -77,7 +77,7 @@ class KeyReportController extends Controller
                 'game_image' => $gameKey->game->image,
                 'launcher' => $gameKey->launcher->value,
                 'launcher_label' => $gameKey->launcher->label(),
-                'seller_name' => $gameKey->user->name ?? 'ggdeals',
+                'seller_name' => $gameKey->user?->sellerPublicName() ?? 'ggdeals',
             ],
             'reasons' => KeyReportReason::options(),
             'limits' => [
@@ -117,7 +117,7 @@ class KeyReportController extends Controller
     {
         Gate::authorize('view', $report);
 
-        $report->load(['gameKey.game', 'seller', 'messages.author']);
+        $report->load(['gameKey.game', 'seller.sellerProfile', 'messages.author']);
 
         $history = $report->messages
             ->map(fn (KeyReportMessage $message): array => [
@@ -142,7 +142,7 @@ class KeyReportController extends Controller
                 'game_name' => $report->gameKey->game->name,
                 'game_image' => $report->gameKey->game->image,
                 'launcher_label' => $report->gameKey->launcher->label(),
-                'seller_name' => $report->seller->name ?? 'ggdeals',
+                'seller_name' => $report->seller?->sellerPublicName() ?? 'ggdeals',
                 'reason_label' => $report->reason->label(),
                 'status' => $report->status->value,
                 'status_label' => $report->status->label(),

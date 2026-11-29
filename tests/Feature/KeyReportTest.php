@@ -483,7 +483,7 @@ class KeyReportTest extends TestCase
                 ->where('report.status', 'open')
                 ->where('report.status_label', 'Ouvert')
                 ->where('report.is_resolved', false)
-                ->where('report.seller_name', $seller->name)
+                ->where('report.seller_name', $seller->sellerPublicName())
                 ->where('report.screenshot_url', url("/reports/{$report->id}/screenshot"))
                 ->has('report.history', 2)
                 ->where('report.history.0.role', 'buyer')

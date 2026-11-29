@@ -89,7 +89,7 @@ const loading = ref(false);
                     <StatTile
                         label="Solde disponible"
                         :value="formatCurrency(balance.available)"
-                        :hint="`Ventes de plus de ${balance.guarantee_days} jours, sans litige`"
+                        :hint="`Ventes de ${balance.guarantee_days} jours ou plus, sans litige`"
                     />
                     <StatTile
                         label="Bloqué (délai de garantie)"

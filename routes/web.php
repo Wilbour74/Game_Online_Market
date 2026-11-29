@@ -27,6 +27,8 @@ use App\Http\Controllers\TermsController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
+use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 Route::get('/', function () {
     return Inertia::render('Welcome', [
@@ -138,4 +140,20 @@ Route::post('/stripe/webhook', [PaymentController::class, 'webhook'])->name('str
 require __DIR__.'/auth.php';
 
 // Passe par le groupe web pour que la page 404 connaisse la session et l'utilisateur.
-Route::fallback(fn () => abort(404));
+Route::fallback(function (Request $request) {
+    // Le chemin existe pour d'autres méthodes : 405 avec l'en-tête Allow, sinon 404.
+    $allowed = [];
+
+    foreach (['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as $method) {
+        try {
+            Route::getRoutes()->match(Request::create($request->getPathInfo(), $method));
+            $allowed[] = $method;
+        } catch (NotFoundHttpException|MethodNotAllowedHttpException) {
+        }
+    }
+
+    // Le fallback ne répond qu'en GET/HEAD : il ne compte pas comme une méthode permise.
+    $allowed = array_values(array_diff($allowed, ['GET']));
+
+    throw $allowed === [] ? new NotFoundHttpException : new MethodNotAllowedHttpException($allowed);
+});

@@ -37,6 +37,18 @@ class ErrorPagesTest extends TestCase
             ->assertRedirect('/login');
     }
 
+    public function test_a_get_on_a_post_only_route_is_a_405_and_an_unknown_url_stays_a_404(): void
+    {
+        $user = User::factory()->create();
+
+        $response = $this->actingAs($user)->get('/cart/items')->assertStatus(405);
+        $this->assertSame('Error', $this->pageName($response));
+        $this->assertSame(405, $this->props($response)['status']);
+        $this->assertStringContainsString('POST', $response->headers->get('Allow'));
+
+        $this->actingAs($user)->get('/cette-page-nexiste-pas')->assertNotFound();
+    }
+
     public function test_a_500_is_rendered_outside_local(): void
     {
         $response = $this->get($this->route(fn () => throw new RuntimeException('panne')))->assertStatus(500);

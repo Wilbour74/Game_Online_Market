@@ -127,6 +127,15 @@ class SellerProfile extends Model
         return $this->isProfessional() ? $this->company_name : $this->pseudo;
     }
 
+    /**
+     * Ancre publique de l'encart « Qui vend ? » : un condensé, jamais l'id
+     * séquentiel du profil.
+     */
+    public function publicRef(): string
+    {
+        return substr(hash_hmac('sha256', (string) $this->id, (string) config('app.key')), 0, 12);
+    }
+
     /** `FR76 •••• •••• 1234` : seuls le pays, la clé et les 4 derniers caractères restent visibles. */
     public function maskedIban(): ?string
     {

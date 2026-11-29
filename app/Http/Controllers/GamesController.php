@@ -75,7 +75,7 @@ class GamesController extends Controller
             // Colonnes publiques seulement : ni identité, ni IBAN, ni téléphone.
             ->with([
                 'user:id,role,anonymized_at',
-                'user.sellerProfile:id,user_id,type,pseudo,company_name,siren,contact_email,address_line,postal_code,city',
+                'user.sellerProfile:id,user_id,type,firstname,lastname,birth_date,pseudo,company_name,siren,contact_email,address_line,postal_code,city,phone,identity_document_path,iban,commitments_accepted_at',
             ])
             ->get(['id', 'game_id', 'user_id', 'launcher', 'price', 'promotion']);
 
@@ -115,7 +115,7 @@ class GamesController extends Controller
                 'launcher_label' => $key->launcher->label(),
                 'seller_type' => $this->sellerType($key),
                 // Renvoie à l'encart « Qui vend ? » d'un vendeur pro.
-                'seller_ref' => $key->user?->sellerProfile?->isProfessional() ? $key->user->sellerProfile->id : null,
+                'seller_ref' => $this->showsSellerBox($key->user?->sellerProfile) ? $key->user->sellerProfile->publicRef() : null,
                 'price' => (float) $key->price,
                 'promotion' => $promotion,
                 'paid_price' => $paidPrice,
@@ -161,6 +161,12 @@ class GamesController extends Controller
      * « Particulier » ou « Vendeur pro » : jamais l'identité. Un vendeur sans
      * profil (inscrit avant la vérification) est présenté comme un particulier.
      */
+    /** Un brouillon ou un pro non validé n'a pas d'encart : il serait vide ou faux. */
+    private function showsSellerBox(?SellerProfile $profile): bool
+    {
+        return $profile !== null && $profile->isProfessional() && $profile->isComplete();
+    }
+
     private function sellerType(GamesKeys $key): string
     {
         if ($key->user === null) {
@@ -180,10 +186,10 @@ class GamesController extends Controller
     private function professionalSellers($profiles): array
     {
         return $profiles
-            ->filter(fn (SellerProfile $profile): bool => $profile->isProfessional())
+            ->filter(fn (SellerProfile $profile): bool => $this->showsSellerBox($profile))
             ->unique('id')
             ->map(fn (SellerProfile $profile): array => [
-                'ref' => $profile->id,
+                'ref' => $profile->publicRef(),
                 'company_name' => $profile->company_name,
                 'address' => "{$profile->address_line}, {$profile->postal_code} {$profile->city}",
                 'siren' => $profile->siren,

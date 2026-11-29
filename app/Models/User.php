@@ -75,7 +75,7 @@ class User extends Authenticatable
             return self::ANONYMIZED_NAME;
         }
 
-        return $this->sellerProfile?->publicName() ?? "Vendeur n° {$this->id}";
+        return $this->sellerProfile?->publicName() ?? 'Vendeur';
     }
 
     /**

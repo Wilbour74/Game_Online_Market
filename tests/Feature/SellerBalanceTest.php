@@ -221,6 +221,33 @@ class SellerBalanceTest extends TestCase
         $this->assertSame(11.0, $balance['blocked']);
     }
 
+    public function test_a_replaced_then_refunded_key_leaves_the_balances_without_doubling(): void
+    {
+        $refunded = $this->sale(70, daysAgo: 30);
+        $this->report($refunded, KeyReportStatus::REPLACED);
+        $refunded->code = 'REPL-ACE-0001';
+        $refunded->save();
+        $this->report($refunded, KeyReportStatus::REFUNDED);
+
+        // Remplacée, puis re-signalée et encore ouverte : bloquée, comptée une seule fois.
+        $reopened = $this->sale(40, daysAgo: 30);
+        $this->report($reopened, KeyReportStatus::REPLACED);
+        $reopened->code = 'REPL-ACE-0002';
+        $reopened->save();
+        $this->report($reopened, KeyReportStatus::OPEN);
+
+        // Remplacée une seule fois : retombe dans le disponible, comptée une seule fois.
+        $replaced = $this->sale(9, daysAgo: 30);
+        $this->report($replaced, KeyReportStatus::REPLACED);
+
+        $this->assertSame(2, KeyReport::query()->where('game_key_id', $refunded->id)->count());
+
+        $balance = $this->balance();
+
+        $this->assertSame(9.0, $balance['available']);
+        $this->assertSame(40.0, $balance['blocked']);
+    }
+
     public function test_the_balance_is_computed_in_a_single_query(): void
     {
         foreach (range(1, 5) as $step) {

@@ -84,6 +84,10 @@ Route::middleware('auth')->group(function () {
     });
 
     Route::middleware('role:admin')->prefix('admin')->name('admin.')->group(function () {
+        // Un invité part vers /login (groupe `auth`), un non-admin reçoit 403.
+        Route::get('/users/{user}/identity-document', IdentityDocumentController::class)
+            ->whereNumber('user')
+            ->name('users.identity-document');
         Route::get('/', DashboardController::class)->name('dashboard');
         Route::get('/users', [AdminUserController::class, 'index'])->name('users.index');
         Route::patch('/users/{user}/role', [AdminUserController::class, 'updateRole'])->name('users.role');
@@ -99,11 +103,6 @@ Route::middleware('auth')->group(function () {
         Route::post('/disputes/{report}/request-replacement', [AdminDisputeController::class, 'requestReplacement'])->name('disputes.request-replacement');
     });
 });
-
-// Hors du groupe `auth` : un invité reçoit 403, comme un acheteur.
-Route::get('/admin/users/{user}/identity-document', IdentityDocumentController::class)
-    ->whereNumber('user')
-    ->name('admin.users.identity-document');
 
 Route::get('/garantie', GuaranteeController::class)->name('warranty');
 Route::get('/activation/{launcher}', [ActivationController::class, 'show'])->name('activation.show');

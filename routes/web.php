@@ -7,7 +7,9 @@ use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\UserController as AdminUserController;
 use App\Http\Controllers\CartController;
 use App\Http\Controllers\GamesController;
+use App\Http\Controllers\GuaranteeController;
 use App\Http\Controllers\PaymentController;
+use App\Http\Controllers\Profile\KeyReportController;
 use App\Http\Controllers\Profile\OrderController as ProfileOrderController;
 use App\Http\Controllers\Profile\SellerRatingController;
 use App\Http\Controllers\Profile\SellerRequestController;
@@ -47,6 +49,16 @@ Route::middleware('auth')->group(function () {
     Route::put('/profile/orders/{order}/ratings/{seller}', [SellerRatingController::class, 'update'])
         ->whereNumber('seller')
         ->name('profile.orders.ratings.update');
+    Route::get('/profile/orders/{order}/keys/{gameKey}/report', [KeyReportController::class, 'create'])
+        ->whereNumber('gameKey')
+        ->name('profile.orders.keys.report.create');
+    Route::post('/profile/orders/{order}/keys/{gameKey}/report', [KeyReportController::class, 'store'])
+        ->whereNumber('gameKey')
+        ->name('profile.orders.keys.report.store');
+    Route::get('/profile/reports', [KeyReportController::class, 'index'])->name('profile.reports.index');
+    Route::get('/profile/reports/{report}', [KeyReportController::class, 'show'])->name('profile.reports.show');
+    // Capture : l'acheteur, le vendeur concerné et un admin (policy), jamais le disque public.
+    Route::get('/reports/{report}/screenshot', [KeyReportController::class, 'screenshot'])->name('reports.screenshot');
 
     Route::middleware('role:seller')->prefix('seller')->name('seller.')->group(function () {
         Route::get('/keys', [SellerKeyController::class, 'index'])->name('keys.index');
@@ -72,6 +84,7 @@ Route::middleware('auth')->group(function () {
     });
 });
 
+Route::get('/garantie', GuaranteeController::class)->name('warranty');
 Route::get('/activation/{launcher}', [ActivationController::class, 'show'])->name('activation.show');
 
 Route::get('/games', [GamesController::class, 'index'])->name('games.index');

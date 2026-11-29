@@ -37,6 +37,11 @@ const sections = [
                 name: 'profile.orders.index',
                 match: 'profile.orders.*',
             },
+            {
+                label: 'Mes signalements',
+                name: 'profile.reports.index',
+                match: 'profile.reports.*',
+            },
         ],
     },
     {

@@ -3,12 +3,14 @@
 namespace Tests\Feature;
 
 use App\Enums\GameKeyStatus;
+use App\Enums\KeyReportStatus;
 use App\Enums\Launcher;
 use App\Enums\SellerStatus;
 use App\Enums\StatusEnum;
 use App\Enums\UserRole;
 use App\Models\Games;
 use App\Models\GamesKeys;
+use App\Models\KeyReport;
 use App\Models\Order;
 use App\Models\SellerRating;
 use App\Models\User;
@@ -17,6 +19,7 @@ use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Tests\Support\BuildsSales;
 use Tests\Support\FakesSeedApis;
 use Tests\TestCase;
@@ -32,6 +35,7 @@ class DemoDataSeederTest extends TestCase
     {
         parent::setUp();
 
+        Storage::fake(KeyReport::DISK);
         $this->fakeSeedApis();
         $this->seed(DatabaseSeeder::class);
     }
@@ -104,6 +108,41 @@ class DemoDataSeederTest extends TestCase
         // Il reste des commandes récentes à noter pour la démonstration.
         $this->assertTrue(Order::query()->whereBelongsTo($this->user('acheteur'))->where('status', StatusEnum::PAID)
             ->where('paid_at', '>=', now()->subDays(7))->whereDoesntHave('ratings')->exists());
+    }
+
+    public function test_the_buyer_has_one_open_and_one_resolved_key_report_within_the_guarantee(): void
+    {
+        $buyer = $this->user('acheteur');
+        $reports = KeyReport::query()->with('order')->get();
+
+        $this->assertCount(2, $reports);
+        $this->assertTrue($reports->every(fn (KeyReport $report): bool => $report->buyer_id === $buyer->id
+            && $report->order->user_id === $buyer->id
+            && $report->order->isPaid()
+            && $report->order->paid_at->gte(now()->subDays(14))));
+
+        $open = $reports->sole(fn (KeyReport $report): bool => ! $report->status->isResolved());
+        $resolved = $reports->sole(fn (KeyReport $report): bool => $report->status->isResolved());
+
+        $this->assertSame(KeyReportStatus::OPEN, $open->status);
+        $this->assertSame($this->user('vendeur')->id, $open->seller_id);
+        $this->assertTrue($open->respond_before->equalTo($open->created_at->addHours(72)));
+        $this->assertNull($resolved->seller_id);
+        $this->assertSame(KeyReportStatus::REJECTED, $resolved->status);
+        $this->assertNotNull($resolved->resolved_at);
+        $this->assertSame(1, $resolved->messages()->count());
+
+        // L'acheteur les retrouve dans « Mes signalements », et la capture n'est lisible que par les bonnes personnes.
+        $this->actingAs($buyer)->get('/profile/reports')->assertOk()
+            ->assertInertia(fn ($page) => $page->has('reports.data', 2));
+        $this->actingAs($buyer)->get("/profile/reports/{$open->id}")->assertOk();
+
+        if ($open->screenshot_path !== null) {
+            Storage::disk(KeyReport::DISK)->assertExists($open->screenshot_path);
+            $this->actingAs($buyer)->get("/reports/{$open->id}/screenshot")->assertOk();
+            $this->actingAs($this->user('vendeur'))->get("/reports/{$open->id}/screenshot")->assertOk();
+            $this->actingAs($this->user('client'))->get("/reports/{$open->id}/screenshot")->assertForbidden();
+        }
     }
 
     public function test_the_catalogue_comes_from_rawg_only(): void

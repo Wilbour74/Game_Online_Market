@@ -119,6 +119,8 @@
              Vide au chargement, la zone n'annonce que les changements. -->
         <p class="sr-only" aria-live="polite">{{ announcement }}</p>
     </main>
+
+    <SiteFooter />
 </template>
 
 <script setup>
@@ -129,6 +131,7 @@ import SelectInput from '@/Components/Account/SelectInput.vue';
 import CatalogFilters from '@/Components/Catalog/CatalogFilters.vue';
 import GameCard from '@/Components/Catalog/GameCard.vue';
 import PublicNavbar from '@/Components/Catalog/PublicNavbar.vue';
+import SiteFooter from '@/Components/Catalog/SiteFooter.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import { formatNumber } from '@/utils/format';
 import { visitWithFilters } from '@/utils/visit';

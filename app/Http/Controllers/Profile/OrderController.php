@@ -7,6 +7,7 @@ use App\Http\Requests\OrderListRequest;
 use App\Models\GamesKeys;
 use App\Models\Order;
 use App\Models\SellerRating;
+use App\Services\KeyReportService;
 use App\Services\SellerRatingService;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
@@ -39,11 +40,13 @@ class OrderController extends Controller
         ]);
     }
 
-    public function show(Order $order, SellerRatingService $ratings): Response
+    public function show(Order $order, SellerRatingService $ratings, KeyReportService $reports): Response
     {
         Gate::authorize('view', $order);
 
-        $order->load(['gameKeys.game', 'gameKeys.user']);
+        $order->load(['gameKeys.game', 'gameKeys.user', 'gameKeys.keyReport']);
+
+        $guaranteeEndsAt = $reports->deadline($order);
 
         return Inertia::render('Profile/Orders/Show', [
             'order' => [
@@ -56,9 +59,16 @@ class OrderController extends Controller
                 'service_fee' => (float) $order->service_fee,
                 'status' => $order->status->value,
                 'seller_ratings' => $this->sellerRatings($order, $ratings),
+                // Délai de garantie : le bouton « Signaler un problème » n'existe que pendant ce délai.
+                'guarantee' => [
+                    'days' => $reports->guaranteeDays(),
+                    'ends_at' => $guaranteeEndsAt?->toIso8601String(),
+                    'active' => $reports->isWithinGuarantee($order),
+                ],
                 'lines' => $order->gameKeys
                     ->map(fn (GamesKeys $key): array => [
                         'id' => $key->pivot->id,
+                        'game_key_id' => $key->id,
                         'game_name' => $key->game->name,
                         'game_image' => $key->game->image,
                         'unit_price' => (float) $key->pivot->unit_price,
@@ -66,6 +76,13 @@ class OrderController extends Controller
                         'launcher' => $key->launcher->value,
                         'launcher_label' => $key->launcher->label(),
                         'code' => $order->isPaid() ? $key->code : null,
+                        'can_report' => $reports->canReport($order, $key, $key->keyReport !== null),
+                        'report_url' => route('profile.orders.keys.report.create', ['order' => $order, 'gameKey' => $key]),
+                        'report' => $key->keyReport === null ? null : [
+                            'id' => $key->keyReport->id,
+                            'status' => $key->keyReport->status->value,
+                            'url' => route('profile.reports.show', $key->keyReport),
+                        ],
                     ])
                     ->values(),
             ],

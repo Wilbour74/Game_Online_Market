@@ -1,6 +1,7 @@
 <script setup>
 import FlashMessages from '@/Components/Account/FlashMessages.vue';
 import PublicNavbar from '@/Components/Catalog/PublicNavbar.vue';
+import SiteFooter from '@/Components/Catalog/SiteFooter.vue';
 import Checkbox from '@/Components/Checkbox.vue';
 import OrderTotals from '@/Components/Catalog/OrderTotals.vue';
 import InputError from '@/Components/InputError.vue';
@@ -80,7 +81,14 @@ const pay = () => {
                 Le total final est affiché avant paiement, sans surprise : c’est le montant que Stripe te demandera.
             </p>
 
-            <p class="mt-4 text-sm leading-relaxed text-slate-400">
+            <p class="mt-4 text-sm text-slate-300">
+                <Link :href="route('warranty')" class="inline-flex min-h-11 items-center font-semibold text-lime-400 underline decoration-lime-400/40 underline-offset-4 hover:text-lime-300">
+                    Garantie ggdeals incluse
+                </Link>
+                <span class="text-slate-400">: une clé qui ne marche pas est remboursée ou remplacée.</span>
+            </p>
+
+            <p class="mt-2 text-sm leading-relaxed text-slate-400">
                 Les offres seront revérifiées et réservées pendant 32 minutes. Si tu annules le paiement, ton panier restera disponible.
             </p>
 
@@ -140,4 +148,6 @@ const pay = () => {
             </Link>
         </section>
     </main>
+
+    <SiteFooter />
 </template>

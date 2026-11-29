@@ -17,6 +17,14 @@ class OrderPolicy
         return $order->user_id === $user->id;
     }
 
+    /**
+     * Signaler une clé : seul l'acheteur de la commande, jamais le vendeur ni un admin.
+     */
+    public function report(User $user, Order $order): bool
+    {
+        return $order->user_id === $user->id;
+    }
+
     public function viewAny(User $user): bool
     {
         return $user->isAdmin();

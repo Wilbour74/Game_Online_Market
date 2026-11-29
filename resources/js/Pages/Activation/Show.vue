@@ -1,6 +1,7 @@
 <script setup>
 import ActivationSteps from '@/Components/Account/ActivationSteps.vue';
 import PublicNavbar from '@/Components/Catalog/PublicNavbar.vue';
+import SiteFooter from '@/Components/Catalog/SiteFooter.vue';
 import { Head, Link } from '@inertiajs/vue3';
 
 defineProps({
@@ -69,4 +70,6 @@ defineProps({
             </Link>
         </div>
     </main>
+
+    <SiteFooter />
 </template>

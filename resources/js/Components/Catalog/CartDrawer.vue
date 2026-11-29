@@ -142,6 +142,13 @@ onBeforeUnmount(() => {
                     Les offres seront revérifiées avant paiement et réservées pendant 30 minutes. Aucune commande ne sera créée avant la confirmation du paiement par Stripe.
                 </p>
                 <Link
+                    :href="route('warranty')"
+                    class="inline-flex min-h-11 items-center text-sm font-medium text-lime-300 underline underline-offset-4 hover:text-lime-200"
+                    @click="emit('close')"
+                >
+                    Garantie ggdeals incluse
+                </Link>
+                <Link
                     :href="route('cart.checkout')"
                     :aria-disabled="cart.hasUnavailable || cart.loading ? 'true' : undefined"
                     class="block w-full rounded-lg bg-lime-400 px-4 py-3 text-center font-bold text-[#151710] transition hover:bg-lime-300"

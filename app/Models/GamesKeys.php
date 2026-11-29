@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\DB;
 
 class GamesKeys extends Model
@@ -227,6 +228,11 @@ class GamesKeys extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function keyReport(): HasOne
+    {
+        return $this->hasOne(KeyReport::class, 'game_key_id');
     }
 
     public function orders(): BelongsToMany

@@ -45,8 +45,12 @@ const open = (dispute, action) => {
     selected.value = dispute;
     mode.value = action;
 
+    // Pas `reset()` : après un envoi réussi, Inertia prend les dernières valeurs pour défauts.
+    rejectForm.reason = '';
+    replaceForm.code = '';
+    requestForm.note = '';
+
     for (const form of [rejectForm, replaceForm, requestForm]) {
-        form.reset();
         form.clearErrors();
     }
 };

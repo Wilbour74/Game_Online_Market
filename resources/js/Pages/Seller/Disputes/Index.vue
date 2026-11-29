@@ -38,9 +38,10 @@ const contestForm = useForm({ message: '' });
 const open = (dispute, action) => {
     selected.value = dispute;
     mode.value = action;
-    replaceForm.reset();
+    // Pas `reset()` : après un envoi réussi, Inertia prend les dernières valeurs pour défauts.
+    replaceForm.code = '';
     replaceForm.clearErrors();
-    contestForm.reset();
+    contestForm.message = '';
     contestForm.clearErrors();
 };
 

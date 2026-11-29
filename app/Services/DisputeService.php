@@ -10,6 +10,7 @@ use App\Models\KeyReportMessage;
 use App\Models\PaymentCheckout;
 use App\Models\User;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Stripe\Exception\ApiErrorException;
@@ -21,6 +22,9 @@ use Stripe\Exception\ApiErrorException;
  */
 class DisputeService
 {
+    /** Début du message laissé quand l'admin demande un remplacement. */
+    private const REPLACEMENT_REQUEST = 'ggdeals demande au vendeur';
+
     public function __construct(private readonly StripePaymentService $stripe) {}
 
     /**
@@ -99,7 +103,11 @@ class DisputeService
      * L'admin demande au vendeur de remplacer la clé : le litige repasse à
      * `open` avec un nouveau délai de 72 h, au bout duquel il est remboursé.
      *
-     * @throws DisputeRefused litige déjà traité, ou stock ggdeals (sans vendeur)
+     * Une seule demande par litige : sinon vendeur et admin pourraient se renvoyer
+     * le litige (contestation, nouvelle demande, contestation...) sans fin. Après
+     * une première demande, il reste à rembourser ou à rejeter.
+     *
+     * @throws DisputeRefused litige déjà traité, déjà redemandé, ou stock ggdeals (sans vendeur)
      */
     public function requestReplacement(KeyReport $report, ?string $note, User $admin): KeyReport
     {
@@ -111,12 +119,21 @@ class DisputeService
                 throw new DisputeRefused('Cette clé est du stock ggdeals : remplace-la directement avec un nouveau code.');
             }
 
+            $alreadyAsked = $locked->messages()
+                ->where('author_role', KeyReportMessage::ADMIN)
+                ->where('body', 'like', self::REPLACEMENT_REQUEST.'%')
+                ->exists();
+
+            if ($alreadyAsked) {
+                throw new DisputeRefused('Un remplacement a déjà été demandé au vendeur pour ce litige : rembourse l’acheteur ou rejette le signalement.');
+            }
+
             $locked->update([
                 'status' => KeyReportStatus::OPEN,
                 'respond_before' => now()->addHours(KeyReport::RESPOND_WITHIN_HOURS),
             ]);
             $this->note($locked, KeyReportMessage::ADMIN, $admin, sprintf(
-                'ggdeals demande au vendeur de remplacer la clé sous %d h, sinon l’acheteur est remboursé.%s',
+                self::REPLACEMENT_REQUEST.' de remplacer la clé sous %d h, sinon l’acheteur est remboursé.%s',
                 KeyReport::RESPOND_WITHIN_HOURS,
                 $note !== null && $note !== '' ? ' '.$note : '',
             ));
@@ -129,6 +146,9 @@ class DisputeService
      * Rembourse l'acheteur de la ligne, une seule fois : le litige est verrouillé
      * le temps de l'appel Stripe, et un `stripe_refund_id` déjà présent ferme
      * simplement le litige sans second remboursement.
+     *
+     * L'admin peut rembourser avant les 72 h, même sans réponse du vendeur : c'est
+     * voulu, l'arbitrage n'attend pas l'échéance.
      *
      * @return bool true si cet appel a remboursé, false s'il l'était déjà
      *
@@ -154,7 +174,7 @@ class DisputeService
      * Remboursement automatique d'un litige resté `open` après son échéance. Les
      * conditions sont relues sous verrou : une réponse arrivée entre-temps gagne.
      *
-     * @return bool true si cet appel a remboursé
+     * @return bool true si cet appel a remboursé (false : rien à faire, ou ligne à 0 € simplement close)
      *
      * @throws DisputeRefused Stripe absent ou en erreur
      */
@@ -166,6 +186,15 @@ class DisputeService
             if ($locked === null
                 || $locked->status !== KeyReportStatus::OPEN
                 || $locked->respond_before->isFuture()) {
+                return false;
+            }
+
+            // Ligne à 0 € : rien à rembourser chez Stripe. On clôt le litige au lieu
+            // de le laisser échouer à chaque passage horaire de la commande.
+            if ($this->refundCents($locked) <= 0) {
+                $this->close($locked, KeyReportStatus::REFUNDED);
+                $this->note($locked, KeyReportMessage::SYSTEM, null, 'Sans réponse avant l’échéance, mais la ligne est à 0 € : rien à rembourser, le litige est clos.');
+
                 return false;
             }
 
@@ -181,30 +210,105 @@ class DisputeService
     }
 
     /**
-     * Montant remboursé : le prix payé de la ligne (`unit_price`), plus la part
-     * des frais de service de la commande qui revient à cette clé (frais calculés
-     * clé par clé, jamais au-delà des frais réellement payés sur la commande).
+     * Montant remboursé d'un signalement, en centimes. Voir `refundCentsFor`.
      */
     public function refundCents(KeyReport $report): int
     {
-        $line = DB::table('products_orders')
-            ->where('order_id', $report->order_id)
-            ->where('game_key_id', $report->game_key_id)
-            ->first();
+        return $this->refundCentsFor([$report])[$report->id] ?? 0;
+    }
 
-        if ($line === null) {
-            return 0;
+    /**
+     * Montants remboursés de plusieurs signalements, en centimes, par id de
+     * signalement, en quatre requêtes au total (pas une par carte).
+     *
+     * Une ligne rembourse son `unit_price` plus sa part des frais de service
+     * réellement payés (`orders.service_fee`), répartis au prorata des
+     * `unit_price` des lignes de la commande, en centimes : le reste d'arrondi
+     * va à la dernière ligne (ordre des lignes stable, par id). Les frais ne
+     * dépendent donc pas de la config d'aujourd'hui. Le total remboursé d'une
+     * commande ne dépasse jamais son total payé, déduction faite des lignes
+     * déjà remboursées par d'autres signalements.
+     *
+     * @param  iterable<KeyReport>  $reports
+     * @return array<int, int>
+     */
+    public function refundCentsFor(iterable $reports): array
+    {
+        $reports = collect($reports);
+        $orderIds = $reports->pluck('order_id')->unique()->values()->all();
+
+        if ($orderIds === []) {
+            return [];
         }
 
-        $amount = (float) $line->unit_price;
+        $fees = DB::table('orders')->whereIn('id', $orderIds)->pluck('service_fee', 'id');
 
-        $orderFee = (float) DB::table('orders')->where('id', $report->order_id)->value('service_fee');
+        $linesByOrder = DB::table('products_orders')
+            ->whereIn('order_id', $orderIds)
+            ->orderBy('id')
+            ->get(['order_id', 'game_key_id', 'unit_price'])
+            ->groupBy('order_id');
 
-        if ($orderFee > 0) {
-            $amount += min(ServiceFee::for((float) $line->unit_price), $orderFee);
+        // Clés déjà remboursées, par commande (tous signalements confondus).
+        $refundedKeys = DB::table('key_reports')
+            ->whereIn('order_id', $orderIds)
+            ->where('status', KeyReportStatus::REFUNDED->value)
+            ->get(['order_id', 'game_key_id'])
+            ->groupBy('order_id');
+
+        $amounts = [];
+
+        foreach ($reports->groupBy('order_id') as $orderId => $orderReports) {
+            $lines = $this->lineAmounts(
+                $linesByOrder->get($orderId, collect()),
+                (int) round((float) ($fees[$orderId] ?? 0) * 100),
+            );
+            $paid = array_sum($lines);
+            $refunded = $refundedKeys->get($orderId, collect())->pluck('game_key_id')->map(fn ($id): int => (int) $id)->unique()->all();
+
+            foreach ($orderReports as $report) {
+                // Seuls les remboursements des autres clés comptent : le sien est celui qu'on calcule.
+                $others = array_sum(array_map(
+                    fn (int $keyId): int => $keyId === (int) $report->game_key_id ? 0 : ($lines[$keyId] ?? 0),
+                    $refunded,
+                ));
+
+                $amounts[$report->id] = max(0, min($lines[(int) $report->game_key_id] ?? 0, $paid - $others));
+            }
         }
 
-        return (int) round($amount * 100);
+        return $amounts;
+    }
+
+    /**
+     * Centimes remboursables par clé d'une commande : prix payé + part des frais.
+     *
+     * @param  Collection<int, object>  $lines  lignes `products_orders`, dans l'ordre des id
+     * @return array<int, int> game_key_id => centimes
+     */
+    private function lineAmounts(Collection $lines, int $feeCents): array
+    {
+        $prices = $lines->mapWithKeys(fn (object $line): array => [
+            (int) $line->game_key_id => (int) round((float) $line->unit_price * 100),
+        ])->all();
+
+        $totalPrice = array_sum($prices);
+
+        if ($feeCents <= 0 || $totalPrice <= 0) {
+            return $prices;
+        }
+
+        $amounts = [];
+        $given = 0;
+        $last = array_key_last($prices);
+
+        foreach ($prices as $keyId => $cents) {
+            $share = $keyId === $last ? $feeCents - $given : (int) round($feeCents * $cents / $totalPrice);
+            $given += $share;
+            $amounts[$keyId] = $cents + $share;
+        }
+
+        return $amounts;
     }
 
     public function stripeIsConfigured(): bool
@@ -243,6 +347,12 @@ class DisputeService
             throw new DisputeRefused('Aucun paiement Stripe retrouvé pour cette commande : le litige reste en cours.');
         }
 
+        // Risque connu : cet appel se fait dans la transaction qui verrouille le litige.
+        // Si le commit échoue après un succès Stripe, l'argent est parti mais le litige
+        // reste `open`. Le nouvel essai réutilise la même clé d'idempotence
+        // (`key-report-refund-{id}`), que Stripe garde 24 h : il renvoie le même
+        // remboursement au lieu d'en créer un second. Passé ce délai, un doublon
+        // devient possible : à vérifier à la main dans le dashboard Stripe.
         try {
             return $this->stripe->refund($paymentIntent, $cents, 'key-report-refund-'.$report->id);
         } catch (ApiErrorException $exception) {

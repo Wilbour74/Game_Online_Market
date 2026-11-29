@@ -38,8 +38,11 @@ class DisputeController extends Controller
             )
             ->orderBy('id');
 
+        $page = $this->paginated($query, self::PER_PAGE);
+        $presenter->preload($page->items());
+
         return Inertia::render('Admin/Disputes/Index', [
-            'disputes' => $this->paginated($query, self::PER_PAGE)->through(
+            'disputes' => $page->through(
                 fn (KeyReport $report): array => [
                     ...$presenter->card($report, KeyReportMessage::ADMIN),
                     'can_arbitrate' => $request->user()->can('arbitrate', $report),

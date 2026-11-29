@@ -12,7 +12,21 @@ use App\Models\KeyReportMessage;
  */
 class DisputePresenter
 {
+    /** @var array<int, int> montants remboursés (centimes) par id de signalement, préchargés */
+    private array $refunds = [];
+
     public function __construct(private readonly DisputeService $disputes) {}
+
+    /**
+     * Calcule d'un coup les montants remboursés de la page, pour que chaque
+     * carte ne relance pas ses propres requêtes.
+     *
+     * @param  iterable<KeyReport>  $reports
+     */
+    public function preload(iterable $reports): void
+    {
+        $this->refunds = $this->disputes->refundCentsFor($reports) + $this->refunds;
+    }
 
     /**
      * @return array<string, mixed>
@@ -35,7 +49,7 @@ class DisputePresenter
             'resolved_at' => $report->resolved_at?->toIso8601String(),
             'screenshot_url' => $report->hasScreenshot() ? route('reports.screenshot', $report) : null,
             'order_id' => $report->order_id,
-            'refund_amount' => $this->disputes->refundCents($report) / 100,
+            'refund_amount' => ($this->refunds[$report->id] ?? $this->disputes->refundCents($report)) / 100,
             'stripe_refund_id' => $viewer === KeyReportMessage::ADMIN ? $report->stripe_refund_id : null,
             'history' => $this->history($report, $viewer),
         ];

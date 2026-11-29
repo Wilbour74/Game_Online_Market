@@ -40,6 +40,21 @@ return new class extends Migration
 
     public function down(): void
     {
+        // Revenir à « un signalement par clé » est impossible si une clé en a déjà plusieurs.
+        $duplicates = DB::table('key_reports')
+            ->select('game_key_id')
+            ->groupBy('game_key_id')
+            ->havingRaw('COUNT(*) > 1')
+            ->pluck('game_key_id');
+
+        if ($duplicates->isNotEmpty()) {
+            throw new RuntimeException(sprintf(
+                'Rollback impossible : %d clé(s) ont plusieurs signalements (game_key_id : %s). Fusionne ou supprime les doublons avant de revenir en arrière.',
+                $duplicates->count(),
+                $duplicates->take(10)->implode(', '),
+            ));
+        }
+
         Schema::table('key_reports', function (Blueprint $table) {
             $table->unique('game_key_id');
         });

@@ -31,8 +31,11 @@ class DisputeController extends Controller
             ->orderBy('respond_before')
             ->orderBy('id');
 
+        $page = $this->paginated($query, self::PER_PAGE);
+        $presenter->preload($page->items());
+
         return Inertia::render('Seller/Disputes/Index', [
-            'disputes' => $this->paginated($query, self::PER_PAGE)->through(
+            'disputes' => $page->through(
                 fn (KeyReport $report): array => [
                     ...$presenter->card($report, KeyReportMessage::SELLER),
                     'can_respond' => $request->user()->can('respond', $report),

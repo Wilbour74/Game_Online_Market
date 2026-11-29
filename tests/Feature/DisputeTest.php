@@ -19,6 +19,7 @@ use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Mockery\MockInterface;
@@ -439,6 +440,80 @@ class DisputeTest extends TestCase
         $this->assertSame(KeyReportStatus::OPEN, $report->fresh()->status);
     }
 
+    public function test_refunding_every_line_of_an_order_gives_back_exactly_what_was_paid(): void
+    {
+        $seller = $this->seller();
+        $buyer = User::factory()->create();
+        $keys = GamesKeys::factory()->sold()->count(3)->create(['user_id' => $seller->id]);
+        $order = $this->paidOrder([[$keys[0], 3.33], [$keys[1], 3.33], [$keys[2], 3.34]], now()->subDays(2), $buyer);
+        $order->update(['service_fee' => 1.00]);
+
+        $reports = $keys->map(fn (GamesKeys $key): KeyReport => KeyReport::factory()->withStatus(KeyReportStatus::REFUNDED)->create([
+            'order_id' => $order->id,
+            'game_key_id' => $key->id,
+            'buyer_id' => $buyer->id,
+            'seller_id' => $seller->id,
+        ]));
+
+        $service = app(DisputeService::class);
+        $amounts = $reports->map(fn (KeyReport $report): int => $service->refundCents($report));
+
+        // 1000 + 100 = 1100 centimes payés : 333 + 33, 333 + 33, 334 + 34 (reste sur la dernière ligne).
+        $this->assertSame([366, 366, 368], $amounts->all());
+        $this->assertSame(1100, $amounts->sum());
+        $this->assertSame($amounts->all(), array_values($service->refundCentsFor($reports)));
+    }
+
+    public function test_a_service_fee_change_after_payment_does_not_move_the_refund(): void
+    {
+        config(['services.service_fee.percent' => 8, 'services.service_fee.min' => 0]);
+
+        $report = $this->dispute($this->seller(), [], 15);
+        $report->order->update(['service_fee' => 1.20]);
+
+        $service = app(DisputeService::class);
+        $this->assertSame(1620, $service->refundCents($report));
+
+        config(['services.service_fee.percent' => 50, 'services.service_fee.min' => 5]);
+
+        $this->assertSame(1620, $service->refundCents($report));
+    }
+
+    public function test_the_refund_without_service_fee_is_the_line_price_alone(): void
+    {
+        $report = $this->dispute($this->seller(), [], 15);
+
+        $this->assertSame(1500, app(DisputeService::class)->refundCents($report));
+    }
+
+    public function test_the_card_amounts_are_loaded_in_a_fixed_number_of_queries(): void
+    {
+        $reports = collect(range(1, 4))->map(fn (): KeyReport => $this->dispute($this->seller()));
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+
+        $amounts = app(DisputeService::class)->refundCentsFor($reports);
+
+        $this->assertCount(3, DB::getQueryLog());
+        $this->assertCount(4, $amounts);
+    }
+
+    public function test_a_second_replacement_request_is_refused_after_the_first_one(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $report = $this->dispute($this->seller(), ['status' => KeyReportStatus::SELLER_REPLIED]);
+
+        $this->actingAs($admin)->post("/admin/disputes/{$report->id}/request-replacement")->assertSessionHas('success');
+
+        // Le vendeur conteste de nouveau : l'admin ne peut plus que rembourser ou rejeter.
+        $report->refresh()->update(['status' => KeyReportStatus::SELLER_REPLIED]);
+        $this->actingAs($admin)->post("/admin/disputes/{$report->id}/request-replacement")->assertSessionHas('error');
+
+        $this->assertSame(KeyReportStatus::SELLER_REPLIED, $report->fresh()->status);
+        $this->assertSame(1, $report->messages()->count());
+    }
+
     // --- Échéance ----------------------------------------------------------
 
     public function test_the_command_is_scheduled_every_hour(): void
@@ -474,6 +549,40 @@ class DisputeTest extends TestCase
 
         // Une seconde passe ne rembourse pas deux fois (`once()` côté Stripe).
         $this->artisan('disputes:expire')->expectsOutput('0 litige(s) remboursé(s).')->assertSuccessful();
+    }
+
+    public function test_a_zero_euro_line_is_closed_by_the_command_instead_of_failing_every_hour(): void
+    {
+        $this->fakeStripe()->shouldNotReceive('refund');
+        $report = $this->dispute($this->seller(), ['respond_before' => now()->subMinute()], 0.0);
+
+        $this->artisan('disputes:expire')->expectsOutput('0 litige(s) remboursé(s).')->assertSuccessful();
+
+        $report->refresh();
+        $this->assertSame(KeyReportStatus::REFUNDED, $report->status);
+        $this->assertNull($report->stripe_refund_id);
+        $this->assertStringContainsString('0 €', $report->messages()->sole()->body);
+
+        // Plus rien à reprendre à la passe suivante.
+        $this->artisan('disputes:expire')->assertSuccessful();
+    }
+
+    public function test_an_unexpected_error_on_one_dispute_does_not_stop_the_others(): void
+    {
+        $broken = $this->dispute($this->seller(), ['respond_before' => now()->subMinutes(2)]);
+        $healthy = $this->dispute($this->seller(), ['respond_before' => now()->subMinute()]);
+
+        $stripe = $this->fakeStripe();
+        $stripe->shouldReceive('refund')
+            ->once()
+            ->with('pi_test_1', 1500, 'key-report-refund-'.$broken->id)
+            ->andThrow(new \RuntimeException('boom'));
+        $this->expectRefund($stripe, $healthy, 1500, 're_ok');
+
+        $this->artisan('disputes:expire')->assertFailed();
+
+        $this->assertSame(KeyReportStatus::OPEN, $broken->fresh()->status);
+        $this->assertSame(KeyReportStatus::REFUNDED, $healthy->fresh()->status);
     }
 
     public function test_the_command_leaves_contested_and_resolved_disputes_alone(): void

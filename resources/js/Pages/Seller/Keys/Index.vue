@@ -85,7 +85,7 @@ const openRemove = (key) => {
             :description="
                 filters.status
                     ? 'Aucune clé ne correspond à ce statut.'
-                    : 'Ajoutez votre première clé pour la mettre en vente.'
+                    : 'Ajoute ta première clé pour la mettre en vente.'
             "
         />
 

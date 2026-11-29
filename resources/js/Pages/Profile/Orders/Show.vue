@@ -79,6 +79,12 @@ const backUrl = computed(() => {
                         {{ formatCurrency(order.total_price) }}
                     </dd>
                 </div>
+                <div v-if="order.refunded_total > 0">
+                    <dt class="text-sm text-gg-soft">Remboursé</dt>
+                    <dd class="mt-1 font-gg-mono text-sm">
+                        {{ formatCurrency(order.refunded_total) }}
+                    </dd>
+                </div>
             </dl>
         </Panel>
 
@@ -143,6 +149,9 @@ const backUrl = computed(() => {
                             class="shrink-0"
                         />
                     </div>
+                    <p v-else-if="line.refunded_amount !== null" class="text-sm text-gg-soft">
+                        Clé remboursée : {{ formatCurrency(line.refunded_amount) }}
+                    </p>
                     <p v-else class="text-sm text-gg-soft">
                         Clé disponible après paiement
                     </p>

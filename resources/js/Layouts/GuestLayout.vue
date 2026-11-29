@@ -39,7 +39,6 @@ const promises = [
             <Link
                 href="/"
                 class="relative -m-1 flex w-fit min-h-11 items-center rounded-md p-1 gg-focus-dark"
-                aria-label="ggdeals, retour au site"
             >
                 <GgLogo on-lime />
             </Link>
@@ -48,13 +47,13 @@ const promises = [
                 <p
                     class="font-gg-display text-5xl font-bold leading-[1.02] tracking-tight xl:text-6xl"
                 >
-                    Vos jeux, clé en main.
+                    Tes jeux, clé en main.
                 </p>
 
                 <KeyTicket
                     class="mt-8 -rotate-2"
                     notch-class="bg-gg-lime"
-                    label="Votre clé"
+                    label="Ta clé"
                     code="7GQ2K-•••••-•••••"
                     caption="Disponible après paiement"
                 />
@@ -73,7 +72,6 @@ const promises = [
                     <Link
                         href="/"
                         class="-m-1 flex min-h-11 items-center rounded-md p-1 gg-focus-dark"
-                        aria-label="ggdeals, retour au site"
                     >
                         <GgLogo on-lime />
                     </Link>
@@ -81,7 +79,7 @@ const promises = [
                 <p
                     class="mt-3 font-gg-display text-3xl font-bold leading-tight tracking-tight"
                 >
-                    Vos jeux, clé en main.
+                    Tes jeux, clé en main.
                 </p>
             </header>
 

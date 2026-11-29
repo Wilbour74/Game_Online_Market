@@ -93,8 +93,17 @@ const sections = [
     },
 ];
 
+// Un admin n'a l'espace vendeur que s'il est aussi vendeur approuvé.
+const canSell = computed(
+    () => user.value?.role === 'seller' || user.value?.seller_status === 'approved',
+);
+
 const visibleSections = computed(() =>
-    sections.filter((section) => section.roles.includes(user.value?.role)),
+    sections.filter(
+        (section) =>
+            section.roles.includes(user.value?.role) &&
+            (section.title !== 'Vendeur' || canSell.value),
+    ),
 );
 
 // Pastille « (n) » des litiges : ceux qui attendent le vendeur, ou l'admin.
@@ -135,7 +144,6 @@ onMounted(() => {
                 <Link
                     :href="route('profile.edit')"
                     class="gg-focus -m-1 flex min-h-11 items-center rounded-md p-1"
-                    aria-label="ggdeals, mon compte"
                 >
                     <GgLogo />
                 </Link>

@@ -124,7 +124,8 @@ const refund = () => {
                         class="mb-2 text-xs font-medium text-gg-wait"
                     >
                         <template v-if="dispute.is_contested">Contesté par le vendeur</template>
-                        <template v-else-if="dispute.is_expired">Échéance dépassée : remboursement automatique à la prochaine heure</template>
+                        <template v-else-if="dispute.is_expired && stripe_ready && !dispute.is_stock">Échéance dépassée : remboursement automatique à la prochaine heure</template>
+                        <template v-else-if="dispute.is_expired">Échéance dépassée : à traiter par un administrateur.</template>
                         <template v-else>Stock ggdeals : un admin répond</template>
                     </p>
 

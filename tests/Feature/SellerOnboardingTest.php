@@ -7,6 +7,7 @@ use App\Enums\SellerType;
 use App\Enums\UserRole;
 use App\Models\Games;
 use App\Models\GamesKeys;
+use App\Models\KeyReport;
 use App\Models\SellerProfile;
 use App\Models\User;
 use App\Rules\Iban;
@@ -261,6 +262,27 @@ class SellerOnboardingTest extends TestCase
         $this->step($user, 2, $this->identity())->assertSessionHasErrors(['pseudo' => 'Ce pseudo est déjà pris.']);
     }
 
+    public function test_a_pseudo_cannot_be_reserved_whatever_its_case(): void
+    {
+        $user = User::factory()->create();
+        $this->step($user, 1, ['type' => 'individual']);
+
+        foreach (['ggdeals', 'GGDeals', 'ADMIN', 'Support', 'Moderateur'] as $pseudo) {
+            $this->step($user, 2, $this->identity(['pseudo' => $pseudo]))->assertSessionHasErrors('pseudo');
+        }
+        $this->assertNull($user->refresh()->sellerProfile->pseudo);
+    }
+
+    public function test_a_pseudo_cannot_be_the_company_name_of_another_seller_whatever_its_case(): void
+    {
+        SellerProfile::factory()->professional()->create(['company_name' => 'NeoKeys']);
+        $user = User::factory()->create();
+        $this->step($user, 1, ['type' => 'individual']);
+
+        $this->step($user, 2, $this->identity(['pseudo' => 'neokeys']))->assertSessionHasErrors('pseudo');
+        $this->step($user, 2, $this->identity(['pseudo' => 'NeoKeys2']))->assertSessionHasNoErrors();
+    }
+
     public function test_the_identity_document_is_a_small_pdf_or_image(): void
     {
         $user = User::factory()->create();
@@ -416,6 +438,18 @@ class SellerOnboardingTest extends TestCase
         ], $row['seller_profile']);
         $this->assertStringNotContainsString('20041010050500013', str_replace(' ', '', $response->getContent()));
         $this->assertStringNotContainsString(basename($applicant->sellerProfile->identity_document_path), $response->getContent());
+    }
+
+    public function test_the_full_dossier_is_only_sent_for_a_pending_request(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $approved = User::factory()->professionalSeller()->create();
+        $rejected = User::factory()->pendingSeller()->create(['seller_status' => SellerStatus::REJECTED]);
+
+        $users = collect($this->props($this->actingAs($admin)->get('/admin/users'))['users']['data']);
+
+        $this->assertNull($users->firstWhere('id', $approved->id)['seller_profile']);
+        $this->assertNull($users->firstWhere('id', $rejected->id)['seller_profile']);
     }
 
     public function test_an_incomplete_dossier_is_not_shown_and_cannot_be_approved(): void
@@ -662,11 +696,12 @@ class SellerOnboardingTest extends TestCase
         $pro = collect($props['offers'])->where('seller', 'NeoKeys');
         $this->assertCount(2, $pro);
         $this->assertSame('Vendeur pro', $pro->first()['seller_type']);
-        $this->assertSame($seller->sellerProfile->id, $pro->first()['seller_ref']);
+        $this->assertSame($seller->sellerProfile->publicRef(), $pro->first()['seller_ref']);
+        $this->assertNotSame((string) $seller->sellerProfile->id, $pro->first()['seller_ref']);
 
         // Une seule carte par vendeur pro, même avec deux offres ; aucune pour un particulier.
         $this->assertSame([[
-            'ref' => $seller->sellerProfile->id,
+            'ref' => $seller->sellerProfile->publicRef(),
             'company_name' => 'NeoKeys',
             'address' => '25 quai de la Fosse, 44000 Nantes',
             'siren' => self::SIREN,
@@ -680,6 +715,60 @@ class SellerOnboardingTest extends TestCase
         }
     }
 
+    public function test_a_draft_professional_has_no_who_sells_card_and_no_anchor(): void
+    {
+        $game = Games::factory()->create();
+        $seller = User::factory()->professionalSeller()->create();
+        // Un brouillon : le profil n'est pas validé (engagements non acceptés).
+        $seller->sellerProfile->update(['commitments_accepted_at' => null]);
+        $this->offerFor($seller, $game);
+
+        $props = $this->props($this->get("/games/{$game->id}")->assertOk());
+
+        $this->assertSame([], $props['professional_sellers']);
+        $this->assertNull($props['offers'][0]['seller_ref']);
+    }
+
+    public function test_the_who_sells_anchor_is_not_a_sequential_id(): void
+    {
+        $game = Games::factory()->create();
+        $seller = User::factory()->professionalSeller()->create();
+        $this->offerFor($seller, $game);
+
+        $props = $this->props($this->get("/games/{$game->id}")->assertOk());
+
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{12}$/', $props['offers'][0]['seller_ref']);
+        $this->assertSame($props['offers'][0]['seller_ref'], $props['professional_sellers'][0]['ref']);
+    }
+
+    public function test_the_order_rating_and_the_report_show_the_pseudo_not_the_account_name(): void
+    {
+        $seller = User::factory()->seller()->create(['name' => 'Camille Durand', 'firstname' => 'Camille', 'lastname' => 'Durand']);
+        $seller->sellerProfile->update(['pseudo' => 'CamKeys']);
+        $buyer = User::factory()->create();
+        $key = GamesKeys::factory()->sold()->forSeller($seller)->create();
+        $order = $this->paidOrder([[$key, 10.0]], now()->subDays(10), $buyer);
+        $report = KeyReport::factory()->create([
+            'order_id' => $order->id, 'game_key_id' => $key->id, 'buyer_id' => $buyer->id, 'seller_id' => $seller->id,
+        ]);
+
+        $pages = [
+            $this->actingAs($buyer)->get("/profile/orders/{$order->id}")->assertOk(),
+            $this->actingAs($buyer)->get("/profile/reports/{$report->id}")->assertOk(),
+            $this->actingAs($buyer)->get('/profile/reports')->assertOk(),
+        ];
+
+        $props = $this->props($pages[0]);
+        $this->assertSame('CamKeys', $props['order']['seller_ratings'][0]['seller_name']);
+        $this->assertSame('CamKeys', $props['order']['lines'][0]['seller_name']);
+        $this->assertSame('CamKeys', $this->props($pages[1])['report']['seller_name']);
+        $this->assertSame('CamKeys', $this->props($pages[2])['reports']['data'][0]['seller_name']);
+
+        foreach ($pages as $page) {
+            $this->assertStringNotContainsString('Durand', $page->getContent());
+        }
+    }
+
     public function test_the_public_name_of_a_seller_is_never_the_account_name(): void
     {
         $seller = User::factory()->seller()->create(['name' => 'Camille Durand']);
@@ -690,7 +779,8 @@ class SellerOnboardingTest extends TestCase
 
         $this->assertSame('CamKeys', $seller->sellerPublicName());
         $this->assertSame('NeoKeys', $pro->sellerPublicName());
-        $this->assertSame("Vendeur n° {$legacy->id}", $legacy->sellerPublicName());
+        // Sans profil : un repli neutre, sans l'identifiant interne du compte.
+        $this->assertSame('Vendeur', $legacy->sellerPublicName());
     }
 
     public function test_the_cart_shows_the_pseudo_of_the_seller(): void
@@ -797,6 +887,22 @@ class SellerOnboardingTest extends TestCase
         $this->artisan('seller-profiles:purge')->expectsOutput('1 profil(s) vendeur effacé(s).')->assertSuccessful();
 
         $this->assertDatabaseCount('seller_profiles', 0);
+        Storage::disk(SellerProfile::DISK)->assertMissing($path);
+    }
+
+    public function test_a_professional_who_never_sold_is_erased_at_once_even_with_purchases(): void
+    {
+        $seller = User::factory()->professionalSeller()->create();
+        $path = 'identity/pro-acheteur.pdf';
+        Storage::disk(SellerProfile::DISK)->put($path, 'pdf');
+        $seller->sellerProfile->update(['identity_document_path' => $path]);
+        // Un historique d'acheteur suffit à anonymiser le compte, pas à garder le profil.
+        $this->paidOrder([[GamesKeys::factory()->sold()->create(), 25]], buyer: $seller);
+
+        $this->actingAs($seller)->delete('/profile', ['password' => 'password'])->assertSessionHasNoErrors();
+
+        $this->assertNotNull(User::query()->findOrFail($seller->id)->anonymized_at);
+        $this->assertDatabaseMissing('seller_profiles', ['user_id' => $seller->id]);
         Storage::disk(SellerProfile::DISK)->assertMissing($path);
     }
 

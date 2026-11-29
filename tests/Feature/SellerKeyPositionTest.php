@@ -137,6 +137,8 @@ class SellerKeyPositionTest extends TestCase
     {
         $seller = User::factory()->seller()->create();
         GamesKeys::factory()->forSeller($seller)->create();
+        // Le profil vendeur, lu une fois par requête, est déjà chargé : seule la page compte ici.
+        $seller->load('sellerProfile');
 
         $queries = function () use ($seller): int {
             DB::flushQueryLog();

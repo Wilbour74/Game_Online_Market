@@ -11,7 +11,6 @@ use App\Models\PaymentCheckout;
 use App\Models\User;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use Stripe\Exception\ApiErrorException;
 
@@ -182,8 +181,9 @@ class DisputeService
     }
 
     /**
-     * Montant remboursé : le prix payé de la ligne (`unit_price`), plus les frais
-     * de service de cette clé quand la colonne existe.
+     * Montant remboursé : le prix payé de la ligne (`unit_price`), plus la part
+     * des frais de service de la commande qui revient à cette clé (frais calculés
+     * clé par clé, jamais au-delà des frais réellement payés sur la commande).
      */
     public function refundCents(KeyReport $report): int
     {
@@ -198,8 +198,10 @@ class DisputeService
 
         $amount = (float) $line->unit_price;
 
-        if (Schema::hasColumn('products_orders', 'service_fee')) {
-            $amount += (float) ($line->service_fee ?? 0);
+        $orderFee = (float) DB::table('orders')->where('id', $report->order_id)->value('service_fee');
+
+        if ($orderFee > 0) {
+            $amount += min(ServiceFee::for((float) $line->unit_price), $orderFee);
         }
 
         return (int) round($amount * 100);

@@ -19,7 +19,6 @@ use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Mockery\MockInterface;
@@ -330,11 +329,11 @@ class DisputeTest extends TestCase
 
     public function test_the_service_fee_of_the_line_is_refunded_when_the_column_exists(): void
     {
-        Schema::table('products_orders', fn ($table) => $table->decimal('service_fee', 10, 2)->default(0));
+        config(['services.service_fee.percent' => 8, 'services.service_fee.min' => 0]);
 
         $seller = $this->seller();
         $report = $this->dispute($seller, [], 15);
-        $report->order->gameKeys()->updateExistingPivot($report->game_key_id, ['service_fee' => 1.20]);
+        $report->order->update(['service_fee' => 1.20]);
         $this->expectRefund($this->fakeStripe(), $report, 1620);
 
         $this->actingAs($seller)->post("/seller/disputes/{$report->id}/refund")->assertSessionHas('success');

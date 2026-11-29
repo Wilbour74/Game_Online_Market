@@ -19,22 +19,22 @@ const user = computed(() => page.props.auth?.user ?? null);
 
 const steps = [
     {
-        title: 'Créez votre compte',
-        text: 'Votre profil et toutes vos commandes sont réunis dans un espace personnel.',
+        title: 'Crée ton compte',
+        text: 'Ton profil et toutes tes commandes sont réunis dans un espace personnel.',
     },
     {
-        title: 'Votre clé après paiement',
+        title: 'Ta clé après paiement',
         text: "Chaque clé s'affiche dans le détail de la commande dès qu'elle est payée.",
     },
     {
-        title: 'Copiez, activez, jouez',
+        title: 'Copie, active, joue',
         text: 'Un bouton copie la clé : il ne reste plus qu’à lancer le jeu.',
     },
 ];
 
 const sellerPoints = [
-    'Demande depuis votre profil, validée par un administrateur',
-    'Vos clés, vos prix et vos promotions, modifiables tant que la clé est disponible',
+    'Demande depuis ton profil, validée par un administrateur',
+    'Tes clés, tes prix et tes promotions, modifiables tant que la clé est disponible',
     'Revenus et ventes suivis sur 7, 30 ou 90 jours',
 ];
 </script>
@@ -108,13 +108,13 @@ const sellerPoints = [
                     <h1
                         class="font-gg-display text-5xl font-bold leading-[1.02] tracking-tight sm:text-6xl lg:text-7xl"
                     >
-                        Vos jeux, clé en main.
+                        Tes jeux, clé en main.
                     </h1>
 
                     <p class="mt-6 max-w-xl text-lg">
-                        ggdeals est la marketplace de clés de jeux : vous
-                        achetez auprès de vendeurs validés, et votre clé vous
-                        attend dans votre espace dès le paiement.
+                        ggdeals est la marketplace de clés de jeux : tu
+                        achètes auprès de vendeurs validés, et ta clé t’attend
+                        dans ton espace dès le paiement.
                     </p>
 
                     <div class="mt-8 flex flex-wrap items-center gap-4">
@@ -154,7 +154,7 @@ const sellerPoints = [
                 <KeyTicket
                     class="max-w-md -rotate-2"
                     notch-class="bg-gg-lime"
-                    label="Votre clé"
+                    label="Ta clé"
                     code="7GQ2K-•••••-•••••"
                     caption="Disponible après paiement"
                 />
@@ -207,11 +207,11 @@ const sellerPoints = [
                             id="titre-vendeurs"
                             class="font-gg-display text-3xl font-bold tracking-tight sm:text-4xl"
                         >
-                            Vendez vos clés, sans commission.
+                            Vends tes clés, sans commission.
                         </h2>
                         <p class="mt-4 max-w-md text-gg-soft">
-                            ggdeals ne prélève rien sur vos ventes. Vous gardez
-                            la main sur vos offres.
+                            ggdeals ne prélève rien sur tes ventes. Tu gardes
+                            la main sur tes offres.
                         </p>
 
                         <div class="mt-8">

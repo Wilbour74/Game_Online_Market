@@ -33,7 +33,7 @@ const updatePassword = () => {
             </h2>
 
             <p class="mt-1 text-sm text-gg-soft">
-                Choisissez un mot de passe long et aléatoire pour protéger votre
+                Choisis un mot de passe long et aléatoire pour protéger ton
                 compte.
             </p>
         </header>

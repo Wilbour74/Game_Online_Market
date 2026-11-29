@@ -47,7 +47,7 @@ const showUrl = (order) =>
             :description="
                 filters.status
                     ? 'Aucune commande ne correspond à ce statut.'
-                    : 'Vos commandes apparaîtront ici.'
+                    : 'Tes commandes apparaîtront ici.'
             "
         />
 

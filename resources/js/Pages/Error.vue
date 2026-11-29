@@ -14,7 +14,7 @@ const props = defineProps({
 const MESSAGES = {
     403: {
         title: 'Accès refusé',
-        description: "Votre compte n'a pas accès à cette page.",
+        description: "Ton compte n'a pas accès à cette page.",
         caption: 'Accès non autorisé',
     },
     404: {
@@ -29,27 +29,27 @@ const MESSAGES = {
     },
     419: {
         title: 'Session expirée',
-        description: 'Votre session a expiré. Rechargez la page, puis réessayez.',
+        description: 'Ta session a expiré. Recharge la page, puis réessaie.',
         caption: 'Session expirée',
         retry: true,
     },
     429: {
         title: 'Trop de tentatives',
-        description: 'Patientez un instant, puis réessayez.',
+        description: 'Patiente un instant, puis réessaie.',
         caption: 'Trop de tentatives',
         retry: true,
     },
     500: {
         title: 'Une erreur est survenue',
         description:
-            "Quelque chose s'est mal passé de notre côté. Réessayez dans un instant.",
+            "Quelque chose s'est mal passé de notre côté. Réessaie dans un instant.",
         caption: 'Erreur du serveur',
         retry: true,
     },
     503: {
         title: 'Service indisponible',
         description:
-            'ggdeals est momentanément indisponible. Revenez dans quelques minutes.',
+            'ggdeals est momentanément indisponible. Reviens dans quelques minutes.',
         caption: 'Maintenance en cours',
         retry: true,
     },

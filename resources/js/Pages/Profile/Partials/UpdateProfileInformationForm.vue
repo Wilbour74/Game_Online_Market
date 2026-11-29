@@ -29,7 +29,7 @@ const form = useForm({
             </h2>
 
             <p class="mt-1 text-sm text-gg-soft">
-                Modifiez votre prénom, votre nom et votre adresse e-mail.
+                Modifie ton prénom, ton nom et ton adresse e-mail.
             </p>
         </header>
 
@@ -73,7 +73,7 @@ const form = useForm({
 
             <div v-if="mustVerifyEmail && user.email_verified_at === null">
                 <p class="mt-2 text-sm text-gg-ink">
-                    Votre adresse e-mail n'est pas vérifiée.
+                    Ton adresse e-mail n'est pas vérifiée.
                     <Link
                         :href="route('verification.send')"
                         method="post"
@@ -88,7 +88,7 @@ const form = useForm({
                     v-show="status === 'verification-link-sent'"
                     class="mt-2 text-sm font-medium text-gg-lime"
                 >
-                    Un nouveau lien de vérification vient de vous être envoyé.
+                    Un nouveau lien de vérification vient de t’être envoyé.
                 </div>
             </div>
 

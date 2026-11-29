@@ -47,7 +47,7 @@ defineProps({
             :aria-invalid="error ? 'true' : undefined"
             :aria-describedby="error ? errorId(id) : undefined"
         >
-            <option value="" disabled>Choisissez un launcher</option>
+            <option value="" disabled>Choisis un launcher</option>
             <option
                 v-for="launcher in launchers"
                 :key="launcher.value"

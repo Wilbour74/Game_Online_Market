@@ -32,7 +32,7 @@ const submit = () => {
 <template>
     <GuestLayout
         title="Nouveau mot de passe"
-        description="Choisissez un mot de passe long et aléatoire."
+        description="Choisis un mot de passe long et aléatoire."
     >
         <Head title="Nouveau mot de passe" />
 

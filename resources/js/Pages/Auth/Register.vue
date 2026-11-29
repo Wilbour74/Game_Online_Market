@@ -22,7 +22,7 @@ const submit = () => {
 <template>
     <GuestLayout
         title="Créer un compte"
-        description="Quelques informations, et vos prochaines clés sont à portée de main."
+        description="Quelques informations, et tes prochaines clés sont à portée de main."
     >
         <Head title="Créer un compte" />
 

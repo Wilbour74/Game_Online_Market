@@ -2,8 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Enums\KeyReportStatus;
 use App\Models\Games;
 use App\Models\GamesKeys;
+use App\Models\KeyReport;
 use App\Models\Order;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -97,15 +99,37 @@ class BuyerOrdersTest extends TestCase
 
         $this->assertSame('Profile/Orders/Show', $this->pageName($response));
         $payload = $this->props($response)['order'];
-        $this->assertSame(['id', 'created_at', 'paid_at', 'expires_at', 'withdrawal_waived_at', 'total_price', 'service_fee', 'status', 'seller_ratings', 'guarantee', 'lines'], array_keys($payload));
+        $this->assertSame(['id', 'created_at', 'paid_at', 'expires_at', 'withdrawal_waived_at', 'total_price', 'service_fee', 'refunded_total', 'status', 'seller_ratings', 'guarantee', 'lines'], array_keys($payload));
         $line = $payload['lines'][0];
-        $this->assertSame(['id', 'game_key_id', 'game_name', 'game_image', 'unit_price', 'seller_name', 'launcher', 'launcher_label', 'code', 'can_report', 'report_url', 'report'], array_keys($line));
+        $this->assertSame(['id', 'game_key_id', 'game_name', 'game_image', 'unit_price', 'seller_name', 'launcher', 'launcher_label', 'code', 'refunded_amount', 'can_report', 'report_url', 'report'], array_keys($line));
         $this->assertSame('Portal', $line['game_name']);
         $this->assertSame('portal.jpg', $line['game_image']);
         $this->assertSame(24.5, (float) $line['unit_price']);
         // Le pseudo, jamais le nom du compte.
         $this->assertSame('VeraKeys', $line['seller_name']);
         $this->assertSame($key->code, $line['code']);
+    }
+
+    public function test_a_refunded_key_exposes_its_refunded_amount_and_the_order_the_total(): void
+    {
+        $buyer = User::factory()->create();
+        $refunded = GamesKeys::factory()->sold()->create();
+        $kept = GamesKeys::factory()->sold()->create();
+        $order = $this->paidOrder([[$refunded, 10], [$kept, 5]], now(), $buyer);
+        KeyReport::factory()->withStatus(KeyReportStatus::REFUNDED)->create([
+            'order_id' => $order->id,
+            'game_key_id' => $refunded->id,
+            'buyer_id' => $buyer->id,
+            'seller_id' => $refunded->user_id,
+        ]);
+
+        $payload = $this->props($this->actingAs($buyer)->get("/profile/orders/{$order->id}"))['order'];
+        $lines = collect($payload['lines'])->keyBy('game_key_id');
+
+        $this->assertNull($lines[$refunded->id]['code']);
+        $this->assertSame(10.0, (float) $lines[$refunded->id]['refunded_amount']);
+        $this->assertNull($lines[$kept->id]['refunded_amount']);
+        $this->assertSame(10.0, (float) $payload['refunded_total']);
     }
 
     public function test_the_order_detail_exposes_the_withdrawal_waiver_date_only_when_one_was_accepted(): void

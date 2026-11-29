@@ -133,7 +133,7 @@ const loading = ref(false);
             <EmptyState
                 v-if="!has_sales"
                 title="Aucune vente sur cette période"
-                description="Vos graphiques apparaîtront dès votre première vente payée."
+                description="Tes graphiques apparaîtront dès ta première vente payée."
             >
                 <Link
                     :href="route('seller.keys.index')"

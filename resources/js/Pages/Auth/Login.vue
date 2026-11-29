@@ -31,7 +31,7 @@ const submit = () => {
 <template>
     <GuestLayout
         title="Connexion"
-        description="Retrouvez vos commandes et vos clés."
+        description="Retrouve tes commandes et tes clés."
     >
         <Head title="Connexion" />
 

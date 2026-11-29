@@ -196,7 +196,9 @@ class UserAccountService
             ->whereDoesntHave('orders')
             ->delete();
 
-        $this->profiles->erase($user, keepLegalData: true);
+        // Le DSA (art. 30) ne vaut que pour un vendeur qui a vendu : sans vente,
+        // le profil part tout de suite.
+        $this->profiles->erase($user, keepLegalData: $user->gameKeys()->whereHas('orders')->exists());
 
         $randomPart = Str::lower(Str::random(24));
 

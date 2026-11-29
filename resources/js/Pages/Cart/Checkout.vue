@@ -3,6 +3,7 @@ import FlashMessages from '@/Components/Account/FlashMessages.vue';
 import PublicNavbar from '@/Components/Catalog/PublicNavbar.vue';
 import SiteFooter from '@/Components/Catalog/SiteFooter.vue';
 import Checkbox from '@/Components/Checkbox.vue';
+import OrderTotals from '@/Components/Catalog/OrderTotals.vue';
 import InputError from '@/Components/InputError.vue';
 import { formatCurrency } from '@/utils/format';
 import { Head, Link, useForm } from '@inertiajs/vue3';
@@ -68,10 +69,17 @@ const pay = () => {
                 </li>
             </ul>
 
-            <div class="mt-4 flex items-center justify-between border-t border-white/10 pt-5">
-                <span class="font-semibold">Total</span>
-                <span class="font-gg-mono text-xl font-bold text-lime-400">{{ formatCurrency(cart.total) }}</span>
-            </div>
+            <OrderTotals
+                class="mt-4"
+                :subtotal="cart.subtotal"
+                :savings="cart.savings"
+                :service-fee="cart.service_fee"
+                :total="cart.total"
+                large
+            />
+            <p class="mt-2 text-xs text-slate-400">
+                Le total final est affiché avant paiement, sans surprise : c’est le montant que Stripe te demandera.
+            </p>
 
             <p class="mt-4 text-sm text-slate-300">
                 <Link :href="route('warranty')" class="inline-flex min-h-11 items-center font-semibold text-lime-400 underline decoration-lime-400/40 underline-offset-4 hover:text-lime-300">

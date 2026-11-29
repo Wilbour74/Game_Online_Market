@@ -50,6 +50,10 @@ class PaymentCheckoutService
                 $totalCents += (int) round($unitPrice * 100);
             }
 
+            // Les frais s'ajoutent au total que Stripe encaisse : le webhook vérifie ce montant.
+            $feeCents = ServiceFee::totalCents($unitPrices);
+            $totalCents += $feeCents;
+
             $minutes = (int) config('services.stripe.reservation_minutes', 32);
             if ($minutes < 32 || $minutes > 1440) {
                 throw new \LogicException('La durée de réservation Stripe doit être comprise entre 32 et 1440 minutes.');
@@ -58,6 +62,7 @@ class PaymentCheckoutService
             $checkout = PaymentCheckout::query()->create([
                 'user_id' => $user->id,
                 'total_price' => $totalCents / 100,
+                'service_fee' => $feeCents / 100,
                 'status' => 'pending',
                 'expires_at' => now()->addMinutes($minutes),
                 'withdrawal_waived_at' => now(),
@@ -120,6 +125,7 @@ class PaymentCheckoutService
             $order = Order::query()->create([
                 'user_id' => $checkout->user_id,
                 'total_price' => $checkout->total_price,
+                'service_fee' => $checkout->service_fee,
                 'status' => StatusEnum::PAID,
                 'paid_at' => now(),
                 'withdrawal_waived_at' => $checkout->withdrawal_waived_at,

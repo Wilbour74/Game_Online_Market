@@ -39,12 +39,19 @@ class UserAccountService
     public function changeRole(User $actor, User $target, UserRole $role): void
     {
         if ($actor->is($target)) {
-            throw new AccountActionRefused('Vous ne pouvez pas changer votre propre rôle.');
+            throw new AccountActionRefused('Tu ne peux pas changer ton propre rôle.');
         }
 
         $this->lockingAdmins(function () use ($target, $role): void {
             $target->refresh();
             $this->ensureNotAnonymized($target);
+
+            // Un acheteur ne devient vendeur qu'avec un dossier complet et jugé : sa demande
+            // en attente se valide dans la revue, pas par un simple changement de rôle.
+            if ($role === UserRole::SELLER && $target->role === UserRole::USER
+                && ($target->seller_status === SellerStatus::PENDING || ! $target->hasCompleteSellerProfile())) {
+                throw new AccountActionRefused('Valide d’abord sa demande vendeur dans la revue.');
+            }
 
             if ($target->isAdmin() && $role !== UserRole::ADMIN && $this->isLastActiveAdmin($target)) {
                 throw new AccountActionRefused('Impossible de retirer le rôle du dernier administrateur.');
@@ -59,7 +66,7 @@ class UserAccountService
     public function setSuspended(User $actor, User $target, bool $suspended): void
     {
         if ($suspended && $actor->is($target)) {
-            throw new AccountActionRefused('Vous ne pouvez pas suspendre votre propre compte.');
+            throw new AccountActionRefused('Tu ne peux pas suspendre ton propre compte.');
         }
 
         $this->lockingAdmins(function () use ($target, $suspended): void {
@@ -147,7 +154,7 @@ class UserAccountService
                 throw $exception;
             }
 
-            throw new AccountActionRefused('Une vente est en cours sur votre compte. Réessayez dans un instant.');
+            throw new AccountActionRefused('Une vente est en cours sur ton compte. Réessaie dans un instant.');
         }
     }
 

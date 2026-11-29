@@ -7,6 +7,7 @@ use App\Enums\UserRole;
 use App\Exceptions\AccountActionRefused;
 use App\Models\Games;
 use App\Models\GamesKeys;
+use App\Models\SellerProfile;
 use App\Models\User;
 use App\Services\UserAccountService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -50,6 +51,7 @@ class AdminManagementTest extends TestCase
     public function test_an_admin_can_change_a_role(): void
     {
         $user = User::factory()->create();
+        SellerProfile::factory()->create(['user_id' => $user->id]);
 
         $this->actingAs($this->admin)
             ->patch("/admin/users/{$user->id}/role", ['role' => 'seller'])
@@ -58,6 +60,23 @@ class AdminManagementTest extends TestCase
         $user->refresh();
         $this->assertSame(UserRole::SELLER, $user->role);
         $this->assertSame(SellerStatus::APPROVED, $user->seller_status);
+    }
+
+    public function test_a_pending_candidate_cannot_be_made_seller_by_a_role_change(): void
+    {
+        $candidate = User::factory()->pendingSeller()->create();
+        $buyer = User::factory()->create();
+
+        $this->actingAs($this->admin)
+            ->patch("/admin/users/{$candidate->id}/role", ['role' => 'seller'])
+            ->assertSessionHas('error', 'Valide d’abord sa demande vendeur dans la revue.');
+
+        $this->actingAs($this->admin)
+            ->patch("/admin/users/{$buyer->id}/role", ['role' => 'seller'])
+            ->assertSessionHas('error', 'Valide d’abord sa demande vendeur dans la revue.');
+
+        $this->assertSame(UserRole::USER, $candidate->refresh()->role);
+        $this->assertSame(UserRole::USER, $buyer->refresh()->role);
     }
 
     public function test_the_role_is_validated(): void
@@ -86,7 +105,7 @@ class AdminManagementTest extends TestCase
 
         $this->actingAs($this->admin)
             ->patch("/admin/users/{$this->admin->id}/role", ['role' => 'user'])
-            ->assertSessionHas('error', 'Vous ne pouvez pas changer votre propre rôle.');
+            ->assertSessionHas('error', 'Tu ne peux pas changer ton propre rôle.');
 
         $this->assertSame(UserRole::ADMIN, $this->admin->refresh()->role);
     }

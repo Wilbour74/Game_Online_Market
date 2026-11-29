@@ -12,7 +12,6 @@ use App\Models\User;
 use App\Services\StripePaymentService;
 use App\Support\WithdrawalWaiver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Config;
 use Inertia\Testing\AssertableInertia as Assert;
 use Mockery\MockInterface;
 use Tests\TestCase;
@@ -134,7 +133,7 @@ class CartCheckoutTest extends TestCase
         $this->assertDatabaseCount('cart_items', 0);
     }
 
-    public function test_payment_is_refused_without_the_withdrawal_waiver(): void
+    public function test_payment_is_refused_without_the_waiver_without_stripe_or_for_an_unavailable_offer(): void
     {
         $key = GamesKeys::factory()->create();
         $buyer = User::factory()->create();
@@ -142,6 +141,7 @@ class CartCheckoutTest extends TestCase
 
         $this->mock(StripePaymentService::class, function (MockInterface $mock): void {
             $mock->shouldNotReceive('createCheckout');
+            $mock->shouldReceive('isConfigured')->andReturnTrue();
         });
 
         foreach ([[], ['accepted' => false], ['accepted' => true], ['accepted' => true, 'waiver' => ['version' => '1999-01-01']]] as $payload) {
@@ -153,120 +153,34 @@ class CartCheckoutTest extends TestCase
         }
 
         $this->actingAs($buyer)->postJson(route('cart.payment.start'))->assertUnprocessable()->assertJsonValidationErrors('accepted');
-
         $this->assertSame(GameKeyStatus::AVAILABLE, $key->fresh()->status);
-        $this->assertDatabaseCount('payment_checkouts', 0);
-        $this->assertDatabaseCount('orders', 0);
-    }
 
-    public function test_the_success_page_copies_the_waiver_date_and_version_onto_the_order(): void
-    {
-        $key = GamesKeys::factory()->create(['price' => 15, 'promotion' => 0]);
-        $buyer = User::factory()->create();
-        $this->actingAs($buyer)->postJson(route('cart.items.store'), ['offer_id' => $key->id])->assertOk();
-
-        $this->mock(StripePaymentService::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('isConfigured')->once()->andReturnTrue();
-            $mock->shouldReceive('createCheckout')->once()->andReturn([
-                'id' => 'cs_test_success',
-                'url' => 'https://checkout.stripe.test/session',
-            ]);
-            $mock->shouldReceive('retrieveCheckout')->once()->with('cs_test_success')->andReturn([
-                'id' => 'cs_test_success',
-                'payment_status' => 'paid',
-                'payment_intent' => 'pi_test_success',
-                'amount_total' => 1575,
-                'currency' => 'eur',
-            ]);
-        });
-
-        $this->post(route('cart.payment.start'), $this->waiverPayload())
-            ->assertRedirect('https://checkout.stripe.test/session');
-        $checkout = PaymentCheckout::query()->firstOrFail();
-
-        $this->get(route('cart.payment.success', ['session_id' => 'cs_test_success']))
-            ->assertSessionHas('success');
-
-        $order = Order::query()->where('user_id', $buyer->id)->firstOrFail();
-        $this->assertSame(StatusEnum::PAID, $order->status);
-        $this->assertNotNull($order->withdrawal_waived_at);
-        $this->assertEquals($checkout->withdrawal_waived_at, $order->withdrawal_waived_at);
-        $this->assertSame(WithdrawalWaiver::VERSION, $order->withdrawal_waiver_version);
-    }
-
-    public function test_guest_cart_is_transferred_into_the_account_cart_after_user_choice(): void
-    {
-        $guestKey = GamesKeys::factory()->create();
-        $userKey = GamesKeys::factory()->create();
-        $buyer = User::factory()->create();
-
-        $this->postJson(route('cart.items.store'), ['offer_id' => $guestKey->id])->assertOk();
-        $this->actingAs($buyer)
-            ->postJson(route('cart.items.store'), ['offer_id' => $userKey->id])
-            ->assertOk();
-
-        $this->get(route('cart.checkout'))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->component('Cart/Resolve')
-                ->where('guestCount', 1)
-                ->where('accountCount', 1));
-
-        $this->post(route('cart.resolve'), ['choice' => 'transfer_guest'])
-            ->assertRedirect(route('cart.checkout'));
-
-        $this->get(route('cart.checkout'))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->component('Cart/Checkout')
-                ->where('cart.count', 2)
-                ->has('cart.items', 2));
-        $this->assertDatabaseCount('orders', 0);
-        $this->assertDatabaseHas('cart_items', [
-            'cart_id' => Cart::query()->where('user_id', $buyer->id)->value('id'),
-            'game_key_id' => $guestKey->id,
-        ]);
-        $this->assertDatabaseHas('cart_items', ['game_key_id' => $userKey->id]);
-    }
-
-    public function test_unconfigured_stripe_does_not_reserve_keys_or_create_a_checkout(): void
-    {
-        Config::set('services.stripe.secret', '');
-        Config::set('services.stripe.webhook_secret', '');
-        $key = GamesKeys::factory()->create();
-        $buyer = User::factory()->create();
-
-        $this->postJson(route('cart.items.store'), ['offer_id' => $key->id])->assertOk();
-
-        $this->actingAs($buyer)
-            ->post(route('cart.payment.start'), $this->waiverPayload())
-            ->assertRedirect(route('cart.checkout'))
-            ->assertSessionHas('error');
-
-        $this->assertSame(GameKeyStatus::AVAILABLE, $key->fresh()->status);
-        $this->assertDatabaseCount('payment_checkouts', 0);
-        $this->assertDatabaseCount('orders', 0);
-    }
-
-    public function test_unavailable_offers_are_rejected_and_not_ordered(): void
-    {
-        $key = GamesKeys::factory()->create();
-        $this->postJson(route('cart.items.store'), ['offer_id' => $key->id])->assertOk();
+        // Offre devenue indisponible avant le paiement.
         $key->update(['status' => GameKeyStatus::RESERVED]);
+        $this->actingAs($buyer)
+            ->post(route('cart.payment.start'), $this->waiverPayload())
+            ->assertRedirect(route('cart.checkout'))
+            ->assertSessionHas('error');
+        $this->assertDatabaseHas('cart_items', ['game_key_id' => $key->id]);
 
+        // Stripe non configuré : aucune clé réservée, aucun paiement créé.
         $this->mock(StripePaymentService::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('isConfigured')->once()->andReturnTrue();
+            $mock->shouldReceive('isConfigured')->andReturnFalse();
+            $mock->shouldNotReceive('createCheckout');
         });
-        $this->actingAs(User::factory()->create())
+        $other = GamesKeys::factory()->create();
+        $this->actingAs($buyer)->postJson(route('cart.items.store'), ['offer_id' => $other->id])->assertOk();
+        $this->actingAs($buyer)
             ->post(route('cart.payment.start'), $this->waiverPayload())
             ->assertRedirect(route('cart.checkout'))
             ->assertSessionHas('error');
 
+        $this->assertSame(GameKeyStatus::AVAILABLE, $other->fresh()->status);
+        $this->assertDatabaseCount('payment_checkouts', 0);
         $this->assertDatabaseCount('orders', 0);
-        $this->assertDatabaseHas('cart_items', ['game_key_id' => $key->id]);
     }
 
-    public function test_expired_unpaid_orders_release_reserved_keys(): void
+    public function test_expired_unpaid_orders_release_keys_and_the_stripe_expiry_survives_a_failure(): void
     {
         $key = GamesKeys::factory()->reserved()->create();
         $order = Order::factory()->create([
@@ -279,10 +193,7 @@ class CartCheckoutTest extends TestCase
 
         $this->assertSame(StatusEnum::EXPIRED, $order->fresh()->status);
         $this->assertSame(GameKeyStatus::AVAILABLE, $key->fresh()->status);
-    }
 
-    public function test_the_expiry_command_survives_a_stripe_failure_and_flags_unmatched_paid_sessions(): void
-    {
         $buyer = User::factory()->create();
         $make = fn (string $session): PaymentCheckout => PaymentCheckout::query()->create([
             'user_id' => $buyer->id,

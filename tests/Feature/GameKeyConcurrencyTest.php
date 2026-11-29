@@ -30,7 +30,7 @@ class GameKeyConcurrencyTest extends TestCase
         return [$stale, $order];
     }
 
-    public function test_a_stale_key_is_not_withdrawn_once_sold(): void
+    public function test_a_stale_key_is_not_withdrawn_once_sold_and_the_database_refuses_to_delete_it(): void
     {
         [$stale, $order] = $this->keySoldBehindTheBack();
 
@@ -46,57 +46,48 @@ class GameKeyConcurrencyTest extends TestCase
         $gone = GamesKeys::factory()->create();
         GamesKeys::query()->whereKey($gone->id)->delete();
         $this->assertFalse(app(GameKeyInventory::class)->withdraw($gone));
-    }
-
-    public function test_the_database_refuses_to_delete_a_key_sold_in_an_order(): void
-    {
-        [$key, $order] = $this->keySoldBehindTheBack();
 
         try {
-            $key->game->delete();
+            $stale->game->delete();
             $this->fail('La suppression aurait dû être refusée.');
         } catch (QueryException) {
-            $this->assertDatabaseHas('products_orders', ['order_id' => $order->id, 'game_key_id' => $key->id]);
+            $this->assertDatabaseHas('products_orders', ['order_id' => $order->id, 'game_key_id' => $stale->id]);
         }
 
         $this->expectException(QueryException::class);
-        DB::table('game_key')->where('id', $key->id)->delete();
+        DB::table('game_key')->where('id', $stale->id)->delete();
     }
 
-    public function test_a_sale_landing_during_the_account_closure_is_a_flash_not_a_500(): void
+    public function test_closing_an_account_keeps_sold_keys_and_a_sale_landing_meanwhile_is_a_flash_not_a_500(): void
     {
         $seller = User::factory()->seller()->create();
-        $key = GamesKeys::factory()->forSeller($seller)->create();
-        $order = Order::factory()->create();
+        [$sold, $soldOrder] = $this->keySoldBehindTheBack();
+        $free = GamesKeys::factory()->forSeller($seller)->create();
+
+        $this->actingAs($seller)->delete('/profile', ['password' => 'password'])->assertRedirect('/');
+        $this->assertModelMissing($free);
+        $this->assertModelExists($sold);
+        $this->assertModelExists($soldOrder);
 
         // La vente arrive entre la vérification de l'historique et la suppression.
+        $racing = User::factory()->seller()->create();
+        $key = GamesKeys::factory()->forSeller($racing)->create();
+        $order = Order::factory()->create();
+
         User::deleting(fn () => DB::table('products_orders')->insert([
             'order_id' => $order->id,
             'game_key_id' => $key->id,
             'unit_price' => 5,
         ]));
 
-        $this->actingAs($seller)
+        $this->actingAs($racing)
             ->from('/profile')
             ->delete('/profile', ['password' => 'password'])
             ->assertRedirect('/profile')
             ->assertSessionHas('error', 'Une vente est en cours sur ton compte. Réessaie dans un instant.');
 
-        $this->assertAuthenticatedAs($seller);
+        $this->assertAuthenticatedAs($racing);
         $this->assertModelExists($key);
-        $this->assertNotNull($seller->fresh());
-    }
-
-    public function test_closing_the_account_of_a_buyer_keeps_working_with_the_restriction(): void
-    {
-        $seller = User::factory()->seller()->create();
-        [$key, $order] = $this->keySoldBehindTheBack();
-        $free = GamesKeys::factory()->forSeller($seller)->create();
-
-        $this->actingAs($seller)->delete('/profile', ['password' => 'password'])->assertRedirect('/');
-
-        $this->assertModelExists($key);
-        $this->assertModelExists($order);
-        $this->assertModelMissing($free);
+        $this->assertNotNull($racing->fresh());
     }
 }

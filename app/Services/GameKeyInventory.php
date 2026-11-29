@@ -22,7 +22,10 @@ class GameKeyInventory
 
     public function withdraw(GamesKeys $key): bool
     {
-        return $this->whileChangeable($key, fn (GamesKeys $locked) => $locked->delete());
+        return $this->whileChangeable($key, function (GamesKeys $locked): void {
+            GamesKeys::forgetAbandonedCheckouts([$locked->id]);
+            $locked->delete();
+        });
     }
 
     private function whileChangeable(GamesKeys $key, Closure $change): bool

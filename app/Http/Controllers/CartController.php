@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Services\CartService;
+use App\Services\PaymentCheckoutService;
+use App\Services\StripePaymentService;
 use App\Support\WithdrawalWaiver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -61,8 +63,12 @@ class CartController extends Controller
         return response()->json($cart->state($cart->current($request)));
     }
 
-    public function checkout(Request $request, CartService $cart): Response|RedirectResponse
-    {
+    public function checkout(
+        Request $request,
+        CartService $cart,
+        PaymentCheckoutService $checkoutService,
+        StripePaymentService $stripe,
+    ): Response|RedirectResponse {
         if ($request->user() === null) {
             return redirect()->guest(route('login'))
                 ->with('error', 'Connecte-toi pour continuer vers le paiement.');
@@ -76,6 +82,11 @@ class CartController extends Controller
                 'guestCount' => $guestCount,
                 'accountCount' => $userCart->items()->count(),
             ]);
+        }
+
+        // Retour de Stripe sans « annuler » : libère les clés encore réservées par l'utilisateur.
+        if ($checkoutService->hasPending($request->user()) && $stripe->isConfigured()) {
+            $checkoutService->settlePending($request->user(), $stripe);
         }
 
         $userCart = $cart->current($request);

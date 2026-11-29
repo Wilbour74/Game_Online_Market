@@ -5,7 +5,9 @@ namespace Tests\Feature;
 use App\Enums\UserRole;
 use App\Exceptions\AccountActionRefused;
 use App\Models\GamesKeys;
+use App\Models\PaymentCheckout;
 use App\Models\User;
+use App\Services\PaymentCheckoutService;
 use App\Services\UserAccountService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
@@ -118,5 +120,29 @@ class AccountClosureTest extends TestCase
         Auth::forgetGuards();
         $this->expectException(AccountActionRefused::class);
         app(UserAccountService::class)->changeRole($anonymized, $other, UserRole::USER);
+    }
+
+    public function test_a_key_freed_by_an_abandoned_checkout_can_be_withdrawn_and_the_seller_can_close(): void
+    {
+        $seller = User::factory()->seller()->create();
+        $withdrawn = GamesKeys::factory()->forSeller($seller)->create(['price' => 10]);
+        $kept = GamesKeys::factory()->forSeller($seller)->create(['price' => 10]);
+        $buyer = User::factory()->create();
+
+        foreach ([$withdrawn, $kept] as $key) {
+            $checkout = PaymentCheckout::query()->create([
+                'user_id' => $buyer->id, 'total_price' => 10, 'service_fee' => 0, 'status' => 'pending',
+                'expires_at' => now()->addHour(), 'withdrawal_waived_at' => now(), 'withdrawal_waiver_version' => '1',
+            ]);
+            $key->update(['status' => 'reserved']);
+            $checkout->items()->create(['game_key_id' => $key->id, 'unit_price' => 10]);
+            app(PaymentCheckoutService::class)->release($checkout, 'expired');
+        }
+
+        $this->actingAs($seller)->delete("/seller/keys/{$withdrawn->id}")->assertSessionHas('success');
+        $this->assertModelMissing($withdrawn);
+
+        $this->actingAs($seller)->delete('/profile', ['password' => 'password'])->assertSessionHasNoErrors();
+        $this->assertModelMissing($kept);
     }
 }

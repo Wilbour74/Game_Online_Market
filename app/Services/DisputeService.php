@@ -35,7 +35,7 @@ class DisputeService
      */
     public function replace(KeyReport $report, string $code, string $role, ?User $actor): KeyReport
     {
-        $this->assertUsableCode($code);
+        $this->assertUsableCode($code, $report->game_key_id);
 
         try {
             return DB::transaction(function () use ($report, $code, $role, $actor): KeyReport {
@@ -455,7 +455,7 @@ class DisputeService
     /**
      * @throws ValidationException
      */
-    private function assertUsableCode(string $code): void
+    private function assertUsableCode(string $code, int $gameKeyId): void
     {
         if (GamesKeys::normalizeCode($code) === '') {
             throw ValidationException::withMessages(['code' => 'Le code de la clé ne contient aucun caractère utile.']);
@@ -463,6 +463,19 @@ class DisputeService
 
         if (GamesKeys::codeExists($code)) {
             throw $this->duplicate();
+        }
+
+        // Un code déjà signalé sur cette clé n'est plus dans `game_key` : seul le
+        // signalement en garde l'empreinte. Le reprendre bloquerait tout nouveau signalement.
+        $alreadyReported = KeyReport::query()
+            ->where('game_key_id', $gameKeyId)
+            ->where('key_code_hash', GamesKeys::hashCode($code))
+            ->exists();
+
+        if ($alreadyReported) {
+            throw ValidationException::withMessages([
+                'code' => 'Ce code a déjà été signalé sur cette clé : saisis un code inédit.',
+            ]);
         }
     }
 

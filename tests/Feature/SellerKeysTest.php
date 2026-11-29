@@ -78,6 +78,11 @@ class SellerKeysTest extends TestCase
                 ->assertSessionHasErrors('promotion');
         }
 
+        // Prix payé sous le minimum Stripe (0,50 €) : 0,60 € avec 20 % donne 0,48 €.
+        $this->actingAs($seller)
+            ->post('/seller/keys', $this->validKey(['price' => 0.60, 'promotion' => 20]))
+            ->assertSessionHasErrors('price');
+
         $this->assertSame(0, GamesKeys::query()->count());
     }
 
@@ -174,5 +179,17 @@ class SellerKeysTest extends TestCase
 
         $this->actingAs($seller)->getJson('/seller/games/search?q=quake')->assertOk()->assertJsonCount(10);
         $this->actingAs($seller)->getJson('/seller/games/search?q='.urlencode('%'))->assertOk()->assertExactJson([]);
+    }
+
+    public function test_an_admin_cannot_sell_and_every_page_forbids_framing(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        $this->actingAs($admin)->post('/seller/keys', $this->validKey())->assertForbidden();
+        $this->assertSame(0, GamesKeys::query()->count());
+
+        $response = $this->actingAs($admin)->get('/admin');
+        $this->assertSame('DENY', $response->headers->get('X-Frame-Options'));
+        $this->assertSame("frame-ancestors 'none'", $response->headers->get('Content-Security-Policy'));
     }
 }

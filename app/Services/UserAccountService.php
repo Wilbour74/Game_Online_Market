@@ -6,6 +6,7 @@ use App\Enums\GameKeyStatus;
 use App\Enums\SellerStatus;
 use App\Enums\UserRole;
 use App\Exceptions\AccountActionRefused;
+use App\Models\GamesKeys;
 use App\Models\User;
 use Closure;
 use Illuminate\Database\QueryException;
@@ -55,6 +56,12 @@ class UserAccountService
 
             if ($target->isAdmin() && $role !== UserRole::ADMIN && $this->isLastActiveAdmin($target)) {
                 throw new AccountActionRefused('Impossible de retirer le rôle du dernier administrateur.');
+            }
+
+            if ($role === UserRole::USER && $target->role === UserRole::SELLER) {
+                // Il perd l'accès à /seller/* : ses offres ne restent pas en vente.
+                // Ses clés vendues restent, leurs litiges se gèrent côté admin.
+                $this->withdrawUnsoldKeys($target);
             }
 
             $target->role = $role;
@@ -179,6 +186,7 @@ class UserAccountService
                 return;
             }
 
+            GamesKeys::forgetAbandonedCheckouts($user->gameKeys()->pluck('id'));
             $this->profiles->erase($user, keepLegalData: false);
             $user->delete();
 
@@ -205,12 +213,23 @@ class UserAccountService
         return $profile !== null && $profile->isProfessional() && $profile->isComplete();
     }
 
+    /**
+     * Retire les clés en vente sans commande : le vendeur n'a plus (ou plus le
+     * droit d'avoir) d'offre. Les clés vendues ou réservées restent.
+     */
+    private function withdrawUnsoldKeys(User $user): void
+    {
+        $keys = $user->gameKeys()
+            ->where('status', GameKeyStatus::AVAILABLE)
+            ->whereDoesntHave('orders');
+
+        GamesKeys::forgetAbandonedCheckouts((clone $keys)->pluck('id'));
+        $keys->delete();
+    }
+
     private function anonymize(User $user): void
     {
-        $user->gameKeys()
-            ->where('status', GameKeyStatus::AVAILABLE)
-            ->whereDoesntHave('orders')
-            ->delete();
+        $this->withdrawUnsoldKeys($user);
 
         // DSA, art. 30, §5 : le dossier d'un vendeur pro est gardé 6 mois après
         // la fin de la relation, qu'il ait vendu ou non. Un particulier n'est pas

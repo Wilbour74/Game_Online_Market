@@ -119,11 +119,13 @@ class SellerBalanceTest extends TestCase
         $open = $this->report($this->sale(50, daysAgo: 30), KeyReportStatus::OPEN);
         $this->report($this->sale(15, daysAgo: 20), KeyReportStatus::SELLER_REPLIED);
         $this->sale(5, daysAgo: 20);
-        $this->report($this->sale(10, daysAgo: 30), KeyReportStatus::REPLACED);
+        $this->report($this->sale(10, daysAgo: 30), KeyReportStatus::REPLACED)->update(['resolved_at' => now()->subDays(4)]);
+        // Remplacée il y a 1 h : l'acheteur peut encore la signaler 72 h, donc bloquée.
+        $this->report($this->sale(7, daysAgo: 30), KeyReportStatus::REPLACED)->update(['resolved_at' => now()->subHour()]);
 
         $balance = $this->balance();
         $this->assertSame(15.0, $balance['available']);
-        $this->assertSame(65.0, $balance['blocked']);
+        $this->assertSame(72.0, $balance['blocked']);
         // Un litige n'a pas de date de déblocage.
         $this->assertNull($balance['next_unlock_at']);
 
@@ -131,7 +133,7 @@ class SellerBalanceTest extends TestCase
 
         $balance = $this->balance();
         $this->assertSame(65.0, $balance['available']);
-        $this->assertSame(15.0, $balance['blocked']);
+        $this->assertSame(22.0, $balance['blocked']);
     }
 
     public function test_a_refunded_key_leaves_both_balances_and_a_reported_again_key_is_not_counted_twice(): void
@@ -159,8 +161,8 @@ class SellerBalanceTest extends TestCase
         $reopened->save();
         $this->report($reopened, KeyReportStatus::OPEN);
 
-        // Remplacée une seule fois : disponible, comptée une seule fois.
-        $this->report($this->sale(11, daysAgo: 30), KeyReportStatus::REPLACED);
+        // Remplacée une seule fois, il y a plus de 72 h : disponible, comptée une seule fois.
+        $this->report($this->sale(11, daysAgo: 30), KeyReportStatus::REPLACED)->update(['resolved_at' => now()->subDays(4)]);
 
         $balance = $this->balance();
         $this->assertSame(20.0, $balance['available']);

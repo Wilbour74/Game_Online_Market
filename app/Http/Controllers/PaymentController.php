@@ -31,6 +31,8 @@ class PaymentController extends Controller
             );
         }
 
+        $checkoutService->settlePending($request->user(), $stripe);
+
         $checkout = $checkoutService->reserveCart(
             $cartService->current($request),
             $request->user(),

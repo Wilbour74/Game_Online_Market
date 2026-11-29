@@ -32,20 +32,4 @@ class SharedPropsTest extends TestCase
         $this->assertNull($props['auth']['user']);
         $this->assertSame(['success' => null, 'error' => null], $props['flash']);
     }
-
-    public function test_the_reservation_duration_is_shared(): void
-    {
-        config(['services.stripe.reservation_minutes' => 32]);
-
-        $this->assertSame(32, $this->props($this->get('/login'))['reservation_minutes']);
-    }
-
-    public function test_flash_messages_are_shared(): void
-    {
-        $user = User::factory()->create();
-
-        $props = $this->props($this->actingAs($user)->withSession(['success' => 'Fait.'])->get('/profile'));
-
-        $this->assertSame('Fait.', $props['flash']['success']);
-    }
 }

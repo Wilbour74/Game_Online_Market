@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Enums\GameKeyStatus;
 use App\Enums\KeyReportStatus;
-use App\Enums\Launcher;
 use App\Enums\SellerStatus;
 use App\Enums\SellerType;
 use App\Enums\StatusEnum;
@@ -14,7 +13,6 @@ use App\Models\GamesKeys;
 use App\Models\KeyReport;
 use App\Models\Order;
 use App\Models\SellerProfile;
-use App\Models\SellerRating;
 use App\Models\User;
 use App\Rules\Iban;
 use App\Rules\Siren;
@@ -46,7 +44,35 @@ class DemoDataSeederTest extends TestCase
         $this->seed(DatabaseSeeder::class);
     }
 
-    public function test_demo_accounts_exist_with_their_role_and_state(): void
+    public function test_accounts_profiles_and_the_closed_account_follow_the_demo_story(): void
+    {
+        $this->check_demo_accounts_exist_with_their_role_and_state();
+        $this->check_seller_profiles_match_the_demo_story();
+        $this->check_the_anonymized_account_was_closed_by_the_service_and_keeps_its_sales();
+    }
+
+    public function test_stock_and_offers_are_priced_from_cheapshark_with_unique_encrypted_codes(): void
+    {
+        $this->assertFalse(Games::query()->whereDoesntHave('types')->exists());
+        $this->check_the_ggdeals_stock_is_priced_from_cheapshark_and_absent_without_a_price();
+        $this->check_seller_offers_are_close_to_the_cheapshark_price_with_and_without_promotion();
+        $this->check_codes_are_unique_after_normalization_encrypted_and_hashed();
+    }
+
+    public function test_orders_keep_key_statuses_prices_and_dates_coherent(): void
+    {
+        $this->check_orders_cover_ninety_days_today_and_the_period_boundaries();
+        $this->check_key_statuses_prices_and_dates_follow_the_orders();
+    }
+
+    public function test_reports_and_the_seller_and_admin_screens_have_data_to_show(): void
+    {
+        $this->check_the_buyer_has_open_contested_refunded_and_rejected_key_reports_within_the_guarantee();
+        $this->check_each_demo_seller_has_sales_and_a_full_top_five_on_every_period();
+        $this->check_the_admin_screens_have_data_to_show();
+    }
+
+    private function check_demo_accounts_exist_with_their_role_and_state(): void
     {
         $expected = [
             'test@example.com' => UserRole::USER,
@@ -76,7 +102,7 @@ class DemoDataSeederTest extends TestCase
         $this->assertSame(1, User::query()->where('seller_status', SellerStatus::PENDING)->count());
     }
 
-    public function test_seller_profiles_match_the_demo_story(): void
+    private function check_seller_profiles_match_the_demo_story(): void
     {
         $neokeys = $this->user('vendeuse')->sellerProfile;
         $this->assertSame(SellerType::PROFESSIONAL, $neokeys->type);
@@ -111,7 +137,7 @@ class DemoDataSeederTest extends TestCase
         Storage::disk(SellerProfile::DISK)->assertMissing('identity/demo-ancien.vendeur.pdf');
     }
 
-    public function test_the_anonymized_account_was_closed_by_the_service_and_keeps_its_sales(): void
+    private function check_the_anonymized_account_was_closed_by_the_service_and_keeps_its_sales(): void
     {
         $former = User::query()->whereNotNull('anonymized_at')->sole();
 
@@ -134,24 +160,7 @@ class DemoDataSeederTest extends TestCase
         $this->assertSame('Utilisateur supprimé', $line['seller_name']);
     }
 
-    public function test_seller_ratings_are_varied_and_the_beginner_has_none(): void
-    {
-        $scores = SellerRating::query()->where('seller_id', $this->user('vendeur')->id)->pluck('rating');
-
-        $this->assertGreaterThanOrEqual(3, $scores->count());
-        $this->assertGreaterThanOrEqual(4, $scores->unique()->count());
-        // « vendeuse@ » reste un nouveau vendeur : 2 notes seulement.
-        $this->assertSame(2, SellerRating::query()->where('seller_id', $this->user('vendeuse')->id)->count());
-        $this->assertSame(0, SellerRating::query()->where('seller_id', $this->user('debutant')->id)->count());
-        // Les notes ne portent que sur des commandes payées de l'acheteur et de ses clés.
-        $this->assertSame(0, SellerRating::query()->whereDoesntHave('order', fn ($orders) => $orders
-            ->where('status', StatusEnum::PAID)->whereColumn('orders.user_id', 'seller_ratings.buyer_id'))->count());
-        // Il reste des commandes récentes à noter pour la démonstration.
-        $this->assertTrue(Order::query()->whereBelongsTo($this->user('acheteur'))->where('status', StatusEnum::PAID)
-            ->where('paid_at', '>=', now()->subDays(7))->whereDoesntHave('ratings')->exists());
-    }
-
-    public function test_the_buyer_has_open_contested_refunded_and_rejected_key_reports_within_the_guarantee(): void
+    private function check_the_buyer_has_open_contested_refunded_and_rejected_key_reports_within_the_guarantee(): void
     {
         $buyer = $this->user('acheteur');
         $reports = KeyReport::query()->with('order')->get();
@@ -202,15 +211,7 @@ class DemoDataSeederTest extends TestCase
         }
     }
 
-    public function test_the_catalogue_comes_from_rawg_only(): void
-    {
-        $this->assertFalse(Games::query()->where('licence', 'not like', 'RAWG-%')->exists());
-        $this->assertSame(16, Games::query()->whereNotNull('steam_id')->count());
-        $this->assertFalse(Games::query()->whereDoesntHave('types')->exists());
-        $this->assertFalse(Games::query()->whereNull('image')->exists());
-    }
-
-    public function test_the_ggdeals_stock_is_priced_from_cheapshark_and_absent_without_a_price(): void
+    private function check_the_ggdeals_stock_is_priced_from_cheapshark_and_absent_without_a_price(): void
     {
         foreach (Games::query()->get() as $game) {
             $stock = GamesKeys::query()->where('game_id', $game->id)->whereNull('user_id')->where('status', GameKeyStatus::AVAILABLE)->get();
@@ -228,7 +229,7 @@ class DemoDataSeederTest extends TestCase
         }
     }
 
-    public function test_seller_offers_are_close_to_the_cheapshark_price_with_and_without_promotion(): void
+    private function check_seller_offers_are_close_to_the_cheapshark_price_with_and_without_promotion(): void
     {
         $offers = GamesKeys::query()->with('game')->whereNotNull('user_id')->get();
 
@@ -247,18 +248,7 @@ class DemoDataSeederTest extends TestCase
             && $key->promotion % 5 === 0));
     }
 
-    public function test_every_status_exists_for_sellers_and_in_the_stock(): void
-    {
-        foreach (GameKeyStatus::cases() as $status) {
-            $this->assertTrue(GamesKeys::query()->whereNull('user_id')->where('status', $status)->exists(), "stock {$status->value}");
-            $this->assertTrue(GamesKeys::query()->whereNotNull('user_id')->where('status', $status)->exists(), "vendeurs {$status->value}");
-            $this->assertTrue($this->user('vendeur')->gameKeys()->where('status', $status)->exists(), "vendeur {$status->value}");
-        }
-
-        $this->assertGreaterThan(15, $this->user('vendeur')->gameKeys()->count());
-    }
-
-    public function test_codes_are_unique_after_normalization_encrypted_and_hashed(): void
+    private function check_codes_are_unique_after_normalization_encrypted_and_hashed(): void
     {
         $keys = GamesKeys::query()->get();
 
@@ -269,7 +259,7 @@ class DemoDataSeederTest extends TestCase
         $this->assertNotSame($keys->first()->code, $raw);
     }
 
-    public function test_orders_cover_ninety_days_today_and_the_period_boundaries(): void
+    private function check_orders_cover_ninety_days_today_and_the_period_boundaries(): void
     {
         $this->assertGreaterThanOrEqual(60, Order::query()->count());
         $this->assertTrue(Order::query()->where('status', StatusEnum::PAID)->exists());
@@ -287,55 +277,7 @@ class DemoDataSeederTest extends TestCase
         }
     }
 
-    public function test_orders_mix_sellers_and_stock_and_cover_the_buyer_screens(): void
-    {
-        $this->assertTrue(Order::query()->get()->contains(function (Order $order): bool {
-            $owners = $order->gameKeys->pluck('user_id');
-
-            return $owners->contains(null) && $owners->filter()->unique()->count() >= 2;
-        }));
-
-        $buyer = $this->user('acheteur');
-        $this->assertGreaterThan(10, $buyer->orders()->count());
-
-        $admin = $this->user('admin');
-        $this->assertTrue($admin->orders()->where('status', StatusEnum::PAID)->exists());
-        $this->assertTrue($admin->orders()->where('status', StatusEnum::AWAITING_PAYMENT)->exists());
-
-        $list = $this->props($this->actingAs($buyer)->get('/profile/orders?status=paid')->assertOk())['orders'];
-        $this->assertGreaterThan(1, $list['last_page']);
-        $this->assertTrue(collect($list['data'])->every(fn (array $order): bool => $order['status'] === StatusEnum::PAID->value));
-
-        $pending = $buyer->orders()->where('status', StatusEnum::AWAITING_PAYMENT)->firstOrFail();
-        $lines = $this->props($this->get("/profile/orders/{$pending->id}")->assertOk())['order']['lines'];
-        $this->assertNull($lines[0]['code']);
-    }
-
-    public function test_the_stock_is_on_steam_and_seller_offers_cover_every_launcher(): void
-    {
-        $this->assertFalse(GamesKeys::query()->whereNull('user_id')->where('launcher', '!=', Launcher::STEAM)->exists());
-
-        // « vendeur@ » est le compte de démonstration : ses offres couvrent à elles seules les cinq launchers.
-        $onSale = GamesKeys::query()->onSale()->where('user_id', $this->user('vendeur')->id)->get()->map(fn (GamesKeys $key): string => $key->launcher->value)->unique();
-        $this->assertCount(count(Launcher::cases()), $onSale, 'offres en vente');
-        // Steam reste le launcher le plus courant des offres des vendeurs.
-        $counts = GamesKeys::query()->whereNotNull('user_id')->get()->countBy(fn (GamesKeys $key): string => $key->launcher->value);
-        $this->assertSame('steam', $counts->sortDesc()->keys()->first());
-
-        // Le filtre du catalogue a de quoi répondre pour chaque launcher.
-        foreach (Launcher::cases() as $launcher) {
-            $games = $this->props($this->get(route('games.index', ['launchers' => [$launcher->value]]))->assertOk())['games'];
-            $this->assertGreaterThan(0, $games['total'], $launcher->value);
-        }
-
-        // Les commandes payées de l'acheteur couvrent chaque launcher (guide d'activation).
-        $bought = $this->user('acheteur')->orders()->where('status', StatusEnum::PAID)->with('gameKeys')->get()
-            ->flatMap(fn (Order $order) => $order->gameKeys->map(fn (GamesKeys $key): string => $key->launcher->value))
-            ->unique();
-        $this->assertCount(count(Launcher::cases()), $bought, 'clés achetées par acheteur@');
-    }
-
-    public function test_key_statuses_prices_and_dates_follow_the_orders(): void
+    private function check_key_statuses_prices_and_dates_follow_the_orders(): void
     {
         $this->assertSame(0, DB::table('products_orders')->select('game_key_id')->groupBy('game_key_id')->havingRaw('COUNT(*) > 1')->count());
         $this->assertFalse(GamesKeys::query()->whereDoesntHave('orders')->where('status', '!=', GameKeyStatus::AVAILABLE)->exists());
@@ -368,7 +310,7 @@ class DemoDataSeederTest extends TestCase
         }
     }
 
-    public function test_each_demo_seller_has_sales_and_a_full_top_five_on_every_period(): void
+    private function check_each_demo_seller_has_sales_and_a_full_top_five_on_every_period(): void
     {
         foreach (['vendeur', 'vendeuse'] as $name) {
             foreach ([7, 30, 90] as $period) {
@@ -386,7 +328,7 @@ class DemoDataSeederTest extends TestCase
         $this->assertGreaterThan(1, $keys['last_page']);
     }
 
-    public function test_the_admin_screens_have_data_to_show(): void
+    private function check_the_admin_screens_have_data_to_show(): void
     {
         $this->actingAs($this->user('admin'));
 

@@ -81,6 +81,7 @@ class SalesStatistics
             'has_sales' => $totals->units_sold > 0,
             'summary' => [
                 'sales_volume' => $volume,
+                'service_fees' => $this->serviceFees($period),
                 'orders_count' => (int) $ordersByStatus->sum(),
                 'users_count' => User::query()->notAnonymized()->count(),
                 'sellers_count' => User::query()->notAnonymized()->where('role', UserRole::SELLER)->count(),
@@ -98,6 +99,21 @@ class SalesStatistics
             'top_sellers' => $this->topSellers($period),
             'top_games' => $this->topGames($this->sales($period)),
         ];
+    }
+
+    /**
+     * Frais de service encaissés sur les commandes payées de la période. Ils
+     * viennent de `orders`, pas de `products_orders` : une jointure par ligne
+     * les compterait une fois par clé. Ils ne font pas partie du volume de
+     * ventes, qui reste la somme des `unit_price`.
+     */
+    private function serviceFees(int $period): float
+    {
+        return round((float) Order::query()
+            ->where('status', StatusEnum::PAID)
+            ->where('paid_at', '>=', $this->periodStart($period))
+            ->where('paid_at', '<=', $this->periodEnd())
+            ->sum('service_fee'), 2);
     }
 
     private function sales(int $period): Builder

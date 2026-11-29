@@ -57,6 +57,7 @@ class OrderController extends Controller
                 'expires_at' => $order->expires_at?->toIso8601String(),
                 'withdrawal_waived_at' => $order->withdrawal_waived_at?->toIso8601String(),
                 'total_price' => (float) $order->total_price,
+                'service_fee' => (float) $order->service_fee,
                 'status' => $order->status->value,
                 'seller_ratings' => $this->sellerRatings($order, $ratings),
                 // Délai de garantie : le bouton « Signaler un problème » n'existe que pendant ce délai.

@@ -14,6 +14,7 @@ class PaymentCheckout extends Model
         'stripe_session_id',
         'stripe_payment_intent_id',
         'total_price',
+        'service_fee',
         'status',
         'expires_at',
         'withdrawal_waived_at',
@@ -24,6 +25,7 @@ class PaymentCheckout extends Model
     {
         return [
             'total_price' => 'decimal:2',
+            'service_fee' => 'decimal:2',
             'expires_at' => 'datetime',
             'withdrawal_waived_at' => 'datetime',
         ];

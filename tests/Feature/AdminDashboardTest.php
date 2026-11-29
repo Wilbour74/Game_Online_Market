@@ -73,9 +73,14 @@ class AdminDashboardTest extends TestCase
         User::factory()->create(['anonymized_at' => now()]);
         $buyer = User::factory()->create();
 
-        $this->paidOrder([[$this->sold(seller: $seller), 20], [$this->sold(), 10.5]], now()->subDays(2), $buyer);
-        $this->paidOrder([[$this->sold(), 100]], now()->subDays(40), $buyer);
-        $this->pendingOrder([[GamesKeys::factory()->reserved()->create(), 7]], $buyer);
+        // Les frais de service ne comptent que sur les commandes payées de la période,
+        // et ne changent pas le volume de ventes.
+        $this->paidOrder([[$this->sold(seller: $seller), 20], [$this->sold(), 10.5]], now()->subDays(2), $buyer)
+            ->update(['service_fee' => 1.53, 'total_price' => 32.03]);
+        $this->paidOrder([[$this->sold(), 100]], now()->subDays(40), $buyer)
+            ->update(['service_fee' => 5, 'total_price' => 105]);
+        $this->pendingOrder([[GamesKeys::factory()->reserved()->create(), 7]], $buyer)
+            ->update(['service_fee' => 0.35, 'total_price' => 7.35]);
         GamesKeys::factory()->count(2)->create();
 
         $props = $this->dashboard();
@@ -84,6 +89,7 @@ class AdminDashboardTest extends TestCase
         $this->assertTrue($props['has_sales']);
         $this->assertEquals([
             'sales_volume' => 30.5,
+            'service_fees' => 1.53,
             'orders_count' => 2,
             'users_count' => 3,
             'sellers_count' => 1,
@@ -93,10 +99,12 @@ class AdminDashboardTest extends TestCase
         $this->assertSame([
             ['status' => 'paid', 'count' => 1],
             ['status' => 'awaiting payment', 'count' => 1],
+            ['status' => 'expired', 'count' => 0],
         ], $props['orders_by_status']);
 
         $longer = $this->dashboard('?period=90');
         $this->assertEquals(130.5, $longer['summary']['sales_volume']);
+        $this->assertEquals(6.53, $longer['summary']['service_fees']);
         $this->assertSame(3, $longer['summary']['orders_count']);
     }
 

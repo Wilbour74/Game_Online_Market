@@ -38,7 +38,9 @@ class CartCheckoutTest extends TestCase
             'seller' => 'Fake seller',
         ])->assertOk()
             ->assertJsonPath('count', 1)
-            ->assertJsonPath('total', 10)
+            ->assertJsonPath('subtotal', 10)
+            ->assertJsonPath('service_fee', 0.5)
+            ->assertJsonPath('total', 10.5)
             ->assertJsonPath('items.0.price', 10)
             ->assertJsonMissingPath('items.0.code');
 
@@ -77,7 +79,9 @@ class CartCheckoutTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Cart/Checkout')
                 ->where('cart.count', 1)
-                ->where('cart.total', 15)
+                ->where('cart.subtotal', 15)
+                ->where('cart.service_fee', 0.75)
+                ->where('cart.total', 15.75)
                 ->where('waiver.text', WithdrawalWaiver::TEXT)
                 ->where('waiver.version', WithdrawalWaiver::VERSION)
                 ->where('waiver.warranty_url', route('warranty')));
@@ -100,7 +104,7 @@ class CartCheckoutTest extends TestCase
                     'payment_status' => 'paid',
                     'payment_intent' => 'pi_test_payment',
                     'checkout_id' => '1',
-                    'amount_total' => 1500,
+                    'amount_total' => 1575,
                     'currency' => 'eur',
                 ],
             ]);
@@ -121,7 +125,8 @@ class CartCheckoutTest extends TestCase
 
         $order = Order::query()->where('user_id', $buyer->id)->firstOrFail();
         $this->assertSame(StatusEnum::PAID, $order->status);
-        $this->assertSame('15.00', $order->fresh()->total_price);
+        $this->assertSame('15.75', $order->fresh()->total_price);
+        $this->assertSame('0.75', $order->fresh()->service_fee);
         $this->assertEquals($checkout->withdrawal_waived_at, $order->withdrawal_waived_at);
         $this->assertSame(WithdrawalWaiver::VERSION, $order->withdrawal_waiver_version);
         $this->assertSame(GameKeyStatus::SOLD, $key->fresh()->status);
@@ -209,7 +214,7 @@ class CartCheckoutTest extends TestCase
         $checkout = PaymentCheckout::query()->firstOrFail();
         $checkout->forceFill(['withdrawal_waived_at' => null, 'withdrawal_waiver_version' => null])->save();
 
-        $order = app(PaymentCheckoutService::class)->complete($checkout, 'pi_legacy', 1000, 'eur');
+        $order = app(PaymentCheckoutService::class)->complete($checkout, 'pi_legacy', 1050, 'eur');
 
         $this->assertNotNull($order);
         $this->assertSame(StatusEnum::PAID, $order->status);
@@ -234,7 +239,7 @@ class CartCheckoutTest extends TestCase
                 'id' => 'cs_test_success',
                 'payment_status' => 'paid',
                 'payment_intent' => 'pi_test_success',
-                'amount_total' => 1500,
+                'amount_total' => 1575,
                 'currency' => 'eur',
             ]);
         });

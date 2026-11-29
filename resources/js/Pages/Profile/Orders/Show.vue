@@ -67,6 +67,12 @@ const backUrl = computed(() => {
                         {{ formatDateTime(order.expires_at) }}
                     </dd>
                 </div>
+                <div v-if="order.service_fee > 0">
+                    <dt class="text-sm text-gg-soft">Dont frais de service</dt>
+                    <dd class="mt-1 font-gg-mono text-sm">
+                        {{ formatCurrency(order.service_fee) }}
+                    </dd>
+                </div>
                 <div>
                     <dt class="text-sm text-gg-soft">Total</dt>
                     <dd class="mt-1 font-gg-mono text-lg">

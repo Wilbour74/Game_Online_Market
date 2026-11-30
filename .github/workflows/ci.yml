@@ -287,11 +287,23 @@ jobs:
             "$SSH_USER@$SSH_HOST:ggdeals/docker-stack.yml"
 
       - name: Deployer la stack, migrer et attendre la mise a jour
+        # Images privees : le serveur se connecte a GHCR avec un jeton dedie en
+        # lecture seule (GHCR_PULL_USER / GHCR_PULL_TOKEN, scope read:packages) ;
+        # le GITHUB_TOKEN du job echoue de facon aleatoire et expire a la fin du job.
         env:
-          GHCR_ACTOR: ${{ github.actor }}
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_PULL_USER: ${{ secrets.GHCR_PULL_USER }}
+          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+          JOB_ACTOR: ${{ github.actor }}
+          JOB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          if [ -n "${GHCR_PULL_TOKEN:-}" ]; then
+            GHCR_ACTOR="${GHCR_PULL_USER:-$JOB_ACTOR}"; GHCR_TOKEN="$GHCR_PULL_TOKEN"
+          else
+            GHCR_ACTOR="$JOB_ACTOR"; GHCR_TOKEN="$JOB_TOKEN"
+            echo "::warning::GHCR_PULL_TOKEN absent : pull avec le GITHUB_TOKEN du job (peu fiable)."
+            echo "- Avertissement : renseigne \`GHCR_PULL_USER\` et \`GHCR_PULL_TOKEN\` (read:packages)." >> "$GITHUB_STEP_SUMMARY"
+          fi
           # Les variables passent par stdin (pas dans la ligne de commande ssh).
           # Avec un domaine, l'URL publique en est derivee (https).
           if [ -n "$APP_DOMAIN" ]; then APP_URL="https://$APP_DOMAIN"; fi

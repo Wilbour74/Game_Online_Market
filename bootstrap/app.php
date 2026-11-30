@@ -11,6 +11,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
+use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Inertia\EncryptHistoryMiddleware;
 use Sentry\Laravel\Integration;
@@ -32,6 +33,15 @@ return Application::configure(basePath: dirname(__DIR__))
             AddLinkHeadersForPreloadedAssets::class,
             AuthenticateSession::class,
         ]);
+        // Derriere Caddy en prod (TRUSTED_PROXIES=*) : IP client, https et hote
+        // viennent des en-tetes X-Forwarded-*. Vide en local : aucun proxy.
+        $middleware->trustProxies(
+            at: env('TRUSTED_PROXIES') ?: null,
+            headers: Request::HEADER_X_FORWARDED_FOR
+                | Request::HEADER_X_FORWARDED_HOST
+                | Request::HEADER_X_FORWARDED_PORT
+                | Request::HEADER_X_FORWARDED_PROTO,
+        );
         $middleware->validateCsrfTokens(except: ['stripe/webhook']);
 
         // Avant la résolution des modèles : un 404 sur un identifiant inexistant

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Execute SUR le serveur par le workflow release (envoye via ssh 'bash -s').
 # Variables attendues : VERSION, APP_URL, GHCR_ACTOR, GHCR_TOKEN
+# Facultative : APP_DOMAIN (HTTPS Let's Encrypt via Caddy ; vide = HTTP simple)
 # Prerequis : ~/ggdeals/docker-stack.yml et ~/ggdeals/secrets.env
 set -euo pipefail
 
@@ -14,7 +15,13 @@ set -a
 # shellcheck disable=SC1091
 . ./secrets.env
 set +a
-export VERSION APP_URL
+APP_DOMAIN="${APP_DOMAIN:-}"
+if [ -n "$APP_DOMAIN" ]; then
+    export SESSION_SECURE_COOKIE=true
+else
+    export SESSION_SECURE_COOKIE=false
+fi
+export VERSION APP_URL APP_DOMAIN
 
 echo "==> docker stack deploy ($VERSION)"
 docker stack deploy --with-registry-auth --prune -c docker-stack.yml "$STACK"
@@ -32,6 +39,17 @@ if [ -z "$CONTAINER" ]; then
     echo "Aucune tache app saine en $VERSION apres 5 min." >&2
     exit 1
 fi
+
+# Caddy : on attend sa tache, pas le certificat (Let's Encrypt peut mettre un
+# peu de temps ; Caddy reessaie seul).
+echo "==> Attente de Caddy"
+CADDY_READY=""
+for _ in $(seq 1 24); do
+    CADDY_READY=$(docker ps --filter "name=${STACK}_caddy\." --filter "status=running" --format '{{.ID}}' | head -n1)
+    [ -n "$CADDY_READY" ] && break
+    sleep 5
+done
+[ -n "$CADDY_READY" ] || echo "Caddy pas encore demarre apres 2 min (non bloquant, voir docker service logs ${STACK}_caddy)." >&2
 
 # Au premier deploiement MySQL met 30 a 60 s a s'initialiser : le healthcheck de
 # l'app (port 9000) ne le couvre pas, on attend donc une tache db saine.

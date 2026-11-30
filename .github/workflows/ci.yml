@@ -248,6 +248,7 @@ jobs:
       SSH_KNOWN_HOSTS: ${{ secrets.SWARM_SSH_KNOWN_HOSTS }}
       VERSION: ${{ needs.tag.outputs.version }}
       APP_URL: ${{ vars.APP_URL }}
+      APP_DOMAIN: ${{ vars.APP_DOMAIN }}
     steps:
       - name: Recuperer le code au tag cree
         uses: actions/checkout@v7
@@ -279,9 +280,11 @@ jobs:
         run: |
           set -euo pipefail
           # Les variables passent par stdin (pas dans la ligne de commande ssh).
+          # Avec un domaine, l'URL publique en est derivee (https).
+          if [ -n "$APP_DOMAIN" ]; then APP_URL="https://$APP_DOMAIN"; fi
           {
-            printf 'export VERSION=%q APP_URL=%q GHCR_ACTOR=%q GHCR_TOKEN=%q\n' \
-              "$VERSION" "$APP_URL" "$GHCR_ACTOR" "$GHCR_TOKEN"
+            printf 'export VERSION=%q APP_URL=%q APP_DOMAIN=%q GHCR_ACTOR=%q GHCR_TOKEN=%q\n' \
+              "$VERSION" "$APP_URL" "$APP_DOMAIN" "$GHCR_ACTOR" "$GHCR_TOKEN"
             cat deploy/swarm/deploy.sh
           } | ssh -i ~/.ssh/id_deploy -p "${SSH_PORT:-22}" "$SSH_USER@$SSH_HOST" 'bash -s'
 

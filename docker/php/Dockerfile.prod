@@ -42,6 +42,10 @@ RUN { \
         echo 'memory_limit=256M'; \
     } > /usr/local/etc/php/conf.d/prod.ini
 
+# PHP-FPM vide l'environnement des workers par défaut (clear_env = yes) :
+# bootstrap/app.php lit TRUSTED_PROXIES à chaque requête, il doit le voir.
+RUN printf '[www]\nclear_env = no\n' > /usr/local/etc/php-fpm.d/zz-env.conf
+
 WORKDIR /var/www
 
 COPY --from=vendor /app /var/www

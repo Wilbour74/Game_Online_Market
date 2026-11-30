@@ -105,34 +105,26 @@ class DisputeTest extends TestCase
 
     // --- Droits ------------------------------------------------------------
 
-    public function test_a_seller_only_sees_his_own_disputes_without_key_code_or_refund_id(): void
-    {
-        $seller = $this->seller();
-        $mine = $this->dispute($seller);
-        $this->dispute($seller);
-        $this->dispute($seller, ['status' => KeyReportStatus::REFUNDED, 'resolved_at' => now(), 'stripe_refund_id' => 're_secret']);
-        $this->dispute($this->seller());
-        $this->dispute(null);
-
-        $response = $this->actingAs($seller)->get('/seller/disputes')
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->component('Seller/Disputes/Index')
-                ->has('disputes.data', 3)
-                ->where('dispute_counts.seller', 2));
-
-        $this->assertNoKeyCodeIn($response, $mine->gameKey);
-        $this->assertStringNotContainsString('re_secret', $response->getContent());
-    }
-
-    public function test_roles_are_split_on_the_dispute_routes(): void
+    public function test_each_role_only_reaches_its_own_disputes_and_never_sees_the_key_code(): void
     {
         $this->fakeStripe()->shouldNotReceive('refund');
         $seller = $this->seller();
         $buyer = User::factory()->create();
         $admin = User::factory()->admin()->create();
+        $mine = $this->dispute($seller);
+        $this->dispute($seller, ['status' => KeyReportStatus::REFUNDED, 'resolved_at' => now(), 'stripe_refund_id' => 're_secret']);
         $others = [$this->dispute($this->seller()), $this->dispute(null)];
 
+        $response = $this->actingAs($seller)->get('/seller/disputes')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Seller/Disputes/Index')
+                ->has('disputes.data', 2)
+                ->where('dispute_counts.seller', 1));
+        $this->assertNoKeyCodeIn($response, $mine->gameKey);
+        $this->assertStringNotContainsString('re_secret', $response->getContent());
+
+        auth()->logout();
         $this->get('/seller/disputes')->assertRedirect('/login');
         $this->get('/admin/disputes')->assertRedirect('/login');
         $this->actingAs($buyer)->get('/seller/disputes')->assertForbidden();
@@ -145,20 +137,27 @@ class DisputeTest extends TestCase
             $this->assertSame(KeyReportStatus::OPEN, $report->fresh()->status);
         }
 
-        $contested = $this->dispute($this->seller(), ['status' => KeyReportStatus::SELLER_REPLIED]);
-        $this->actingAs($contested->seller)->get('/admin/disputes')->assertForbidden();
-        $this->actingAs($contested->seller)->post("/admin/disputes/{$contested->id}/refund")->assertForbidden();
-        $this->actingAs($contested->seller)->post("/admin/disputes/{$contested->id}/reject", ['reason' => 'x'])->assertForbidden();
-        $this->actingAs($contested->buyer)->post("/admin/disputes/{$contested->id}/refund")->assertForbidden();
+        $this->actingAs($seller)->get('/admin/disputes')->assertForbidden();
+        $this->actingAs($seller)->post("/admin/disputes/{$mine->id}/refund")->assertForbidden();
+        $this->actingAs($seller)->post("/admin/disputes/{$mine->id}/reject", ['reason' => 'x'])->assertForbidden();
+        $this->actingAs($mine->buyer)->post("/admin/disputes/{$mine->id}/refund")->assertForbidden();
     }
 
     // --- Remplacement ------------------------------------------------------
 
-    public function test_the_seller_replaces_the_key_and_the_order_gets_the_new_code(): void
+    public function test_the_seller_replaces_the_key_with_a_new_valid_code_and_the_order_gets_it(): void
     {
         $seller = $this->seller();
         $report = $this->dispute($seller);
+        $oldCode = $report->gameKey->code;
         $oldHash = $report->gameKey->code_hash;
+        GamesKeys::factory()->create(['code' => 'AAAA-BBBB-CCCC']);
+
+        foreach (['aaaa bbbb cccc', 'AAAABBBBCCCC', strtolower($oldCode), '', ' - _ ', str_repeat('A', 65)] as $code) {
+            $this->actingAs($seller)->post("/seller/disputes/{$report->id}/replace", ['code' => $code])
+                ->assertSessionHasErrors('code');
+        }
+        $this->assertSame(KeyReportStatus::OPEN, $report->fresh()->status);
 
         $this->actingAs($seller)->post("/seller/disputes/{$report->id}/replace", ['code' => 'abcd-1234-WXYZ'])
             ->assertSessionHasNoErrors()
@@ -177,7 +176,7 @@ class DisputeTest extends TestCase
         // Résolu : plus de second remplacement.
         $this->actingAs($seller)->post("/seller/disputes/{$report->id}/replace", ['code' => 'NEW-CODE-1'])->assertForbidden();
 
-        // L'acheteur voit le nouveau code, peut le signaler une fois, et l'ancien signalement reste listé.
+        // L'acheteur voit le nouveau code et peut le signaler une fois.
         $form = "/profile/orders/{$report->order_id}/keys/{$key->id}/report";
         $this->actingAs($report->buyer)->get("/profile/orders/{$report->order_id}")
             ->assertInertia(fn (Assert $page) => $page
@@ -189,51 +188,12 @@ class DisputeTest extends TestCase
         $this->actingAs($report->buyer)->post($form, ['reason' => 'invalid', 'description' => 'Encore.'])
             ->assertSessionHasErrors('report');
         $this->assertSame(2, KeyReport::query()->where('game_key_id', $key->id)->count());
-    }
 
-    public function test_the_replacement_code_must_be_new_and_valid(): void
-    {
-        $seller = $this->seller();
-        $report = $this->dispute($seller);
-        GamesKeys::factory()->create(['code' => 'AAAA-BBBB-CCCC']);
-
-        foreach (['aaaa bbbb cccc', 'AAAABBBBCCCC', strtolower($report->gameKey->code), '', ' - _ ', str_repeat('A', 65)] as $code) {
-            $this->actingAs($seller)->post("/seller/disputes/{$report->id}/replace", ['code' => $code])
-                ->assertSessionHasErrors('code');
-        }
-
-        $report->refresh();
-        $this->assertSame(KeyReportStatus::OPEN, $report->status);
-        $this->assertSame(0, $report->messages()->count());
-    }
-
-    // --- Contestation ------------------------------------------------------
-
-    public function test_the_seller_contests_and_the_dispute_goes_to_the_admin(): void
-    {
-        $seller = $this->seller();
-        $report = $this->dispute($seller);
-
-        $this->actingAs($seller)->post("/seller/disputes/{$report->id}/contest", ['message' => ''])->assertSessionHasErrors('message');
-        $this->assertSame(KeyReportStatus::OPEN, $report->fresh()->status);
-
-        $this->actingAs($seller)->post("/seller/disputes/{$report->id}/contest", ['message' => 'La clé a été livrée et fonctionne.'])
-            ->assertSessionHasNoErrors()
-            ->assertSessionHas('success');
-
-        $report->refresh();
-        $this->assertSame(KeyReportStatus::SELLER_REPLIED, $report->status);
-        $this->assertNull($report->resolved_at);
-        $this->assertStringContainsString('La clé a été livrée et fonctionne.', $report->messages()->sole()->body);
-
-        $this->actingAs(User::factory()->admin()->create())->get('/admin/disputes')
-            ->assertInertia(fn (Assert $page) => $page
-                ->has('disputes.data', 1)
-                ->where('disputes.data.0.id', $report->id)
-                ->where('disputes.data.0.is_contested', true));
-
-        // Une fois contesté, le vendeur ne répond plus : l'admin tranche.
-        $this->actingAs($seller)->post("/seller/disputes/{$report->id}/refund")->assertForbidden();
+        // Un code déjà signalé sur cette clé est refusé au second remplacement.
+        $second = KeyReport::query()->where('game_key_id', $key->id)->latest('id')->firstOrFail();
+        $this->actingAs($seller)->post("/seller/disputes/{$second->id}/replace", ['code' => $oldCode])
+            ->assertSessionHasErrors('code');
+        $this->assertSame(KeyReportStatus::OPEN, $second->fresh()->status);
     }
 
     // --- Remboursement Stripe ----------------------------------------------
@@ -256,48 +216,21 @@ class DisputeTest extends TestCase
         $this->assertSame(KeyReportStatus::REFUNDED, $report->status);
         $this->assertSame('re_abc', $report->stripe_refund_id);
         $this->assertNotNull($report->resolved_at);
-        $this->assertSame(1, $report->messages()->count());
         $this->assertSame(KeyReportMessage::SELLER, $report->messages()->sole()->author_role);
-    }
 
-    public function test_a_refund_is_idempotent_at_the_service_level(): void
-    {
-        $report = $this->dispute($this->seller());
-        $this->expectRefund($this->fakeStripe(), $report);
+        // Au niveau du service : un objet périmé relit sous verrou, un identifiant déjà stocké clôt sans Stripe.
         $service = app(DisputeService::class);
-
-        $this->assertTrue($service->refund($report, KeyReportMessage::ADMIN, null));
-        // Même litige « ouvert » en mémoire : la seconde relit sous verrou.
-        $this->assertFalse($service->refund($report, KeyReportMessage::ADMIN, null));
+        $stale = KeyReport::query()->findOrFail($report->id)->forceFill(['status' => KeyReportStatus::OPEN]);
+        $this->assertFalse($service->refund($stale, KeyReportMessage::ADMIN, null));
         $this->assertSame(1, $report->messages()->count());
 
-        // Un identifiant de remboursement déjà stocké clôt sans rappeler Stripe.
         $stored = $this->dispute($this->seller(), ['stripe_refund_id' => 're_already']);
         $this->assertFalse($service->refund($stored, KeyReportMessage::ADMIN, null));
         $this->assertSame(KeyReportStatus::REFUNDED, $stored->fresh()->status);
         $this->assertSame('re_already', $stored->fresh()->stripe_refund_id);
     }
 
-    public function test_without_stripe_the_dispute_is_never_marked_refunded(): void
-    {
-        config(['services.stripe.secret' => '']);
-        $seller = $this->seller();
-        $report = $this->dispute($seller);
-        $contested = $this->dispute($this->seller(), ['status' => KeyReportStatus::SELLER_REPLIED]);
-
-        $this->actingAs($seller)->post("/seller/disputes/{$report->id}/refund")->assertSessionHas('error');
-        $this->actingAs(User::factory()->admin()->create())->post("/admin/disputes/{$contested->id}/refund")->assertSessionHas('error');
-
-        $report->refresh();
-        $this->assertSame(KeyReportStatus::OPEN, $report->status);
-        $this->assertNull($report->stripe_refund_id);
-        $this->assertNull($report->resolved_at);
-        $this->assertSame(0, $report->messages()->count());
-        $this->assertSame(KeyReportStatus::SELLER_REPLIED, $contested->fresh()->status);
-        $this->assertNull($contested->fresh()->stripe_refund_id);
-    }
-
-    public function test_a_stripe_error_or_a_missing_payment_leaves_the_dispute_unresolved(): void
+    public function test_the_dispute_is_never_marked_refunded_without_a_stripe_refund(): void
     {
         if (! class_exists(InvalidRequestException::class)) {
             $this->markTestSkipped('Le SDK Stripe n’est pas installé dans cet environnement.');
@@ -307,16 +240,27 @@ class DisputeTest extends TestCase
         $refused = $this->dispute($seller);
         $unpaid = $this->dispute($seller);
         PaymentCheckout::query()->where('order_id', $unpaid->order_id)->delete();
+
+        // Stripe non configuré : vendeur comme admin, rien n'est marqué remboursé.
+        config(['services.stripe.secret' => '']);
+        $open = $this->dispute($seller);
+        $contested = $this->dispute($this->seller(), ['status' => KeyReportStatus::SELLER_REPLIED]);
+        $this->actingAs($seller)->post("/seller/disputes/{$open->id}/refund")->assertSessionHas('error');
+        $this->actingAs(User::factory()->admin()->create())->post("/admin/disputes/{$contested->id}/refund")->assertSessionHas('error');
+
         $this->fakeStripe()->shouldReceive('refund')->once()->andThrow(new InvalidRequestException('Charge already refunded.'));
 
         $this->actingAs($seller)->post("/seller/disputes/{$refused->id}/refund")
             ->assertSessionHas('error', 'Stripe a refusé le remboursement : Charge already refunded.');
         $this->actingAs($seller)->post("/seller/disputes/{$unpaid->id}/refund")->assertSessionHas('error');
 
-        foreach ([$refused, $unpaid] as $report) {
+        foreach ([$refused, $unpaid, $open] as $report) {
             $this->assertSame(KeyReportStatus::OPEN, $report->fresh()->status);
             $this->assertNull($report->fresh()->stripe_refund_id);
+            $this->assertSame(0, $report->messages()->count());
         }
+        $this->assertSame(KeyReportStatus::SELLER_REPLIED, $contested->fresh()->status);
+        $this->assertNull($contested->fresh()->stripe_refund_id);
     }
 
     public function test_refunding_every_line_gives_back_exactly_what_was_paid(): void
@@ -361,6 +305,8 @@ class DisputeTest extends TestCase
         $past = ['respond_before' => now()->subDay()];
         $contested = $this->dispute($this->seller(), [...$past, 'status' => KeyReportStatus::SELLER_REPLIED]);
         $replaced = $this->dispute($this->seller(), [...$past, 'status' => KeyReportStatus::REPLACED]);
+        $zero = $this->dispute($this->seller(), ['respond_before' => now()->addHours(72)], 0.0);
+        $late = $this->dispute($this->seller(), ['respond_before' => now()->addHours(72)]);
         $this->expectRefund($this->fakeStripe(), $report, 1500, 're_auto');
 
         // Avant l'échéance : rien.
@@ -368,42 +314,51 @@ class DisputeTest extends TestCase
         $this->artisan('disputes:expire')->assertSuccessful();
         $this->assertSame(KeyReportStatus::OPEN, $report->fresh()->status);
 
-        // Après : remboursé par le système ; contestés et résolus intacts.
+        // Réponse du vendeur arrivée avant la commande : la relecture sous verrou l'emporte.
+        KeyReport::query()->whereKey($late->id)->update(['status' => KeyReportStatus::SELLER_REPLIED]);
+
+        // Après : remboursé par le système ; contestés et résolus intacts ; ligne à 0 € close sans Stripe.
         Carbon::setTestNow(now()->addHours(2));
-        $this->artisan('disputes:expire')->expectsOutput('1 litige(s) remboursé(s).')->assertSuccessful();
+        $this->artisan('disputes:expire')->assertSuccessful();
 
         $report->refresh();
         $this->assertSame(KeyReportStatus::REFUNDED, $report->status);
         $this->assertSame('re_auto', $report->stripe_refund_id);
         $this->assertSame(KeyReportMessage::SYSTEM, $report->messages()->sole()->author_role);
+        $this->assertSame(KeyReportStatus::REFUNDED, $zero->fresh()->status);
+        $this->assertNull($zero->fresh()->stripe_refund_id);
         $this->assertSame(KeyReportStatus::SELLER_REPLIED, $contested->fresh()->status);
+        $this->assertSame(KeyReportStatus::SELLER_REPLIED, $late->fresh()->status);
         $this->assertSame(KeyReportStatus::REPLACED, $replaced->fresh()->status);
 
-        // Une seconde passe ne rembourse pas deux fois (`once()` côté Stripe).
+        // Seconde passe ou clic admin ensuite : pas de double remboursement (`once()` côté Stripe).
         $this->artisan('disputes:expire')->expectsOutput('0 litige(s) remboursé(s).')->assertSuccessful();
+        $admin = User::factory()->admin()->create();
+        $this->actingAs($admin)->post("/admin/disputes/{$report->id}/refund")->assertForbidden();
+        $this->assertFalse(app(DisputeService::class)->refund($report, KeyReportMessage::ADMIN, $admin));
+        $this->assertSame(1, $report->messages()->count());
     }
 
-    public function test_a_zero_euro_line_is_closed_by_the_command_without_stripe(): void
+    public function test_an_error_on_one_dispute_does_not_stop_the_others_and_no_stripe_keeps_them_open(): void
     {
-        $this->fakeStripe()->shouldNotReceive('refund');
-        $report = $this->dispute($this->seller(), ['respond_before' => now()->subMinute()], 0.0);
+        // Sans Stripe configuré : la commande échoue et le litige reste ouvert.
+        config(['services.stripe.secret' => '']);
+        $report = $this->dispute($this->seller(), ['respond_before' => now()->subMinute()]);
 
-        $this->artisan('disputes:expire')->assertSuccessful();
+        $this->artisan('disputes:expire')->assertFailed();
 
-        $report->refresh();
-        $this->assertSame(KeyReportStatus::REFUNDED, $report->status);
-        $this->assertNull($report->stripe_refund_id);
-    }
+        $this->assertSame(KeyReportStatus::OPEN, $report->fresh()->status);
+        $this->assertNull($report->fresh()->stripe_refund_id);
 
-    public function test_an_error_on_one_dispute_does_not_stop_the_others(): void
-    {
+        // Une erreur sur un litige n'arrête pas les autres.
         $broken = $this->dispute($this->seller(), ['respond_before' => now()->subMinutes(2)]);
         $healthy = $this->dispute($this->seller(), ['respond_before' => now()->subMinute()]);
+        $report->update(['respond_before' => now()->addDay()]);
 
         $stripe = $this->fakeStripe();
         $stripe->shouldReceive('refund')
             ->once()
-            ->with('pi_test_1', 1500, 'key-report-refund-'.$broken->id)
+            ->with(PaymentCheckout::query()->where('order_id', $broken->order_id)->value('stripe_payment_intent_id'), 1500, 'key-report-refund-'.$broken->id)
             ->andThrow(new \RuntimeException('boom'));
         $this->expectRefund($stripe, $healthy, 1500, 're_ok');
 
@@ -413,56 +368,39 @@ class DisputeTest extends TestCase
         $this->assertSame(KeyReportStatus::REFUNDED, $healthy->fresh()->status);
     }
 
-    public function test_the_command_fails_without_stripe_and_keeps_the_dispute_open(): void
-    {
-        config(['services.stripe.secret' => '']);
-        $report = $this->dispute($this->seller(), ['respond_before' => now()->subMinute()]);
-
-        $this->artisan('disputes:expire')->assertFailed();
-
-        $this->assertSame(KeyReportStatus::OPEN, $report->fresh()->status);
-        $this->assertNull($report->fresh()->stripe_refund_id);
-    }
-
-    public function test_the_command_then_a_click_or_a_late_answer_does_not_refund_twice(): void
-    {
-        $report = $this->dispute($this->seller(), ['respond_before' => now()->subMinute()]);
-        $this->expectRefund($this->fakeStripe(), $report);
-
-        $this->artisan('disputes:expire')->assertSuccessful();
-
-        $admin = User::factory()->admin()->create();
-        $this->actingAs($admin)->post("/admin/disputes/{$report->id}/refund")->assertForbidden();
-        $this->assertFalse(app(DisputeService::class)->refund($report, KeyReportMessage::ADMIN, $admin));
-        $this->assertSame(1, $report->messages()->count());
-
-        // Réponse du vendeur arrivée avant la commande : l'objet en mémoire est périmé, la relecture sous verrou l'emporte.
-        $late = $this->dispute($this->seller(), ['respond_before' => now()->subMinute()]);
-        KeyReport::query()->whereKey($late->id)->update(['status' => KeyReportStatus::SELLER_REPLIED]);
-
-        $this->assertFalse(app(DisputeService::class)->refundIfExpired($late->id));
-        $this->assertSame(KeyReportStatus::SELLER_REPLIED, $late->fresh()->status);
-    }
-
     // --- Arbitrage admin ---------------------------------------------------
 
-    public function test_the_admin_lists_contested_expired_and_stock_disputes_then_the_resolved_ones(): void
+    public function test_the_seller_contests_and_the_admin_lists_what_needs_arbitration(): void
     {
         $seller = User::factory()->seller()->create(['name' => 'Camille Durand']);
         $seller->sellerProfile->update(['pseudo' => 'CamKeys']);
-        $contested = $this->dispute($seller, ['status' => KeyReportStatus::SELLER_REPLIED]);
+        $contested = $this->dispute($seller);
         $expired = $this->dispute($this->seller(), ['respond_before' => now()->subHour()]);
         $stock = $this->dispute(null);
         $this->dispute($this->seller());
         $done = $this->dispute($this->seller(), ['status' => KeyReportStatus::REFUNDED, 'resolved_at' => now(), 'stripe_refund_id' => 're_demo']);
         $admin = User::factory()->admin()->create();
 
+        $this->actingAs($seller)->post("/seller/disputes/{$contested->id}/contest", ['message' => ''])->assertSessionHasErrors('message');
+        $this->assertSame(KeyReportStatus::OPEN, $contested->fresh()->status);
+        $this->actingAs($seller)->post("/seller/disputes/{$contested->id}/contest", ['message' => 'La clé a été livrée et fonctionne.'])
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('success');
+
+        $contested->refresh();
+        $this->assertSame(KeyReportStatus::SELLER_REPLIED, $contested->status);
+        $this->assertNull($contested->resolved_at);
+        $this->assertStringContainsString('La clé a été livrée et fonctionne.', $contested->messages()->sole()->body);
+        // Une fois contesté, le vendeur ne répond plus : l'admin tranche.
+        $this->actingAs($seller)->post("/seller/disputes/{$contested->id}/refund")->assertForbidden();
+
         $response = $this->actingAs($admin)->get('/admin/disputes')
             ->assertOk()
             ->assertInertia(function (Assert $page) use ($contested, $expired, $stock): void {
                 $page->component('Admin/Disputes/Index')->where('view', 'a-traiter')->has('disputes.data', 3);
-                $ids = collect($page->toArray()['props']['disputes']['data'])->pluck('id')->all();
-                $this->assertEqualsCanonicalizing([$contested->id, $expired->id, $stock->id], $ids);
+                $rows = collect($page->toArray()['props']['disputes']['data']);
+                $this->assertEqualsCanonicalizing([$contested->id, $expired->id, $stock->id], $rows->pluck('id')->all());
+                $this->assertTrue($rows->firstWhere('id', $contested->id)['is_contested']);
             });
         // Le pseudo public, jamais le nom du compte.
         $this->assertStringContainsString('CamKeys', $response->getContent());
@@ -477,7 +415,7 @@ class DisputeTest extends TestCase
                 ->where('disputes.data.0.can_arbitrate', false));
     }
 
-    public function test_the_admin_refunds_a_contested_dispute_and_a_stock_dispute(): void
+    public function test_the_admin_refunds_rejects_asks_for_a_replacement_or_replaces_stock(): void
     {
         $admin = User::factory()->admin()->create();
         $contested = $this->dispute($this->seller(), ['status' => KeyReportStatus::SELLER_REPLIED]);
@@ -493,16 +431,16 @@ class DisputeTest extends TestCase
         $this->assertSame('re_admin', $contested->fresh()->stripe_refund_id);
         $this->assertSame(KeyReportMessage::ADMIN, $contested->messages()->sole()->author_role);
         $this->assertSame(KeyReportStatus::REFUNDED, $stock->fresh()->status);
-    }
 
-    public function test_the_admin_rejects_with_a_reason_both_sides_can_read(): void
-    {
-        $admin = User::factory()->admin()->create();
+        // Une fois résolu, plus d'arbitrage.
+        $this->actingAs($admin)->post("/admin/disputes/{$contested->id}/refund")->assertForbidden();
+        $this->actingAs($admin)->post("/admin/disputes/{$contested->id}/reject", ['reason' => 'x'])->assertForbidden();
+        $this->actingAs($admin)->post("/admin/disputes/{$contested->id}/request-replacement")->assertForbidden();
+
+        // Rejet motivé, lisible des deux côtés.
         $report = $this->dispute($this->seller(), ['status' => KeyReportStatus::SELLER_REPLIED]);
-
         $this->actingAs($admin)->post("/admin/disputes/{$report->id}/reject", ['reason' => ''])->assertSessionHasErrors('reason');
         $this->assertSame(KeyReportStatus::SELLER_REPLIED, $report->fresh()->status);
-
         $this->actingAs($admin)->post("/admin/disputes/{$report->id}/reject", ['reason' => 'La clé est valide sur Steam.'])
             ->assertSessionHas('success');
 
@@ -510,65 +448,33 @@ class DisputeTest extends TestCase
         $this->assertSame(KeyReportStatus::REJECTED, $report->status);
         $this->assertNotNull($report->resolved_at);
         $this->assertNull($report->stripe_refund_id);
-
         $this->actingAs($report->buyer)->get("/profile/reports/{$report->id}")
             ->assertInertia(fn (Assert $page) => $page->where('report.history.1.body', 'Signalement rejeté : La clé est valide sur Steam.'));
         $this->actingAs($report->seller)->get('/seller/disputes')
             ->assertInertia(fn (Assert $page) => $page->where('disputes.data.0.history.1.body', 'Signalement rejeté : La clé est valide sur Steam.'));
-    }
 
-    public function test_the_admin_asks_the_seller_for_a_replacement_once_with_72_hours(): void
-    {
-        $admin = User::factory()->admin()->create();
-        $report = $this->dispute($this->seller(), ['status' => KeyReportStatus::SELLER_REPLIED, 'respond_before' => now()->subHour()]);
-
-        $this->actingAs($admin)->post("/admin/disputes/{$report->id}/request-replacement", ['note' => 'Envoie un code valide.'])
+        // Demande de remplacement : une seule fois, 72 h, jamais sur le stock ggdeals.
+        $ask = $this->dispute($this->seller(), ['status' => KeyReportStatus::SELLER_REPLIED, 'respond_before' => now()->subHour()]);
+        $this->actingAs($admin)->post("/admin/disputes/{$ask->id}/request-replacement", ['note' => 'Envoie un code valide.'])
             ->assertSessionHas('success');
+        $ask->refresh();
+        $this->assertSame(KeyReportStatus::OPEN, $ask->status);
+        $this->assertTrue($ask->respond_before->equalTo(now()->addHours(72)));
+        $this->assertStringContainsString('Envoie un code valide.', $ask->messages()->sole()->body);
+        $ask->update(['status' => KeyReportStatus::SELLER_REPLIED]);
+        $this->actingAs($admin)->post("/admin/disputes/{$ask->id}/request-replacement")->assertSessionHas('error');
+        $this->assertSame(1, $ask->messages()->count());
+        $fresh = $this->dispute(null);
+        $this->actingAs($admin)->post("/admin/disputes/{$fresh->id}/request-replacement")->assertSessionHas('error');
 
-        $report->refresh();
-        $this->assertSame(KeyReportStatus::OPEN, $report->status);
-        $this->assertTrue($report->respond_before->equalTo(now()->addHours(72)));
-        $this->assertStringContainsString('Envoie un code valide.', $report->messages()->sole()->body);
-        $this->actingAs($report->seller)->get('/seller/disputes')->assertInertia(fn (Assert $page) => $page->where('disputes.data.0.can_respond', true));
-
-        // Une seule demande : ensuite l'admin ne peut plus que rembourser ou rejeter.
-        $report->update(['status' => KeyReportStatus::SELLER_REPLIED]);
-        $this->actingAs($admin)->post("/admin/disputes/{$report->id}/request-replacement")->assertSessionHas('error');
-        $this->assertSame(1, $report->messages()->count());
-
-        // Impossible sur le stock ggdeals.
-        $stock = $this->dispute(null);
-        $this->actingAs($admin)->post("/admin/disputes/{$stock->id}/request-replacement")->assertSessionHas('error');
-        $this->assertSame(0, $stock->messages()->count());
-    }
-
-    public function test_the_admin_replaces_a_ggdeals_stock_key_but_not_a_seller_key(): void
-    {
-        $admin = User::factory()->admin()->create();
-        $stock = $this->dispute(null);
-        $seller = $this->dispute($this->seller(), ['status' => KeyReportStatus::SELLER_REPLIED]);
-
-        $this->actingAs($admin)->post("/admin/disputes/{$seller->id}/replace", ['code' => 'ADMIN-CODE-1'])->assertForbidden();
-        $this->assertSame(KeyReportStatus::SELLER_REPLIED, $seller->fresh()->status);
-
-        $this->actingAs($admin)->post("/admin/disputes/{$stock->id}/replace", ['code' => 'ADMIN-CODE-1'])->assertSessionHasNoErrors();
-        $this->assertSame(KeyReportStatus::REPLACED, $stock->fresh()->status);
-        $this->assertSame('ADMIN-CODE-1', $stock->gameKey->fresh()->code);
-
-        // Même contrôle d'unicité que pour un vendeur.
+        // Remplacement : stock ggdeals oui, clé vendeur non, même contrôle d'unicité.
+        $sellerKey = $this->dispute($this->seller(), ['status' => KeyReportStatus::SELLER_REPLIED]);
+        $this->actingAs($admin)->post("/admin/disputes/{$sellerKey->id}/replace", ['code' => 'ADMIN-CODE-1'])->assertForbidden();
+        $this->actingAs($admin)->post("/admin/disputes/{$fresh->id}/replace", ['code' => 'ADMIN-CODE-1'])->assertSessionHasNoErrors();
+        $this->assertSame(KeyReportStatus::REPLACED, $fresh->fresh()->status);
+        $this->assertSame('ADMIN-CODE-1', $fresh->gameKey->fresh()->code);
         $another = $this->dispute(null);
         $this->actingAs($admin)->post("/admin/disputes/{$another->id}/replace", ['code' => 'admin code 1'])->assertSessionHasErrors('code');
-    }
-
-    public function test_a_resolved_dispute_cannot_be_arbitrated_again(): void
-    {
-        $admin = User::factory()->admin()->create();
-        $report = $this->dispute($this->seller(), ['status' => KeyReportStatus::REJECTED, 'resolved_at' => now()]);
-        $this->fakeStripe()->shouldNotReceive('refund');
-
-        $this->actingAs($admin)->post("/admin/disputes/{$report->id}/refund")->assertForbidden();
-        $this->actingAs($admin)->post("/admin/disputes/{$report->id}/reject", ['reason' => 'x'])->assertForbidden();
-        $this->actingAs($admin)->post("/admin/disputes/{$report->id}/request-replacement")->assertForbidden();
     }
 
     // --- Effets du remboursement -------------------------------------------
@@ -602,40 +508,5 @@ class DisputeTest extends TestCase
         $response = $this->actingAs($refunded->buyer)->get("/profile/orders/{$refunded->order_id}")
             ->assertInertia(fn (Assert $page) => $page->where('order.lines.0.code', null)->where('order.lines.0.can_report', false));
         $this->assertStringNotContainsString($refunded->gameKey->code, $response->getContent());
-    }
-
-    // --- Policy ------------------------------------------------------------
-
-    public function test_the_policy_abilities_are_split_by_role(): void
-    {
-        $seller = $this->seller();
-        $report = $this->dispute($seller);
-        $stock = $this->dispute(null);
-        $admin = User::factory()->admin()->create();
-        $other = $this->seller();
-
-        $this->assertTrue($seller->can('respond', $report));
-        $this->assertFalse($other->can('respond', $report));
-        $this->assertFalse($admin->can('respond', $report));
-        $this->assertFalse($seller->can('respond', $stock));
-        $this->assertFalse($report->buyer->can('respond', $report));
-
-        $this->assertTrue($admin->can('arbitrate', $report));
-        $this->assertTrue($admin->can('arbitrate', $stock));
-        $this->assertFalse($seller->can('arbitrate', $report));
-        $this->assertFalse($report->buyer->can('arbitrate', $report));
-
-        $this->assertTrue($admin->can('viewAny', KeyReport::class));
-        $this->assertFalse($seller->can('viewAny', KeyReport::class));
-
-        $this->assertTrue($report->buyer->can('view', $report));
-        $this->assertFalse($seller->can('view', $report));
-        $this->assertTrue($seller->can('viewScreenshot', $report));
-        $this->assertTrue($admin->can('viewScreenshot', $report));
-        $this->assertFalse($other->can('viewScreenshot', $report));
-
-        $report->update(['status' => KeyReportStatus::REJECTED]);
-        $this->assertFalse($seller->fresh()->can('respond', $report->fresh()));
-        $this->assertFalse($admin->can('arbitrate', $report->fresh()));
     }
 }

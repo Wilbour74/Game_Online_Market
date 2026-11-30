@@ -10,6 +10,7 @@ use App\Http\Controllers\Admin\UserController as AdminUserController;
 use App\Http\Controllers\CartController;
 use App\Http\Controllers\GamesController;
 use App\Http\Controllers\GuaranteeController;
+use App\Http\Controllers\HomeController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\Profile\KeyReportController;
 use App\Http\Controllers\Profile\OrderController as ProfileOrderController;
@@ -26,16 +27,10 @@ use App\Http\Controllers\SurpriseController;
 use App\Http\Controllers\TermsController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
-use Inertia\Inertia;
 use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
-Route::get('/', function () {
-    return Inertia::render('Welcome', [
-        'canLogin' => Route::has('login'),
-        'canRegister' => Route::has('register'),
-    ]);
-});
+Route::get('/', HomeController::class)->name('home');
 
 Route::get('/dashboard', fn (Request $request) => redirect($request->user()->homeUrl()))
     ->middleware('auth')

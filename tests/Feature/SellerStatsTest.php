@@ -73,11 +73,12 @@ class SellerStatsTest extends TestCase
         GamesKeys::factory()->count(2)->forSeller($this->seller)->create();
     }
 
-    public function test_summary_counts_paid_lines_of_the_seller_at_the_paid_price(): void
+    public function test_summary_series_and_period_use_the_paid_lines_of_the_seller_and_never_expose_a_code(): void
     {
         $this->seedSales();
 
-        $props = $this->stats();
+        $response = $this->actingAs($this->seller)->get('/seller/stats')->assertOk();
+        $props = $this->props($response);
 
         $this->assertSame(30, $props['period']);
         $this->assertTrue($props['has_sales']);
@@ -101,6 +102,39 @@ class SellerStatsTest extends TestCase
         $this->assertSame('Celeste', $top['name']);
         $this->assertSame(2, $top['units_sold']);
         $this->assertEquals(30.0, $top['revenue']);
+
+        // Un point par jour, même à zéro.
+        foreach ([7, 30, 90] as $period) {
+            $series = $this->stats("?period={$period}")['revenue_series'];
+
+            $this->assertCount($period, $series);
+            $this->assertSame(now()->subDays($period - 1)->toDateString(), $series[0]['date']);
+            $this->assertSame('2026-11-04', $series[$period - 1]['date']);
+        }
+
+        $series = collect($props['revenue_series'])->keyBy('date');
+        $this->assertEquals(30.0, $series['2026-11-02']['revenue']);
+        $this->assertEquals(5.0, $series['2026-11-04']['revenue']);
+        $this->assertEquals(0.0, $series['2026-11-03']['revenue']);
+        $this->assertEquals(35.0, $series->sum('revenue'));
+
+        // Bornes en jours entiers.
+        $this->paidOrder([[$this->soldKey(), 7]], CarbonImmutable::parse('2026-10-29 00:00:00'));
+        $this->paidOrder([[$this->soldKey(), 1000]], CarbonImmutable::parse('2026-10-28 23:59:59'));
+        $this->assertEquals(42.0, $this->stats('?period=7')['summary']['revenue']);
+
+        // Période validée, aucun code de clé dans la page.
+        $key = $this->soldKey();
+        $this->paidOrder([[$key, 5]]);
+        $this->assertNoKeyCodeIn($this->actingAs($this->seller)->get('/seller/stats'), $key);
+
+        foreach (['14', 'abc'] as $period) {
+            $this->actingAs($this->seller)
+                ->get("/seller/stats?period={$period}")
+                ->assertRedirect('/seller/stats')
+                ->assertSessionHas('error', 'La période doit être de 7, 30 ou 90 jours.')
+                ->assertSessionHasNoErrors();
+        }
     }
 
     public function test_a_refunded_key_leaves_the_sales_and_unpaid_or_foreign_orders_do_not_count(): void
@@ -121,46 +155,5 @@ class SellerStatsTest extends TestCase
         $this->assertSame(1, $stats['summary']['keys_sold']);
         $this->assertEquals(5.0, $stats['summary']['revenue']);
         $this->assertSame(['status' => 'sold', 'count' => 2], collect($stats['keys_by_status'])->firstWhere('status', 'sold'));
-    }
-
-    public function test_the_series_has_one_point_per_day_even_at_zero(): void
-    {
-        $this->seedSales();
-
-        foreach ([7, 30, 90] as $period) {
-            $series = $this->stats("?period={$period}")['revenue_series'];
-
-            $this->assertCount($period, $series);
-            $this->assertSame(now()->subDays($period - 1)->toDateString(), $series[0]['date']);
-            $this->assertSame('2026-11-04', $series[$period - 1]['date']);
-        }
-
-        $series = collect($this->stats()['revenue_series'])->keyBy('date');
-        $this->assertEquals(30.0, $series['2026-11-02']['revenue']);
-        $this->assertEquals(5.0, $series['2026-11-04']['revenue']);
-        $this->assertEquals(0.0, $series['2026-11-03']['revenue']);
-        $this->assertEquals(35.0, $series->sum('revenue'));
-
-        // Bornes en jours entiers.
-        $this->paidOrder([[$this->soldKey(), 7]], CarbonImmutable::parse('2026-10-29 00:00:00'));
-        $this->paidOrder([[$this->soldKey(), 1000]], CarbonImmutable::parse('2026-10-28 23:59:59'));
-        $this->assertEquals(42.0, $this->stats('?period=7')['summary']['revenue']);
-    }
-
-    public function test_the_period_is_validated_and_the_page_never_exposes_a_key_code(): void
-    {
-        $key = $this->soldKey();
-        $this->paidOrder([[$key, 5]]);
-        $this->assertNoKeyCodeIn($this->actingAs($this->seller)->get('/seller/stats'), $key);
-
-        foreach (['14', 'abc'] as $period) {
-            $this->actingAs($this->seller)
-                ->get("/seller/stats?period={$period}")
-                ->assertRedirect('/seller/stats')
-                ->assertSessionHas('error', 'La période doit être de 7, 30 ou 90 jours.')
-                ->assertSessionHasNoErrors();
-        }
-
-        $this->assertSame(30, $this->stats()['period']);
     }
 }

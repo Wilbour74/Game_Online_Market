@@ -38,8 +38,13 @@ class SellerBalance
 
         // Vente encore dans le délai de garantie.
         $recent = 'orders.paid_at > ?';
-        // Au moins un signalement en cours sur la clé.
-        $disputed = "EXISTS (SELECT 1 FROM key_reports AS open_reports WHERE open_reports.game_key_id = products_orders.game_key_id AND open_reports.status IN ({$marks}))";
+        // Au moins un signalement en cours sur la clé,
+        // ou une clé remplacée depuis peu, que l'acheteur peut encore signaler
+        // (KeyReportService::REPORT_AFTER_REPLACEMENT_HOURS).
+        $reopenedSince = CarbonImmutable::now()->subHours(KeyReportService::REPORT_AFTER_REPLACEMENT_HOURS);
+        $disputed = "(EXISTS (SELECT 1 FROM key_reports AS open_reports WHERE open_reports.game_key_id = products_orders.game_key_id AND open_reports.status IN ({$marks}))"
+            ." OR EXISTS (SELECT 1 FROM key_reports AS replaced_reports WHERE replaced_reports.game_key_id = products_orders.game_key_id AND replaced_reports.status = ? AND replaced_reports.resolved_at > ?))";
+        $disputedBindings = [...$unresolved, KeyReportStatus::REPLACED->value, $reopenedSince];
 
         $totals = DB::table('products_orders')
             ->join('orders', 'orders.id', '=', 'products_orders.order_id')
@@ -54,16 +59,16 @@ class SellerBalance
                 ->where('refunded_reports.status', KeyReportStatus::REFUNDED->value))
             ->selectRaw(
                 "COALESCE(SUM(CASE WHEN {$recent} OR {$disputed} THEN products_orders.unit_price ELSE 0 END), 0) as blocked",
-                [$cutoff, ...$unresolved],
+                [$cutoff, ...$disputedBindings],
             )
             ->selectRaw(
                 "COALESCE(SUM(CASE WHEN {$recent} OR {$disputed} THEN 0 ELSE products_orders.unit_price END), 0) as available",
-                [$cutoff, ...$unresolved],
+                [$cutoff, ...$disputedBindings],
             )
             // Un litige en cours n'a pas de date : seul le délai se débloque tout seul.
             ->selectRaw(
                 "MIN(CASE WHEN {$recent} AND NOT {$disputed} THEN orders.paid_at END) as oldest_blocked",
-                [$cutoff, ...$unresolved],
+                [$cutoff, ...$disputedBindings],
             )
             ->first();
 

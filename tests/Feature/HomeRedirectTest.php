@@ -10,32 +10,19 @@ class HomeRedirectTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_an_admin_lands_on_the_admin_dashboard_after_login(): void
+    public function test_each_role_lands_on_its_own_page_after_login_and_on_the_dashboard_route(): void
     {
         $admin = User::factory()->admin()->create();
+        $buyer = User::factory()->create();
+        $seller = User::factory()->seller()->create();
 
-        $this->post('/login', ['email' => $admin->email, 'password' => 'password'])
-            ->assertRedirect(route('admin.dashboard', absolute: false));
-    }
-
-    public function test_buyers_and_sellers_land_on_their_profile_after_login(): void
-    {
-        foreach ([User::factory()->create(), User::factory()->seller()->create()] as $user) {
+        foreach ([[$admin, 'admin.dashboard'], [$buyer, 'profile.edit'], [$seller, 'profile.edit']] as [$user, $route]) {
             $this->post('/login', ['email' => $user->email, 'password' => 'password'])
-                ->assertRedirect(route('profile.edit', absolute: false));
+                ->assertRedirect(route($route, absolute: false));
+
+            $this->get(route('dashboard'))->assertRedirect(route($route, absolute: false));
 
             $this->post('/logout');
         }
-    }
-
-    public function test_the_dashboard_route_redirects_by_role(): void
-    {
-        $this->actingAs(User::factory()->admin()->create())
-            ->get(route('dashboard'))
-            ->assertRedirect(route('admin.dashboard', absolute: false));
-
-        $this->actingAs(User::factory()->create())
-            ->get(route('dashboard'))
-            ->assertRedirect(route('profile.edit', absolute: false));
     }
 }

@@ -27,7 +27,7 @@ class AdminManagementTest extends TestCase
         $this->admin = User::factory()->admin()->create(['name' => 'Ada Admin', 'email' => 'ada@ggdeals.test']);
     }
 
-    public function test_users_can_be_searched_and_pending_requests_are_counted(): void
+    public function test_users_are_searched_and_roles_change_but_a_pending_candidate_must_go_through_the_review(): void
     {
         User::factory()->create(['name' => 'Zoe Martin', 'email' => 'zoe@example.test']);
         User::factory()->create(['name' => 'Yann Petit', 'email' => 'yann@example.test']);
@@ -41,10 +41,7 @@ class AdminManagementTest extends TestCase
         // % et _ sont pris littéralement.
         $users = $this->props($this->actingAs($this->admin)->get('/admin/users?search='.urlencode('%')))['users'];
         $this->assertSame([$wanted->id], array_column($users['data'], 'id'));
-    }
 
-    public function test_an_admin_changes_roles_but_a_pending_candidate_must_go_through_the_review(): void
-    {
         $user = User::factory()->create();
         SellerProfile::factory()->create(['user_id' => $user->id]);
 
@@ -54,9 +51,12 @@ class AdminManagementTest extends TestCase
         $this->assertSame(SellerStatus::APPROVED, $user->seller_status);
 
         $key = GamesKeys::factory()->forSeller($user)->create();
+        $sold = GamesKeys::factory()->forSeller($user)->sold()->create();
         $this->actingAs($this->admin)->patch("/admin/users/{$user->id}/role", ['role' => 'user']);
         $this->assertSame(UserRole::USER, $user->refresh()->role);
-        $this->assertModelExists($key);
+        // Il perd /seller/* : son offre disparait, sa clé vendue (et ses litiges) reste.
+        $this->assertModelMissing($key);
+        $this->assertModelExists($sold);
 
         $candidate = User::factory()->pendingSeller()->create();
         $buyer = User::factory()->create();
@@ -74,7 +74,7 @@ class AdminManagementTest extends TestCase
         $this->assertSame(UserRole::USER, $ghost->refresh()->role);
     }
 
-    public function test_the_last_active_admin_is_protected_from_role_loss_and_suspension(): void
+    public function test_the_last_active_admin_is_protected_and_a_suspension_can_be_lifted(): void
     {
         $this->actingAs($this->admin)
             ->patch("/admin/users/{$this->admin->id}/role", ['role' => 'user'])
@@ -107,43 +107,33 @@ class AdminManagementTest extends TestCase
         $this->assertTrue($other->refresh()->isSuspended());
         $this->actingAs($this->admin)->patch("/admin/users/{$other->id}/role", ['role' => 'user'])->assertSessionHas('success');
         $this->assertSame(UserRole::USER, $other->refresh()->role);
-    }
 
-    public function test_a_suspension_can_be_lifted_and_the_flag_is_validated(): void
-    {
         $user = User::factory()->suspended()->create();
-
         $this->actingAs($this->admin)->patch("/admin/users/{$user->id}/suspension", ['suspended' => false])->assertSessionHas('success');
         $this->assertFalse($user->refresh()->isSuspended());
-
         $this->actingAs($this->admin)->patch("/admin/users/{$user->id}/suspension", ['suspended' => 'peut-etre'])
             ->assertSessionHasErrors('suspended');
     }
 
-    public function test_all_orders_are_listed_and_filterable_without_any_code(): void
+    public function test_orders_and_offers_are_listed_without_any_code_and_only_an_available_offer_can_be_withdrawn(): void
     {
         $buyer = User::factory()->create(['name' => 'Bob Buyer']);
-        $key = GamesKeys::factory()->sold()->create();
-        $paid = $this->paidOrder([[$key, 12]], now(), $buyer);
+        $soldKey = GamesKeys::factory()->sold()->create();
+        $paid = $this->paidOrder([[$soldKey, 12]], now(), $buyer);
         $this->pendingOrder([[GamesKeys::factory()->reserved()->create(), 5]]);
 
         $response = $this->actingAs($this->admin)->get('/admin/orders?status=paid')->assertOk();
-
         $props = $this->props($response);
         $this->assertSame([$paid->id], array_column($props['orders']['data'], 'id'));
         $this->assertSame('Bob Buyer', $props['orders']['data'][0]['buyer_name']);
-        $this->assertNoKeyCodeIn($response, $key);
-    }
+        $this->assertNoKeyCodeIn($response, $soldKey);
 
-    public function test_offers_are_searchable_without_any_code_and_tell_if_they_can_change(): void
-    {
         $seller = User::factory()->seller()->create(['name' => 'Sam Seller']);
         $wanted = GamesKeys::factory()->forSeller($seller)->create([
             'game_id' => Games::factory()->create(['name' => 'Stardew Valley'])->id,
             'price' => 11.5,
         ]);
         $stock = GamesKeys::factory()->create(['game_id' => Games::factory()->create(['name' => 'Tom_Clancy'])->id]);
-        $sold = GamesKeys::factory()->sold()->create();
         $attached = GamesKeys::factory()->create();
         $this->pendingOrder([[$attached, 5]]);
 
@@ -160,21 +150,17 @@ class AdminManagementTest extends TestCase
         $keys = collect($this->props($all)['keys']['data'])->keyBy('id');
         $this->assertSame('ggdeals', $keys[$stock->id]['seller_name']);
         $this->assertTrue($keys[$stock->id]['can_change']);
-        $this->assertFalse($keys[$sold->id]['can_change']);
+        $this->assertFalse($keys[$soldKey->id]['can_change']);
         $this->assertFalse($keys[$attached->id]['can_change']);
         $this->assertNoKeyCodeIn($all, $wanted, $stock);
 
         $own = GamesKeys::factory()->forSeller($this->admin)->create();
         $this->assertNoKeyCodeIn($this->actingAs($this->admin)->get('/seller/keys'), $own);
-    }
 
-    public function test_only_an_available_offer_can_be_withdrawn(): void
-    {
-        $key = GamesKeys::factory()->forSeller(User::factory()->seller()->create())->create();
-        $this->actingAs($this->admin)->delete("/admin/keys/{$key->id}")->assertSessionHas('success');
-        $this->assertModelMissing($key);
-
-        foreach ([GamesKeys::factory()->sold()->create(), GamesKeys::factory()->reserved()->create()] as $locked) {
+        // Seule une offre disponible se retire.
+        $this->actingAs($this->admin)->delete("/admin/keys/{$wanted->id}")->assertSessionHas('success');
+        $this->assertModelMissing($wanted);
+        foreach ([$soldKey, GamesKeys::factory()->reserved()->create()] as $locked) {
             $this->actingAs($this->admin)->delete("/admin/keys/{$locked->id}")->assertSessionHas('error');
             $this->assertModelExists($locked);
         }

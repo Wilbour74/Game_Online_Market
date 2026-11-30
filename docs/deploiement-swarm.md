@@ -9,7 +9,7 @@ GitHub (workflow release)                     VPS OVH (nœud manager Swarm)
 ┌──────────────────────────┐                  ┌──────────────────────────────────────┐
 │ tag -> build -> tests    │                  │ stack "ggdeals" (réseau overlay net) │
 │ push 2 images sur GHCR   │── ssh + scp ───> │                                      │
-│ deploy (stack deploy)    │                  │  nginx x2 :80 ──> app x2 (php-fpm)   │
+│ deploy (stack deploy)    │                  │  nginx x1 :80 ──> app x2 (php-fpm)   │
 │ verify-rollback          │                  │                     │        │       │
 └──────────────────────────┘                  │  worker x1   scheduler x1    │       │
 GitHub (workflow sync-secrets)                │         db (MySQL) x1    redis x1    │
@@ -69,6 +69,8 @@ Dans le dépôt : **Settings > Environments > New environment**, nom `production
 | Secret | `SWARM_SSH_USER` | `ubuntu` |
 | Secret | `SWARM_SSH_PRIVATE_KEY` | contenu de la clé privée `ggdeals_deploy` |
 | Secret | `SWARM_SSH_PORT` | facultatif, 22 par défaut |
+| Secret | `SWARM_SSH_KNOWN_HOSTS` | recommandé : clé d'hôte du VPS (voir ci-dessous) |
+| Secret | `SWARM_SECRET_SALT` | recommandé : sel aléatoire pour le suffixe des secrets Swarm |
 | Variable | `APP_URL` | URL publique, ex. `http://<ip-du-vps>` |
 | Secret | `APP_KEY` | obligatoire (`php artisan key:generate --show`) |
 | Secret | `DB_PASSWORD` | obligatoire |
@@ -77,9 +79,19 @@ Dans le dépôt : **Settings > Environments > New environment**, nom `production
 
 Un secret facultatif absent est remplacé par la valeur neutre `__unset__`, que l'application ignore.
 
+**`SWARM_SSH_KNOWN_HOSTS`** épingle la clé d'hôte du serveur. Sans lui, les workflows font un `ssh-keyscan` à chaque run (vulnérable à une attaque de l'homme du milieu) et affichent un avertissement dans le résumé du job. Pour le remplir, depuis ton poste, avec une IP que tu sais être la bonne :
+
+```bash
+ssh-keyscan -t ed25519 <ip-du-vps>
+```
+
+Colle la sortie (une ligne `<ip> ssh-ed25519 AAAA...`) dans le secret. Si `SWARM_SSH_PORT` n'est pas 22, ajoute `-p <port>` (la ligne sera alors `[<ip>]:<port> ssh-ed25519 ...`).
+
+**`SWARM_SECRET_SALT`** : une chaîne aléatoire (`openssl rand -hex 32`). Le suffixe de chaque secret Swarm est un HMAC-SHA256 de la valeur avec ce sel, tronqué à 8 caractères : on ne publie plus d'empreinte brute de la valeur dans les logs. Sans sel, le suffixe est l'horodatage du run (avertissement dans le résumé) : tous les secrets sont alors recréés à chaque synchronisation. Changer le sel recrée tous les secrets.
+
 ### 4. Synchroniser les secrets
 
-**Actions > Synchroniser les secrets Swarm > Run workflow.** Pour chaque secret GitHub, le workflow crée un secret Swarm nommé `<nom>_<hash court>` (les secrets Swarm sont immuables, donc une nouvelle valeur donne une nouvelle version), écrit les versions dans `~/ggdeals/secrets.env` sur le serveur et supprime les anciennes versions plus utilisées. Les valeurs passent par stdin et ne sont jamais affichées. Le log se termine par `docker secret ls` (noms seulement).
+**Actions > Synchroniser les secrets Swarm > Run workflow.** Pour chaque secret GitHub, le workflow crée un secret Swarm nommé `<nom>_<suffixe de 8 caractères hexadécimaux>` (les secrets Swarm sont immuables, donc une nouvelle valeur donne une nouvelle version), écrit les versions dans `~/ggdeals/secrets.env` sur le serveur et supprime les anciennes versions plus utilisées. Les valeurs passent par stdin et ne sont jamais affichées. Le log se termine par `docker secret ls` (noms seulement).
 
 Attention : `DB_PASSWORD` et `DB_ROOT_PASSWORD` ne sont lus par MySQL qu'à la création du volume. Les changer plus tard ne change pas le mot de passe déjà enregistré dans la base.
 
@@ -87,15 +99,17 @@ Attention : `DB_PASSWORD` et `DB_ROOT_PASSWORD` ne sont lus par MySQL qu'à la c
 
 **Actions > Release et deploiement Swarm > Run workflow**, avec une version (ex. `1.0.0`). Le pipeline :
 
-1. crée le tag git, construit et teste (SQLite puis MySQL) ;
+1. construit et teste (SQLite puis MySQL) sur le commit choisi, puis seulement si tout est vert crée le tag git ;
 2. publie `game_online_market:<version>` et `game_online_market-nginx:<version>` (et `latest`) sur GHCR ;
 3. si les secrets `SWARM_SSH_*` existent, copie `docker-stack.yml` sur le serveur et lance `docker stack deploy --with-registry-auth` ;
-4. lance `php artisan migrate --force` dans une tâche `app` saine, puis attend la fin de la mise à jour ;
-5. vérifie l'image de chaque service et fait `docker service rollback` en cas d'écart.
+4. attend une tâche `db` saine (MySQL met 30 à 60 s à s'initialiser au premier déploiement) et une tâche `app` saine, lance `php artisan migrate --force`, puis attend la fin de la mise à jour ;
+5. `verify-rollback` tourne même si `deploy` a échoué (`always()`) : il fait `docker service rollback` pour les services déjà passés en `<version>` qui ne sont pas sains ou dont le déploiement a échoué (ex. migration en erreur). Un service resté sur l'ancienne version n'est pas « rollbacké » (ce serait reculer d'une version de trop).
+
+**Migrations : elles doivent rester rétrocompatibles.** Elles s'exécutent après `stack deploy`, dans une tâche déjà en nouvelle version, alors que l'ancien code sert encore pendant la mise à jour `start-first`. Un conteneur one-shot lancé avant la mise à jour n'est pas fiable ici : au premier déploiement, ni le réseau overlay ni MySQL n'existent encore, et `docker run` n'a pas accès aux secrets Swarm. Règle : pas de suppression ou renommage de colonne dans la même release que le code qui cesse de l'utiliser (ajouter d'abord, retirer à la release suivante), et le nouveau code doit tolérer l'ancien schéma le temps de la migration.
 
 Les paquets GHCR sont privés par défaut : le serveur s'authentifie avec le token du workflow (`--with-registry-auth`). Aucune action manuelle n'est nécessaire.
 
-Le site est ensuite disponible sur `APP_URL` (port 80). Il n'y a pas de HTTPS dans cette version : le port 443 est ouvert pour une future terminaison TLS.
+Le site est ensuite disponible sur `APP_URL` (port 80). nginx publie le port 80 en `mode: host` : avec le routing mesh (`ingress`), Docker fait du SNAT et PHP verrait l'IP du mesh pour tous les clients, ce qui rendrait les limitations par IP (connexion, « Surprends-moi ») globales. En mode host un seul conteneur peut lier le port 80 du nœud : nginx tourne donc en 1 réplica avec `update_config.order: stop-first` (coupure de quelques secondes à chaque mise à jour de nginx, assumée sur un seul VPS). `fastcgi_params` transmet `REMOTE_ADDR` à PHP-FPM. Il n'y a pas de HTTPS dans cette version : le port 443 est ouvert pour une future terminaison TLS.
 
 ## Démo pour le jury
 
@@ -130,7 +144,7 @@ docker secret ls
 docker service inspect ggdeals_app --format '{{json .Spec.TaskTemplate.ContainerSpec.Secrets}}'
 ```
 
-La mise à jour d'un service utilise `start-first` : la nouvelle tâche démarre et doit être saine avant que l'ancienne s'arrête. Si elle échoue, `failure_action: rollback` ramène la version précédente automatiquement.
+La mise à jour des services `app` utilise `start-first` (nginx : `stop-first`, voir plus haut) : la nouvelle tâche démarre et doit être saine avant que l'ancienne s'arrête. Si elle échoue, `failure_action: rollback` ramène la version précédente automatiquement.
 
 ## Critères d'évaluation
 
@@ -153,7 +167,7 @@ docker build -f docker/nginx/Dockerfile.prod --build-arg APP_IMAGE=ggdeals-app:t
 VERSION=0.0.0 APP_URL=http://localhost APP_KEY_VERSION=x DB_PASSWORD_VERSION=x \
 DB_ROOT_PASSWORD_VERSION=x STRIPE_SECRET_VERSION=x STRIPE_WEBHOOK_SECRET_VERSION=x \
 RAWG_API_KEY_VERSION=x MAIL_PASSWORD_VERSION=x SENTRY_LARAVEL_DSN_VERSION=x \
-docker compose -f docker-stack.yml config
+docker compose -f docker-stack.yml config -q
 ```
 
 Ne lance pas `docker swarm init` ni `docker stack deploy` sur ton poste : ça modifierait ton Docker Desktop.

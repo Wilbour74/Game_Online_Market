@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
 # Execute SUR le serveur par le workflow release. Variable attendue : VERSION.
 # Verifie l'image de chaque service applicatif et revient en arriere si besoin.
+# DEPLOY_RESULT (facultatif) : resultat du job deploy (success, failure...).
+#
+# Rollback seulement si le service tourne DEJA en $VERSION mais n'est pas sain
+# (mise a jour en pause/en cours) ou si le deploiement a echoue apres la mise a
+# jour (ex. migration en erreur). Si le service est reste sur une autre version
+# (deploiement avorte avant le stack deploy, ou rollback Swarm deja fait), on ne
+# rollback pas : ce serait revenir a la version d'AVANT l'ancienne.
 set -uo pipefail
+DEPLOY_RESULT="${DEPLOY_RESULT:-success}"
 
 STACK=ggdeals
 APP_IMAGE="ghcr.io/wilbour74/game_online_market:${VERSION}"
@@ -25,8 +33,11 @@ for svc in app worker scheduler nginx; do
             continue ;;
     esac
 
-    if [ "${deployed%%@*}" != "$expected" ] || [ "$state" = "paused" ]; then
-        echo "$name : version incorrecte ou mise a jour en pause, rollback." >&2
+    if [ "${deployed%%@*}" != "$expected" ]; then
+        echo "$name : toujours sur ${deployed%%@*}, la mise a jour n'a pas eu lieu (pas de rollback)." >&2
+        FAILED=1
+    elif [ "$state" = "updating" ] || [ "$state" = "paused" ] || [ "$DEPLOY_RESULT" != "success" ]; then
+        echo "$name : mise a jour non terminee ($state) ou deploiement en echec ($DEPLOY_RESULT), rollback." >&2
         docker service rollback "$name"
         FAILED=1
     fi

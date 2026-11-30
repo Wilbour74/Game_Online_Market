@@ -17,10 +17,15 @@ NGINX_IMAGE="ghcr.io/wilbour74/game_online_market-nginx:${VERSION}"
 FAILED=0
 
 sleep 10
-for svc in app worker scheduler nginx; do
+for svc in app worker scheduler nginx caddy; do
     name="${STACK}_${svc}"
     expected="$APP_IMAGE"
     [ "$svc" = "nginx" ] && expected="$NGINX_IMAGE"
+    # Caddy a une version figee dans la stack, independante de $VERSION.
+    if [ "$svc" = "caddy" ]; then
+        expected=$(docker service inspect "$name" --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}')
+        expected="${expected%%@*}"
+    fi
 
     deployed=$(docker service inspect "$name" --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}')
     state=$(docker service inspect "$name" --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}')

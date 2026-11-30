@@ -9,7 +9,7 @@ GitHub (workflow release)                     VPS OVH (nœud manager Swarm)
 ┌──────────────────────────┐                  ┌──────────────────────────────────────┐
 │ tag -> build -> tests    │                  │ stack "ggdeals" (réseau overlay net) │
 │ push 2 images sur GHCR   │── ssh + scp ───> │                                      │
-│ deploy (stack deploy)    │                  │  nginx x1 :80 ──> app x2 (php-fpm)   │
+│ deploy (stack deploy)    │                  │ caddy :80/:443 > nginx x2 > app x2   │
 │ verify-rollback          │                  │                     │        │       │
 └──────────────────────────┘                  │  worker x1   scheduler x1    │       │
 GitHub (workflow sync-secrets)                │         db (MySQL) x1    redis x1    │
@@ -71,7 +71,8 @@ Dans le dépôt : **Settings > Environments > New environment**, nom `production
 | Secret | `SWARM_SSH_PORT` | facultatif, 22 par défaut |
 | Secret | `SWARM_SSH_KNOWN_HOSTS` | recommandé : clé d'hôte du VPS (voir ci-dessous) |
 | Secret | `SWARM_SECRET_SALT` | recommandé : sel aléatoire pour le suffixe des secrets Swarm |
-| Variable | `APP_URL` | URL publique, ex. `http://<ip-du-vps>` |
+| Variable | `APP_DOMAIN` | nom de domaine (ex. `ggdeals.example`), voir « Nom de domaine et HTTPS ». Vide : HTTP simple |
+| Variable | `APP_URL` | URL publique, ex. `http://<ip-du-vps>` ; ignorée si `APP_DOMAIN` est défini (devient `https://<domaine>`) |
 | Secret | `APP_KEY` | obligatoire (`php artisan key:generate --show`) |
 | Secret | `DB_PASSWORD` | obligatoire |
 | Secret | `DB_ROOT_PASSWORD` | obligatoire |
@@ -109,7 +110,27 @@ Attention : `DB_PASSWORD` et `DB_ROOT_PASSWORD` ne sont lus par MySQL qu'à la c
 
 Les paquets GHCR sont privés par défaut : le serveur s'authentifie avec le token du workflow (`--with-registry-auth`). Aucune action manuelle n'est nécessaire.
 
-Le site est ensuite disponible sur `APP_URL` (port 80). nginx publie le port 80 en `mode: host` : avec le routing mesh (`ingress`), Docker fait du SNAT et PHP verrait l'IP du mesh pour tous les clients, ce qui rendrait les limitations par IP (connexion, « Surprends-moi ») globales. En mode host un seul conteneur peut lier le port 80 du nœud : nginx tourne donc en 1 réplica avec `update_config.order: stop-first` (coupure de quelques secondes à chaque mise à jour de nginx, assumée sur un seul VPS). `fastcgi_params` transmet `REMOTE_ADDR` à PHP-FPM. Il n'y a pas de HTTPS dans cette version : le port 443 est ouvert pour une future terminaison TLS.
+Le site est ensuite disponible sur `APP_URL`. Caddy est le seul point d'entrée : il publie les ports 80 et 443 en `mode: host`. Avec le routing mesh (`ingress`), Docker fait du SNAT et PHP verrait l'IP du mesh pour tous les clients, ce qui rendrait les limitations par IP (connexion, « Surprends-moi ») globales. En mode host un seul conteneur peut lier ces ports : Caddy tourne donc en 1 réplica avec `update_config.order: stop-first` (coupure de quelques secondes à chaque mise à jour de Caddy, assumée sur un seul VPS). nginx n'est plus publié : il est interne au réseau overlay, en 2 réplicas `start-first` avec rollback. Caddy pose `X-Forwarded-For/Proto/Host`, nginx les transmet à PHP-FPM et Laravel leur fait confiance (`TRUSTED_PROXIES=*` dans la stack, seul Caddy est joignable de l'extérieur) : `request()->ip()`, `isSecure()` et les URL générées (Ziggy, Inertia, Vite) sont corrects.
+
+## Nom de domaine et HTTPS
+
+1. Chez OVH (Web Cloud > Noms de domaine > ton domaine > Zone DNS), crée un enregistrement **A** pointant le domaine (ou un sous-domaine) vers l'IP du VPS (`139.99.88.248`). Attends la propagation DNS.
+2. Dans l'environnement GitHub `production`, ajoute la variable `APP_DOMAIN` (ex. `ggdeals.example`, sans `https://`). Les ports 80 et 443 doivent être ouverts (le script `bootstrap.sh` le fait déjà).
+3. Relance un déploiement. Caddy obtient seul le certificat Let's Encrypt, redirige 80 vers 443 et renouvelle automatiquement. Avec `APP_DOMAIN`, le déploiement passe `APP_URL=https://<domaine>` et `SESSION_SECURE_COOKIE=true`, et l'application envoie l'en-tête HSTS. Sans `APP_DOMAIN`, tout reste en HTTP simple sur le port 80.
+
+Vérification :
+
+```bash
+curl -I https://<domaine>          # 200, en-tête strict-transport-security
+curl -I http://<domaine>           # 308 vers https
+docker service logs ggdeals_caddy  # émission du certificat, erreurs ACME
+```
+
+Le déploiement n'attend pas le certificat (seulement le démarrage de Caddy) : s'il tarde, regarder les logs ci-dessus (DNS pas encore propagé, port 80 bloqué).
+
+**Le volume `caddy_data` contient les certificats et la clé de compte ACME : ne jamais le supprimer** (`docker stack rm` le conserve, pas `docker volume rm`). Let's Encrypt limite le nombre d'émissions par domaine : perdre le volume obligerait à en redemander.
+
+Webhook Stripe : l'URL à déclarer dans le dashboard Stripe est `https://<domaine>/stripe/webhook`.
 
 ## Démo pour le jury
 
@@ -144,7 +165,7 @@ docker secret ls
 docker service inspect ggdeals_app --format '{{json .Spec.TaskTemplate.ContainerSpec.Secrets}}'
 ```
 
-La mise à jour des services `app` utilise `start-first` (nginx : `stop-first`, voir plus haut) : la nouvelle tâche démarre et doit être saine avant que l'ancienne s'arrête. Si elle échoue, `failure_action: rollback` ramène la version précédente automatiquement.
+La mise à jour des services `app` utilise `start-first` (Caddy : `stop-first`, voir plus haut) : la nouvelle tâche démarre et doit être saine avant que l'ancienne s'arrête. Si elle échoue, `failure_action: rollback` ramène la version précédente automatiquement.
 
 ## Critères d'évaluation
 
@@ -164,7 +185,7 @@ docker build -f docker/php/Dockerfile.prod -t ggdeals-app:test .
 docker build -f docker/nginx/Dockerfile.prod --build-arg APP_IMAGE=ggdeals-app:test -t ggdeals-nginx:test .
 
 # Valeurs factices, uniquement pour valider la syntaxe
-VERSION=0.0.0 APP_URL=http://localhost APP_KEY_VERSION=x DB_PASSWORD_VERSION=x \
+VERSION=0.0.0 APP_URL=http://localhost APP_DOMAIN=ggdeals.example APP_KEY_VERSION=x DB_PASSWORD_VERSION=x \
 DB_ROOT_PASSWORD_VERSION=x STRIPE_SECRET_VERSION=x STRIPE_WEBHOOK_SECRET_VERSION=x \
 RAWG_API_KEY_VERSION=x MAIL_PASSWORD_VERSION=x SENTRY_LARAVEL_DSN_VERSION=x \
 docker compose -f docker-stack.yml config -q

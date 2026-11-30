@@ -71,6 +71,8 @@ Dans le dépôt : **Settings > Environments > New environment**, nom `production
 | Secret | `SWARM_SSH_PORT` | facultatif, 22 par défaut |
 | Secret | `SWARM_SSH_KNOWN_HOSTS` | recommandé : clé d'hôte du VPS (voir ci-dessous) |
 | Secret | `SWARM_SECRET_SALT` | recommandé : sel aléatoire pour le suffixe des secrets Swarm |
+| Secret | `GHCR_PULL_USER` | compte GitHub qui télécharge les images privées |
+| Secret | `GHCR_PULL_TOKEN` | jeton classique de ce compte, scope `read:packages` seulement |
 | Variable | `APP_DOMAIN` | nom de domaine (ex. `ggdeals.example`), voir « Nom de domaine et HTTPS ». Vide : HTTP simple |
 | Variable | `APP_URL` | URL publique, ex. `http://<ip-du-vps>` ; ignorée si `APP_DOMAIN` est défini (devient `https://<domaine>`) |
 | Secret | `APP_KEY` | obligatoire (`php artisan key:generate --show`) |
@@ -87,6 +89,8 @@ ssh-keyscan -t ed25519 <ip-du-vps>
 ```
 
 Colle la sortie (une ligne `<ip> ssh-ed25519 AAAA...`) dans le secret. Si `SWARM_SSH_PORT` n'est pas 22, ajoute `-p <port>` (la ligne sera alors `[<ip>]:<port> ssh-ed25519 ...`).
+
+**`GHCR_PULL_USER` / `GHCR_PULL_TOKEN`** : les images sont privées. Le serveur doit donc s'authentifier pour les télécharger. Le `GITHUB_TOKEN` d'un job échoue parfois (`User cannot be authenticated with the token provided`) et expire à la fin du job : on utilise un jeton dédié. GitHub → Settings → Developer settings → Personal access tokens → **Tokens (classic)**, scope **`read:packages`** uniquement, avec une expiration. Le déploiement télécharge les deux images avant `docker stack deploy`, avec 3 essais : un problème d'accès s'arrête là avec un message clair, sans toucher aux services en place.
 
 **`SWARM_SECRET_SALT`** : une chaîne aléatoire (`openssl rand -hex 32`). Le suffixe de chaque secret Swarm est un HMAC-SHA256 de la valeur avec ce sel, tronqué à 8 caractères : on ne publie plus d'empreinte brute de la valeur dans les logs. Sans sel, le suffixe est l'horodatage du run (avertissement dans le résumé) : tous les secrets sont alors recréés à chaque synchronisation. Changer le sel recrée tous les secrets.
 

@@ -23,6 +23,22 @@ else
 fi
 export VERSION APP_URL APP_DOMAIN
 
+# Images telechargees AVANT la mise a jour : un probleme d'acces a GHCR
+# s'arrete ici avec un message clair, sans toucher aux services en place.
+for image in "ghcr.io/wilbour74/game_online_market:${VERSION}" "ghcr.io/wilbour74/game_online_market-nginx:${VERSION}"; do
+    pulled=""
+    for attempt in 1 2 3; do
+        if docker pull -q "$image" >/dev/null; then pulled=1; break; fi
+        echo "Echec du telechargement de $image (essai $attempt/3)." >&2
+        sleep $((attempt * 10))
+    done
+    if [ -z "$pulled" ]; then
+        echo "Impossible de telecharger $image depuis GHCR : verifie GHCR_PULL_USER / GHCR_PULL_TOKEN (read:packages)." >&2
+        exit 1
+    fi
+    echo "Image prete : $image"
+done
+
 echo "==> docker stack deploy ($VERSION)"
 docker stack deploy --with-registry-auth --prune -c docker-stack.yml "$STACK"
 

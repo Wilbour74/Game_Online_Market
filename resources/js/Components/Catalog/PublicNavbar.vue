@@ -28,7 +28,7 @@ const sellHref = computed(() => {
 });
 
 const linkClass =
-    'flex min-h-11 items-center rounded-md px-3 text-sm transition hover:text-lime-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-lime-400';
+    'flex min-h-11 items-center whitespace-nowrap rounded-md px-3 text-sm transition hover:text-lime-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-lime-400';
 const activeClass = (active) => (active ? 'font-semibold text-lime-400' : 'text-slate-300');
 const whiteButton =
     'min-h-11 items-center rounded-lg bg-slate-100 px-4 text-sm font-semibold text-[#111217] transition hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime-400';
@@ -57,7 +57,7 @@ onMounted(() => {
         class="sticky top-0 z-40 border-b border-white/10 bg-[#111217]/95 text-white backdrop-blur"
         @keydown.esc="menuOpen && closeMenu()"
     >
-        <div class="mx-auto flex min-h-16 max-w-screen-2xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 lg:flex-nowrap lg:gap-x-5">
+        <div class="mx-auto flex min-h-16 max-w-screen-2xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 xl:flex-nowrap xl:gap-x-5">
             <Link
                 :href="route('home')"
                 class="flex min-h-11 shrink-0 items-center gap-2 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-lime-400"
@@ -66,11 +66,11 @@ onMounted(() => {
                 <span class="font-gg-display text-lg font-bold">ggdeals</span>
             </Link>
 
-            <!-- Grand écran : liens et recherche sur la ligne. En dessous : menu replié. -->
+            <!-- Grand écran (1280 px et plus) : liens et recherche sur la ligne. En dessous : menu replié. -->
             <nav
                 id="menu-principal"
                 aria-label="Navigation principale"
-                class="order-last w-full flex-col gap-1 lg:order-none lg:flex lg:w-auto lg:flex-row lg:items-center lg:gap-1"
+                class="order-last w-full flex-col gap-1 xl:order-none xl:flex xl:w-auto xl:flex-row xl:items-center xl:gap-1"
                 :class="menuOpen ? 'flex' : 'hidden'"
             >
                 <Link :href="route('games.index')" :aria-current="isCatalogue ? 'page' : undefined" :class="[linkClass, activeClass(isCatalogue)]">
@@ -95,7 +95,7 @@ onMounted(() => {
 
             <form
                 role="search"
-                class="order-last min-w-0 flex-1 basis-full gap-2 lg:order-none lg:flex lg:basis-auto"
+                class="order-last min-w-0 flex-1 basis-full gap-2 xl:order-none xl:flex xl:basis-auto"
                 :class="menuOpen ? 'flex' : 'hidden'"
                 @submit.prevent="submitSearch"
             >
@@ -144,7 +144,7 @@ onMounted(() => {
                 <button
                     ref="menuButton"
                     type="button"
-                    class="flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-white/10 text-slate-100 transition hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-lime-400 lg:hidden"
+                    class="flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-white/10 text-slate-100 transition hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-lime-400 xl:hidden"
                     aria-controls="menu-principal"
                     :aria-expanded="menuOpen ? 'true' : 'false'"
                     :aria-label="menuOpen ? 'Fermer le menu' : 'Ouvrir le menu'"

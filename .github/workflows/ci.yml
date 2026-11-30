@@ -33,7 +33,7 @@ jobs:
         run: composer install --no-interaction --prefer-dist --optimize-autoloader
 
       - name: Installer Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: '24'
           cache: 'npm'
@@ -140,14 +140,27 @@ jobs:
         with:
           fetch-depth: 0
 
+      # git seul (plus d'action tierce en Node 20) : tag annote v<version> sur le
+      # commit teste, refuse si la version est mal formee ou deja taguee.
       - name: Creer et pousser le tag git
         id: tag_version
-        uses: mathieudutour/github-tag-action@v6.2
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          custom_tag: ${{ inputs.version }}
-          commit_sha: ${{ github.sha }}
-          release_branches: '.*'
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Version invalide : '$VERSION' (attendu : X.Y.Z, sans le v)."
+            exit 1
+          fi
+          TAG="v$VERSION"
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+            echo "::error::Le tag $TAG existe deja : choisis une autre version."
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "Release $TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG"
+          echo "new_tag=$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Ecrire le resume du job
         run: |

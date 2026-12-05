@@ -321,6 +321,18 @@ class GameCatalogFiltersTest extends TestCase
         $this->assertSame([$game->id], $this->ids(['foo' => 'bar', 'genres_x' => ['a']]));
     }
 
+    public function test_recommended_names_show_only_those_games_sorted_by_name(): void
+    {
+        $zelda = $this->game(['name' => 'Zelda']);
+        $hades = $this->game(['name' => 'Hades']);
+        $this->game(['name' => 'Celeste']);
+
+        $this->assertSame(
+            [$hades->id, $zelda->id],
+            $this->ids(['names' => ['Zelda', 'Hades', 'Inconnu'], 'sort' => 'name_asc']),
+        );
+    }
+
     public function test_props_describe_the_filters(): void
     {
         // Créés hors de l'ordre alphabétique, pour vérifier le tri par nom.
@@ -336,6 +348,7 @@ class GameCatalogFiltersTest extends TestCase
                 ->where('filters', [
                     'search' => 'zelda',
                     'genres' => ['rpg'],
+                    'names' => [],
                     'price_min' => null,
                     'price_max' => 20,
                     'in_stock' => true,
@@ -360,6 +373,7 @@ class GameCatalogFiltersTest extends TestCase
                 ->where('filters', [
                     'search' => null,
                     'genres' => [],
+                    'names' => [],
                     'price_min' => null,
                     'price_max' => null,
                     'in_stock' => false,

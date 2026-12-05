@@ -2,6 +2,9 @@
 import axios from 'axios';
 import { nextTick, ref, watch } from 'vue';
 
+// Noms des jeux du catalogue recommandés par la dernière réponse : la page les affiche.
+const emit = defineEmits(['recommend']);
+
 const isOpen = ref(false);
 const isLoading = ref(false);
 const input = ref('');
@@ -46,9 +49,20 @@ const send = async () => {
 
     try {
         const response = await axios.post(route('games.chat'), {
-            messages: messages.value.slice(-12),
+            // Seuls le rôle et le texte partent, coupé à la limite du serveur :
+            // une longue réponse refuserait sinon toutes les questions suivantes.
+            messages: messages.value.slice(-12).map(({ role, content }) => ({
+                role,
+                content: content.slice(0, 1000),
+            })),
         });
-        messages.value.push({ role: 'assistant', content: response.data.answer });
+        const recommendations = response.data.recommendations ?? [];
+
+        messages.value.push({ role: 'assistant', content: response.data.answer, recommendations });
+
+        if (recommendations.length > 0) {
+            emit('recommend', recommendations);
+        }
     } catch (error) {
         messages.value.push({
             role: 'assistant',
@@ -103,6 +117,18 @@ const send = async () => {
                         : 'bg-gg-raised text-gg-ink'"
                 >
                     {{ message.content }}
+                    <template v-if="message.recommendations?.length">
+                        <ul class="mt-2 list-disc space-y-0.5 pl-5 font-medium">
+                            <li v-for="name in message.recommendations" :key="name">{{ name }}</li>
+                        </ul>
+                        <button
+                            type="button"
+                            class="gg-link mt-2 block text-left text-xs"
+                            @click="emit('recommend', message.recommendations)"
+                        >
+                            Afficher {{ message.recommendations.length === 1 ? 'ce jeu' : `ces ${message.recommendations.length} jeux` }} dans le catalogue
+                        </button>
+                    </template>
                 </div>
                 <p v-if="isLoading" class="text-sm text-gg-soft" role="status">
                     Le conseiller réfléchit…

@@ -27,6 +27,8 @@ class GamesController extends Controller
             ->with('types')
             ->when($filters['search'], fn (Builder $query, string $search) => $query
                 ->whereContains('games.name', $search))
+            ->when($filters['names'], fn (Builder $query, array $names) => $query
+                ->whereIn('games.name', $names))
             ->when($filters['genres'], fn (Builder $query, array $genres) => $query
                 ->whereHas('types', fn (Builder $types) => $types->whereIn('slug', $genres)))
             // Les bornes sont converties en décimal : SQLite compare sinon un
@@ -62,8 +64,8 @@ class GamesController extends Controller
      * ni le tri par réduction : une URL qui les demande quand même est servie
      * sans eux, plutôt que par une liste vide impossible à réinitialiser.
      *
-     * @param  array{search: ?string, genres: list<string>, price_min: ?float, price_max: ?float, in_stock: bool, discounted: bool, sort: ?string}  $filters
-     * @return array{search: ?string, genres: list<string>, price_min: ?float, price_max: ?float, in_stock: bool, discounted: bool, sort: ?string}
+     * @param  array{search: ?string, genres: list<string>, names: list<string>, price_min: ?float, price_max: ?float, in_stock: bool, discounted: bool, sort: ?string}  $filters
+     * @return array{search: ?string, genres: list<string>, names: list<string>, price_min: ?float, price_max: ?float, in_stock: bool, discounted: bool, sort: ?string}
      */
     private function withoutUnavailableDiscount(array $filters, bool $canFilterDiscount): array
     {
@@ -83,7 +85,7 @@ class GamesController extends Controller
     /**
      * Paramètres d'URL des filtres normalisés, pour les liens de pagination.
      *
-     * @param  array{search: ?string, genres: list<string>, price_min: ?float, price_max: ?float, in_stock: bool, discounted: bool, sort: ?string}  $filters
+     * @param  array{search: ?string, genres: list<string>, names: list<string>, price_min: ?float, price_max: ?float, in_stock: bool, discounted: bool, sort: ?string}  $filters
      * @return array<string, string|int|float|list<string>>
      */
     private function query(array $filters): array
@@ -91,6 +93,7 @@ class GamesController extends Controller
         return array_filter([
             'search' => $filters['search'],
             'genres' => $filters['genres'] === [] ? null : $filters['genres'],
+            'names' => $filters['names'] === [] ? null : $filters['names'],
             'price_min' => $filters['price_min'],
             'price_max' => $filters['price_max'],
             'in_stock' => $filters['in_stock'] ? 1 : null,

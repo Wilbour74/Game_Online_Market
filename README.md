@@ -26,7 +26,7 @@ Si le fichier `.env` existe déjà, ne le remplace pas par `.env.example` : vér
 L'application est disponible sur [http://localhost:8000](http://localhost:8000).
 
 ## Services locaux
-
+<
 | Service | Adresse ou connexion |
 | --- | --- |
 | Application | [http://localhost:8000](http://localhost:8000) |

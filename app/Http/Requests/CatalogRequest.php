@@ -13,6 +13,9 @@ class CatalogRequest extends ListingRequest
 
     public const MAX_GENRES = 20;
 
+    /** Jeux recommandés par le conseiller, désignés par leur nom. */
+    public const MAX_NAMES = 20;
+
     private const PRICE_MESSAGE = 'Le prix doit être un nombre de 0 à 9 999,99 €, avec deux décimales au plus.';
 
     private const PAGE_MESSAGE = 'Le numéro de page doit être un entier de 1 à 100 000.';
@@ -29,6 +32,8 @@ class CatalogRequest extends ListingRequest
             'genres' => ['nullable', 'array', 'max:'.self::MAX_GENRES],
             // L'existence est vérifiée dans `after()`, en une seule requête.
             'genres.*' => ['required', 'string', 'distinct'],
+            'names' => ['nullable', 'array', 'max:'.self::MAX_NAMES],
+            'names.*' => ['required', 'string', 'max:255', 'distinct'],
             'price_min' => $price,
             'price_max' => $price,
             'in_stock' => ['nullable', Rule::in(['1'])],
@@ -51,6 +56,9 @@ class CatalogRequest extends ListingRequest
             'genres.*.required' => 'Les genres choisis sont invalides.',
             'genres.*.string' => 'Les genres choisis sont invalides.',
             'genres.*.distinct' => 'Un genre est choisi deux fois.',
+            'names.array' => 'Les jeux recommandés sont invalides.',
+            'names.max' => 'Le conseiller peut recommander 20 jeux au plus.',
+            'names.*' => 'Les jeux recommandés sont invalides.',
             'price_min.*' => self::PRICE_MESSAGE,
             'price_max.*' => self::PRICE_MESSAGE,
             'in_stock.in' => 'Le filtre « En stock » est invalide.',
@@ -124,7 +132,7 @@ class CatalogRequest extends ListingRequest
     /**
      * Filtres validés et normalisés, pour la requête et pour remplir le formulaire.
      *
-     * @return array{search: ?string, genres: list<string>, price_min: ?float, price_max: ?float, in_stock: bool, discounted: bool, sort: ?string}
+     * @return array{search: ?string, genres: list<string>, names: list<string>, price_min: ?float, price_max: ?float, in_stock: bool, discounted: bool, sort: ?string}
      */
     public function filters(): array
     {
@@ -135,6 +143,7 @@ class CatalogRequest extends ListingRequest
         return [
             'search' => $search === null || $search === '' ? null : $search,
             'genres' => array_values($this->validated('genres') ?? []),
+            'names' => array_values($this->validated('names') ?? []),
             'price_min' => $price('price_min'),
             'price_max' => $price('price_max'),
             'in_stock' => $this->validated('in_stock') !== null,

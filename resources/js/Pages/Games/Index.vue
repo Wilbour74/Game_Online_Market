@@ -62,6 +62,19 @@
                     </div>
 
                     <div
+                        v-if="filters.names?.length"
+                        class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gg-border bg-gg-surface px-4 py-3"
+                    >
+                        <p class="text-sm text-gg-ink">
+                            {{ filters.names.length === 1 ? 'Jeu recommandé' : 'Jeux recommandés' }}
+                            par le conseiller, triés par nom.
+                        </p>
+                        <button type="button" class="gg-btn-secondary" @click="clearRecommendations">
+                            Voir tout le catalogue
+                        </button>
+                    </div>
+
+                    <div
                         class="transition-opacity"
                         :class="{ 'opacity-60': loading }"
                         :aria-busy="loading ? 'true' : 'false'"
@@ -101,7 +114,7 @@
              Vide au chargement, la zone n'annonce que les changements. -->
         <p class="sr-only" aria-live="polite">{{ announcement }}</p>
     </main>
-    <GameAssistant />
+    <GameAssistant @recommend="showRecommendations" />
 </template>
 
 <script setup>
@@ -168,6 +181,7 @@ const sortOptions = computed(() =>
 const fromFilters = (filters) => ({
     search: filters.search ?? '',
     genres: [...(filters.genres ?? [])],
+    names: [...(filters.names ?? [])],
     price_min: filters.price_min ?? '',
     price_max: filters.price_max ?? '',
     in_stock: Boolean(filters.in_stock),
@@ -186,6 +200,7 @@ let lastPriceField = 'price_min';
 const toQuery = (state) => ({
     search: state.search.trim() || null,
     genres: state.genres.length > 0 ? [...state.genres] : null,
+    names: state.names.length > 0 ? [...state.names] : null,
     price_min: state.price_min === '' ? null : Number(state.price_min),
     price_max: state.price_max === '' ? null : Number(state.price_max),
     // `false` partirait en « in_stock=false », refusé par le serveur.
@@ -195,7 +210,11 @@ const toQuery = (state) => ({
 });
 
 const fingerprint = (query) =>
-    JSON.stringify({ ...query, genres: query.genres ? [...query.genres].sort() : null });
+    JSON.stringify({
+        ...query,
+        genres: query.genres ? [...query.genres].sort() : null,
+        names: query.names ? [...query.names].sort() : null,
+    });
 
 const appliedQuery = () => toQuery(fromFilters(props.filters));
 
@@ -372,6 +391,18 @@ const reset = () => {
     });
 };
 
+/* --- Recommandations du conseiller ---------------------------------------- */
+
+const showRecommendations = (names) => {
+    Object.assign(form, fromFilters({}), { names: [...names], sort: 'name_asc' });
+    priceErrors.price_min = null;
+    priceErrors.price_max = null;
+    clearTimeout(searchTimer);
+    send(toQuery(form));
+};
+
+const clearRecommendations = () => update('names', []);
+
 /* --- Chargement et annonces ---------------------------------------------- */
 
 const loading = ref(false);
@@ -412,6 +443,7 @@ const activeFiltersCount = computed(() => {
 
     return (query.search ? 1 : 0)
         + (query.genres?.length ?? 0)
+        + (query.names ? 1 : 0)
         + (query.price_min !== null || query.price_max !== null ? 1 : 0)
         + (query.in_stock ? 1 : 0)
         + (query.discounted ? 1 : 0);

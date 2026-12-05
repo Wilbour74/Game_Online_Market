@@ -28,8 +28,8 @@ class UpdateUserSuspensionRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'suspended.required' => 'Indiquez si le compte doit être suspendu.',
-            'suspended.boolean' => 'Indiquez si le compte doit être suspendu.',
+            'suspended.required' => 'Indique si le compte doit être suspendu.',
+            'suspended.boolean' => 'Indique si le compte doit être suspendu.',
         ];
     }
 }

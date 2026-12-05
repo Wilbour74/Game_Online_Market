@@ -219,14 +219,15 @@ Compter **2 à 4 minutes pour 50 jeux** : chaque jeu RAWG est cherché sur Steam
 | `RAWG_SEED_LIMIT` | `50` | Nombre maximal de jeux importés par la seed, 12 au minimum |
 | `STEAM_SEARCH_DELAY_MS` | `250` | Attente avant chaque recherche Steam |
 | `CHEAPSHARK_REQUEST_DELAY_MS` | `1100` | Attente avant chaque appel CheapShark |
+| `GGDEALS_GUARANTEE_DAYS` | `14` | Jours après le paiement pendant lesquels l'acheteur peut signaler une clé (page `/garantie`) |
 
 ### Étapes
 
 1. **Catalogue** (`GamesSeeder`) : `ImportGamesJob` lit RAWG page par page ; seuls les jeux validés sur Steam sont gardés, comme avec `games:import`. Les noms, images et genres viennent de RAWG, et les images sont servies par RAWG. La seed s'arrête si l'import donne moins de 12 jeux avec un Steam AppID ou moins de 6 genres : le reste des données ne serait pas représentatif.
 2. **Stock ggdeals** (`GamesKeysSeeder`) : `GenerateGameKeysJob` crée 5 à 10 clés sans vendeur par jeu, au prix CheapShark majoré de 10 %. Un jeu sans prix CheapShark n'a pas de stock.
-3. **Comptes, offres et commandes** (`DemoDataSeeder`), dans une seule transaction : les vendeurs reçoivent des offres proches du prix CheapShark (± 15 %, ou un prix plausible si le jeu n'en a pas), une sur trois en promotion de 5 à 80 %. Plus de 60 commandes, payées et en attente, sont réparties sur 90 jours, dont certaines aujourd'hui et de part et d'autre du début des périodes de 7, 30 et 90 jours. Une commande payée donne des clés `sold`, une commande en attente des clés `reserved` ; une clé n'est que dans une seule commande et `unit_price` vaut son prix remisé.
+3. **Comptes, offres et commandes** (`DemoDataSeeder`), dans une seule transaction : les vendeurs reçoivent des offres proches du prix CheapShark (± 15 %, ou un prix plausible si le jeu n'en a pas), une sur trois en promotion de 5 à 80 %. Plus de 60 commandes, payées et en attente, sont réparties sur 90 jours, dont certaines aujourd'hui et de part et d'autre du début des périodes de 7, 30 et 90 jours. Une commande payée donne des clés `sold`, une commande en attente des clés `reserved` ; une clé n'est que dans une seule commande et `unit_price` vaut son prix remisé. Quatre signalements de `acheteur@` sont ajoutés, dans le délai de garantie : un ouvert (avec une capture, échéance dans le futur) et un contesté sur des clés de `vendeur@`, un remboursé (faux identifiant `re_demo_…`, aucun appel Stripe) et un rejeté par un admin sur une clé du stock ggdeals.
 
-Si RAWG, Steam ou CheapShark ne répond pas, la seed s'arrête avec un message qui nomme le service. Une panne ne laisse ni compte ni commande à moitié créés ; le catalogue et le stock déjà importés restent et sont réutilisés à la relance.
+Si RAWG, Steam ou CheapShark ne répond pas, la seed s'arrête avec un message qui nomme le service. Exception : quand CheapShark limite les requêtes (HTTP 429), chaque appel est réessayé jusqu'à 4 fois, en attendant ce que demande `Retry-After` (sinon 2, 4 puis 8 s, 30 s au plus). Si la limite dure encore, la seed ne s'arrête pas : ce jeu et les suivants reçoivent un prix de repli (leur prix connu, sinon un prix plausible entre 4,99 € et 59,99 €) et la console l'indique. `php artisan db:seed --class=GamesKeysSeeder` reprend plus tard les vrais prix. Une panne ne laisse ni compte ni commande à moitié créés ; le catalogue et le stock déjà importés restent et sont réutilisés à la relance.
 
 **Les codes de clés générés sont fictifs** : ils n'activent aucun jeu et ne doivent être ni vendus ni présentés comme de vraies clés.
 
@@ -277,9 +278,17 @@ Les codes de clés sont chiffrés avec `APP_KEY` et leur unicité repose sur `co
 
 Une rotation demande donc de recalculer `code_hash` de toutes les clés, en renseignant `APP_PREVIOUS_KEYS` le temps de l'opération.
 
+Les litiges (`/seller/disputes`, `/admin/disputes`) se règlent par un remboursement Stripe partiel du montant de la ligne (`unit_price`, plus `service_fee` si la colonne existe), l'identifiant du remboursement étant gardé dans `key_reports.stripe_refund_id`. Sans `STRIPE_SECRET`, le remboursement est refusé avec un message clair et le litige ne passe jamais à `refunded`. La commande `php artisan disputes:expire` (toutes les heures, via le scheduler) rembourse les signalements restés `open` après leur échéance de 72 h. Une clé remboursée ne compte plus dans les ventes ni les revenus ; après un remplacement, le nouveau code peut être signalé à son tour (unicité sur la clé et l'empreinte du code signalé).
+
+Les captures jointes à un signalement sont stockées sur le disque privé `key_reports` (`storage/app/private/key-reports`), jamais dans `public/`. Elles ne sont servies que par `/reports/{id}/screenshot`, à l'acheteur, au vendeur concerné et aux admins.
+
 Le code de clé ne quitte le serveur que sur le détail d'une commande payée, pour son acheteur : un admin ne voit que les clés de ses propres commandes. Il n'est pas gardé dans la session après une erreur de formulaire. Les rapports GlitchTip ne contiennent ni corps de requête, ni variables de la pile d'appels, ni valeurs SQL : `App\Support\SentryEventScrubber` les retire avant l'envoi (`before_send` dans `config/sentry.php`).
 
 Les jetons de réinitialisation expirés sont purgés chaque jour par `auth:clear-resets`. Le service Docker `scheduler` (conteneur `laravel_scheduler`) lance `php artisan schedule:work` et démarre avec `docker compose up -d`. Vérifie son état avec `docker compose ps scheduler` et ses tâches avec `docker compose exec app php artisan schedule:list`.
+
+## Déploiement
+
+La production tourne sur Docker Swarm (images publiées sur GHCR, secrets synchronisés depuis GitHub). Le guide complet, la démo pour le jury et les commandes Swarm sont dans [docs/deploiement-swarm.md](docs/deploiement-swarm.md). Le développement local utilise `docker-compose.yml`, la production `docker-stack.yml`.
 
 ## Tests
 

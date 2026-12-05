@@ -1,0 +1,285 @@
+# Stack Docker Swarm (production). Le dev local reste dans docker-compose.yml.
+#
+# Variables attendues au moment du deploiement (fournies par le workflow) :
+#   VERSION, APP_URL, APP_DOMAIN (facultative : vide = HTTP simple), SESSION_SECURE_COOKIE
+#   et les *_VERSION lues dans ~/ggdeals/secrets.env
+#   (ecrit par le workflow "Synchroniser les secrets").
+#
+# Deploiement : docker stack deploy --with-registry-auth -c docker-stack.yml ggdeals
+
+x-app-env: &app-env
+  APP_NAME: ggdeals
+  APP_ENV: production
+  APP_DEBUG: "false"
+  APP_URL: ${APP_URL:?APP_URL manquante}
+  APP_LOCALE: fr
+  # Seul Caddy est joignable de l'exterieur : on fait confiance aux en-tetes
+  # X-Forwarded-* poses par lui (IP client, https, hote).
+  TRUSTED_PROXIES: "*"
+  SESSION_SECURE_COOKIE: ${SESSION_SECURE_COOKIE:-false}
+  APP_FALLBACK_LOCALE: fr
+  LOG_CHANNEL: stderr
+  LOG_LEVEL: warning
+  DB_CONNECTION: mysql
+  DB_HOST: db
+  DB_PORT: "3306"
+  DB_DATABASE: gameonlinemarket
+  DB_USERNAME: laravel
+  CACHE_STORE: redis
+  SESSION_DRIVER: redis
+  QUEUE_CONNECTION: redis
+  # > --timeout=300 du worker, sinon un job long serait relance en double.
+  REDIS_QUEUE_RETRY_AFTER: "330"
+  REDIS_CLIENT: phpredis
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  FILESYSTEM_DISK: local
+  MAIL_MAILER: smtp
+  MAIL_HOST: ${MAIL_HOST:-localhost}
+  MAIL_PORT: ${MAIL_PORT:-587}
+  MAIL_USERNAME: ${MAIL_USERNAME:-}
+  MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-hello@example.com}
+  MAIL_FROM_NAME: ggdeals
+
+x-app-secrets: &app-secrets
+  - source: app_key
+    target: app_key
+  - source: db_password
+    target: db_password
+  - source: stripe_secret
+    target: stripe_secret
+  - source: stripe_webhook_secret
+    target: stripe_webhook_secret
+  - source: rawg_api_key
+    target: rawg_api_key
+  - source: mail_password
+    target: mail_password
+  - source: sentry_laravel_dsn
+    target: sentry_laravel_dsn
+
+services:
+  app:
+    image: ghcr.io/wilbour74/game_online_market:${VERSION:?VERSION manquante}
+    environment: *app-env
+    secrets: *app-secrets
+    volumes:
+      - storage_app:/var/www/storage/app
+    networks:
+      - net
+    healthcheck:
+      test: ["CMD-SHELL", "php -r 'exit(@fsockopen(\"127.0.0.1\", 9000) ? 0 : 1);'"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    deploy:
+      replicas: 2
+      update_config:
+        parallelism: 1
+        delay: 10s
+        order: start-first
+        failure_action: rollback
+        monitor: 30s
+      rollback_config:
+        parallelism: 1
+        order: start-first
+      restart_policy:
+        condition: on-failure
+      resources:
+        limits:
+          memory: 512M
+
+  # Caddy : seul point d'entree public. Ports 80/443 en mode host : le routing
+  # mesh (ingress) fait du SNAT et masque l'IP du client, ce qui rendrait les
+  # throttles par IP (login...) globaux. Un seul conteneur peut lier ces ports :
+  # 1 replica, stop-first (court arret a chaque mise a jour, assume sur un VPS).
+  # Avec APP_DOMAIN : HTTPS automatique (Let's Encrypt) + redirection 80 -> 443.
+  # Sans : HTTP simple sur le port 80. caddy_data garde les certificats : ne
+  # jamais le supprimer (limites de Let's Encrypt).
+  caddy:
+    image: caddy:2.8-alpine
+    command: caddy reverse-proxy --from ${APP_DOMAIN:-:80} --to nginx:80
+    ports:
+      - target: 80
+        published: 80
+        protocol: tcp
+        mode: host
+      - target: 443
+        published: 443
+        protocol: tcp
+        mode: host
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - net
+    deploy:
+      replicas: 1
+      update_config:
+        parallelism: 1
+        delay: 10s
+        order: stop-first
+        failure_action: rollback
+        monitor: 15s
+      rollback_config:
+        parallelism: 1
+        order: stop-first
+      restart_policy:
+        condition: on-failure
+      resources:
+        limits:
+          memory: 128M
+
+  # nginx est interne au reseau overlay : Caddy lui transmet les requetes.
+  nginx:
+    image: ghcr.io/wilbour74/game_online_market-nginx:${VERSION}
+    networks:
+      - net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/robots.txt || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    deploy:
+      replicas: 2
+      update_config:
+        parallelism: 1
+        delay: 10s
+        order: start-first
+        failure_action: rollback
+        monitor: 15s
+      rollback_config:
+        parallelism: 1
+        order: start-first
+      restart_policy:
+        condition: on-failure
+
+  worker:
+    image: ghcr.io/wilbour74/game_online_market:${VERSION}
+    command: php artisan queue:work --sleep=3 --tries=3 --timeout=300
+    environment: *app-env
+    secrets: *app-secrets
+    volumes:
+      - storage_app:/var/www/storage/app
+    networks:
+      - net
+    deploy:
+      replicas: 1
+      update_config:
+        order: start-first
+        failure_action: rollback
+      rollback_config:
+        order: start-first
+      restart_policy:
+        condition: on-failure
+      resources:
+        limits:
+          memory: 512M
+
+  scheduler:
+    image: ghcr.io/wilbour74/game_online_market:${VERSION}
+    command: php artisan schedule:work
+    environment: *app-env
+    secrets: *app-secrets
+    # seller-profiles:purge efface les pieces d'identite echues : meme volume que l'app.
+    volumes:
+      - storage_app:/var/www/storage/app
+    networks:
+      - net
+    deploy:
+      replicas: 1
+      update_config:
+        order: stop-first
+        failure_action: rollback
+      rollback_config:
+        order: stop-first
+      restart_policy:
+        condition: on-failure
+      resources:
+        limits:
+          memory: 256M
+
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: gameonlinemarket
+      MYSQL_USER: laravel
+      MYSQL_PASSWORD_FILE: /run/secrets/db_password
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/db_root_password
+    secrets:
+      - source: db_password
+        target: db_password
+      - source: db_root_password
+        target: db_root_password
+    volumes:
+      - dbdata:/var/lib/mysql
+    networks:
+      - net
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$(cat /run/secrets/db_root_password)\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    deploy:
+      replicas: 1
+      update_config:
+        order: stop-first
+      restart_policy:
+        condition: on-failure
+      resources:
+        limits:
+          memory: 1G
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    volumes:
+      - redisdata:/data
+    networks:
+      - net
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+
+networks:
+  net:
+    driver: overlay
+    attachable: true
+
+volumes:
+  dbdata:
+  redisdata:
+  storage_app:
+  caddy_data:
+  caddy_config:
+
+# Secrets Swarm immuables : le nom porte un suffixe de version (hash court de la
+# valeur) calcule par le workflow sync-secrets et lu dans ~/ggdeals/secrets.env.
+secrets:
+  app_key:
+    external: true
+    name: app_key_${APP_KEY_VERSION:?APP_KEY_VERSION manquante}
+  db_password:
+    external: true
+    name: db_password_${DB_PASSWORD_VERSION:?DB_PASSWORD_VERSION manquante}
+  db_root_password:
+    external: true
+    name: db_root_password_${DB_ROOT_PASSWORD_VERSION:?DB_ROOT_PASSWORD_VERSION manquante}
+  stripe_secret:
+    external: true
+    name: stripe_secret_${STRIPE_SECRET_VERSION:?STRIPE_SECRET_VERSION manquante}
+  stripe_webhook_secret:
+    external: true
+    name: stripe_webhook_secret_${STRIPE_WEBHOOK_SECRET_VERSION:?STRIPE_WEBHOOK_SECRET_VERSION manquante}
+  rawg_api_key:
+    external: true
+    name: rawg_api_key_${RAWG_API_KEY_VERSION:?RAWG_API_KEY_VERSION manquante}
+  mail_password:
+    external: true
+    name: mail_password_${MAIL_PASSWORD_VERSION:?MAIL_PASSWORD_VERSION manquante}
+  sentry_laravel_dsn:
+    external: true
+    name: sentry_laravel_dsn_${SENTRY_LARAVEL_DSN_VERSION:?SENTRY_LARAVEL_DSN_VERSION manquante}

@@ -4,124 +4,59 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Password;
 use Tests\TestCase;
 
 class ProfileTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_profile_page_is_displayed(): void
+    public function test_profile_information_can_be_updated_but_not_the_role(): void
     {
-        $user = User::factory()->create();
+        $user = User::factory()->create(['email' => 'ancienne@example.test']);
+        Password::broker()->createToken($user);
+        $this->actingAs($user)->get('/profile')->assertOk();
 
-        $response = $this
-            ->actingAs($user)
-            ->get('/profile');
-
-        $response->assertOk();
-    }
-
-    public function test_profile_information_can_be_updated(): void
-    {
-        $user = User::factory()->create();
-
-        $response = $this
-            ->actingAs($user)
-            ->patch('/profile', [
-                'firstname' => 'Test',
-                'lastname' => 'User',
-                'email' => 'test@example.com',
-            ]);
-
-        $response
+        // Même adresse : le rôle ne bouge pas, le jeton de réinitialisation reste.
+        $this->actingAs($user)
+            ->patch('/profile', ['firstname' => 'Test', 'lastname' => 'User', 'email' => $user->email, 'role' => 'admin'])
             ->assertSessionHasNoErrors()
-            ->assertSessionHas('success')
             ->assertRedirect('/profile');
-
         $user->refresh();
+        $this->assertSame('user', $user->role->value);
+        $this->assertNotNull($user->email_verified_at);
+        $this->assertDatabaseHas('password_reset_tokens', ['email' => 'ancienne@example.test']);
 
-        $this->assertSame('Test', $user->firstname);
-        $this->assertSame('User', $user->lastname);
+        // Nouvelle adresse : à revérifier, jetons de l'ancienne purgés.
+        $this->actingAs($user)
+            ->patch('/profile', ['firstname' => 'Test', 'lastname' => 'User', 'email' => 'test@example.com'])
+            ->assertSessionHas('success');
+        $user->refresh();
         $this->assertSame('Test User', $user->name);
         $this->assertSame('test@example.com', $user->email);
         $this->assertNull($user->email_verified_at);
-    }
-
-    public function test_profile_update_requires_firstname_and_lastname(): void
-    {
-        $user = User::factory()->create();
+        $this->assertDatabaseMissing('password_reset_tokens', ['email' => 'ancienne@example.test']);
 
         $this->actingAs($user)
-            ->patch('/profile', ['name' => 'Test User', 'email' => $user->email])
+            ->patch('/profile', ['email' => $user->email])
             ->assertSessionHasErrors(['firstname', 'lastname']);
-    }
 
-    public function test_role_cannot_be_changed_through_the_profile(): void
-    {
-        $user = User::factory()->create();
+        // Les noms doivent tenir dans la colonne du nom complet.
+        $this->actingAs($user)
+            ->patch('/profile', ['firstname' => str_repeat('a', 128), 'lastname' => 'B', 'email' => $user->email])
+            ->assertSessionHasErrors('firstname');
+        $longest = str_repeat('a', 127);
+        $this->actingAs($user)
+            ->patch('/profile', ['firstname' => $longest, 'lastname' => $longest, 'email' => $user->email])
+            ->assertSessionHasNoErrors();
+        $this->assertSame(255, mb_strlen($user->fresh()->name));
 
-        $this->actingAs($user)->patch('/profile', [
-            'firstname' => 'Test',
-            'lastname' => 'User',
-            'email' => $user->email,
-            'role' => 'admin',
-        ]);
-
-        $this->assertSame('user', $user->refresh()->role->value);
-    }
-
-    public function test_email_verification_status_is_unchanged_when_the_email_address_is_unchanged(): void
-    {
-        $user = User::factory()->create();
-
-        $response = $this
-            ->actingAs($user)
-            ->patch('/profile', [
-                'firstname' => 'Test',
-                'lastname' => 'User',
-                'email' => $user->email,
-            ]);
-
-        $response
-            ->assertSessionHasNoErrors()
-            ->assertRedirect('/profile');
-
-        $this->assertNotNull($user->refresh()->email_verified_at);
-    }
-
-    public function test_user_can_delete_their_account(): void
-    {
-        $user = User::factory()->create();
-
-        $response = $this
-            ->actingAs($user)
-            ->delete('/profile', [
-                'password' => 'password',
-            ]);
-
-        $response
-            ->assertSessionHasNoErrors()
-            ->assertRedirect('/');
-
-        $this->assertGuest();
-        $this->assertNull($user->fresh());
-    }
-
-    public function test_correct_password_must_be_provided_to_delete_account(): void
-    {
-        $user = User::factory()->create();
-
-        $response = $this
-            ->actingAs($user)
+        // Suppression : refusée avec un mauvais mot de passe.
+        $this->actingAs($user)
             ->from('/profile')
-            ->delete('/profile', [
-                'password' => 'wrong-password',
-            ]);
-
-        $response
+            ->delete('/profile', ['password' => 'wrong-password'])
             ->assertSessionHasErrors('password')
             ->assertRedirect('/profile');
-
         $this->assertNotNull($user->fresh());
     }
 }

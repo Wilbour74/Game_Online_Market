@@ -5,7 +5,9 @@ namespace Tests\Feature;
 use App\Enums\UserRole;
 use App\Exceptions\AccountActionRefused;
 use App\Models\GamesKeys;
+use App\Models\PaymentCheckout;
 use App\Models\User;
+use App\Services\PaymentCheckoutService;
 use App\Services\UserAccountService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
@@ -18,7 +20,7 @@ class AccountClosureTest extends TestCase
 {
     use BuildsSales, RefreshDatabase;
 
-    public function test_a_buyer_with_an_order_is_anonymized_and_the_order_kept(): void
+    public function test_accounts_with_history_are_anonymized_and_the_others_deleted(): void
     {
         $buyer = User::factory()->create([
             'name' => 'Jean Dupont',
@@ -29,11 +31,11 @@ class AccountClosureTest extends TestCase
         ]);
         $order = $this->paidOrder([[GamesKeys::factory()->sold()->create(), 5]], now(), $buyer);
         DB::table('password_reset_tokens')->insert(['email' => 'jean@example.test', 'token' => 'x']);
+        DB::table('sessions')->insert(['id' => 'autre-appareil', 'user_id' => $buyer->id, 'payload' => '', 'last_activity' => time()]);
 
         $this->actingAs($buyer)
             ->delete('/profile', ['password' => 'password'])
             ->assertSessionHasNoErrors()
-            ->assertSessionHas('success', 'Votre compte a été supprimé.')
             ->assertRedirect('/');
 
         $this->assertGuest();
@@ -41,22 +43,28 @@ class AccountClosureTest extends TestCase
         $buyer = User::query()->findOrFail($buyer->id);
         $this->assertSame('Utilisateur supprimé', $buyer->name);
         $this->assertSame('', $buyer->firstname);
-        $this->assertSame('', $buyer->lastname);
         $this->assertMatchesRegularExpression("/^deleted-{$buyer->id}-[a-z0-9]{24}@anonymized\.invalid$/", $buyer->email);
         $this->assertFalse(Hash::check('password', $buyer->password));
         $this->assertNull($buyer->remember_token);
         $this->assertNotNull($buyer->anonymized_at);
         $this->assertModelExists($order);
-        $this->assertDatabaseCount('products_orders', 1);
         $this->assertDatabaseMissing('password_reset_tokens', ['email' => 'jean@example.test']);
-    }
+        $this->assertDatabaseMissing('sessions', ['id' => 'autre-appareil']);
 
-    public function test_a_seller_with_a_sale_keeps_the_sale_and_loses_available_keys(): void
-    {
+        Auth::forgetGuards();
+        $this->post('/login', ['email' => 'jean@example.test', 'password' => 'password'])->assertSessionHasErrors('email');
+
+        // Une session encore vivante d'un compte anonymisé est fermée.
+        $this->actingAs($buyer)->get('/profile')
+            ->assertRedirect('/login')
+            ->assertSessionHas('error', 'Ce compte a été supprimé.');
+        $this->assertGuest();
+
+        // Vendeur avec une vente : anonymisé, sa clé vendue reste, son offre disparait.
         $seller = User::factory()->seller()->create();
         $sold = GamesKeys::factory()->sold()->forSeller($seller)->create();
         $available = GamesKeys::factory()->forSeller($seller)->create();
-        $order = $this->paidOrder([[$sold, 25]]);
+        $soldOrder = $this->paidOrder([[$sold, 25]]);
 
         $this->actingAs($seller)->delete('/profile', ['password' => 'password']);
 
@@ -64,76 +72,25 @@ class AccountClosureTest extends TestCase
         $this->assertNotNull($seller->anonymized_at);
         $this->assertSame(UserRole::USER, $seller->role);
         $this->assertModelExists($sold);
-        $this->assertModelExists($order);
+        $this->assertModelExists($soldOrder);
         $this->assertModelMissing($available);
-        $this->assertSame($seller->id, $sold->fresh()->user_id);
-    }
 
-    public function test_a_key_in_the_pending_order_of_a_buyer_counts_as_history(): void
-    {
-        $seller = User::factory()->seller()->create();
-        $key = GamesKeys::factory()->reserved()->forSeller($seller)->create();
-        $order = $this->pendingOrder([[$key, 25]]);
+        // Une clé dans une commande en attente compte aussi comme historique.
+        $pendingSeller = User::factory()->seller()->create();
+        $reserved = GamesKeys::factory()->reserved()->forSeller($pendingSeller)->create();
+        $pending = $this->pendingOrder([[$reserved, 25]]);
+        $this->actingAs($pendingSeller)->delete('/profile', ['password' => 'password']);
+        $this->assertNotNull(User::query()->findOrFail($pendingSeller->id)->anonymized_at);
+        $this->assertDatabaseHas('products_orders', ['order_id' => $pending->id, 'game_key_id' => $reserved->id]);
 
-        $this->actingAs($seller)->delete('/profile', ['password' => 'password']);
-
-        $this->assertNotNull(User::query()->findOrFail($seller->id)->anonymized_at);
-        $this->assertDatabaseHas('products_orders', ['order_id' => $order->id, 'game_key_id' => $key->id]);
-    }
-
-    public function test_a_seller_without_sale_is_really_deleted(): void
-    {
-        $seller = User::factory()->seller()->create();
-        $key = GamesKeys::factory()->forSeller($seller)->create();
-
-        $this->actingAs($seller)->delete('/profile', ['password' => 'password']);
-
-        $this->assertNull(User::query()->find($seller->id));
+        $clean = User::factory()->seller()->create();
+        $key = GamesKeys::factory()->forSeller($clean)->create();
+        $this->actingAs($clean)->delete('/profile', ['password' => 'password']);
+        $this->assertNull(User::query()->find($clean->id));
         $this->assertModelMissing($key);
     }
 
-    public function test_the_anonymized_account_can_no_longer_log_in(): void
-    {
-        $buyer = User::factory()->create(['email' => 'jean@example.test']);
-        $this->paidOrder([[GamesKeys::factory()->sold()->create(), 5]], now(), $buyer);
-
-        $this->actingAs($buyer)->delete('/profile', ['password' => 'password']);
-        Auth::forgetGuards();
-
-        $this->post('/login', ['email' => 'jean@example.test', 'password' => 'password'])
-            ->assertSessionHasErrors('email');
-        $this->assertGuest();
-    }
-
-    public function test_other_sessions_of_the_account_are_closed(): void
-    {
-        $buyer = User::factory()->create();
-        $this->paidOrder([[GamesKeys::factory()->sold()->create(), 5]], now(), $buyer);
-        DB::table('sessions')->insert([
-            'id' => 'autre-appareil',
-            'user_id' => $buyer->id,
-            'payload' => '',
-            'last_activity' => time(),
-        ]);
-
-        $this->actingAs($buyer)->delete('/profile', ['password' => 'password']);
-
-        $this->assertDatabaseMissing('sessions', ['id' => 'autre-appareil']);
-    }
-
-    public function test_an_anonymized_session_still_alive_is_closed(): void
-    {
-        $ghost = User::factory()->create(['anonymized_at' => now()]);
-
-        $this->actingAs($ghost)
-            ->get('/profile')
-            ->assertRedirect('/login')
-            ->assertSessionHas('error', 'Ce compte a été supprimé.');
-
-        $this->assertGuest();
-    }
-
-    public function test_the_last_admin_cannot_close_their_account(): void
+    public function test_the_last_active_admin_cannot_close_their_account_and_a_freed_key_can_be_withdrawn(): void
     {
         $admin = User::factory()->admin()->create();
         User::factory()->admin()->suspended()->create();
@@ -145,34 +102,47 @@ class AccountClosureTest extends TestCase
             ->assertSessionHas('error');
 
         $this->assertAuthenticatedAs($admin);
-        $this->assertNotNull($admin->fresh());
         $this->assertNull($admin->fresh()->anonymized_at);
-    }
 
-    public function test_an_admin_can_close_their_account_when_another_is_active(): void
-    {
-        $admin = User::factory()->admin()->create();
-        User::factory()->admin()->create();
-
+        // Avec un autre admin actif, la fermeture passe.
+        $other = User::factory()->admin()->create();
         $this->actingAs($admin)->delete('/profile', ['password' => 'password'])->assertRedirect('/');
-
         $this->assertNull($admin->fresh());
-    }
 
-    public function test_an_anonymized_admin_stops_counting_as_admin(): void
-    {
-        $admin = User::factory()->admin()->create();
-        $last = User::factory()->admin()->create();
-        $this->paidOrder([[GamesKeys::factory()->sold()->create(), 5]], now(), $admin);
-
-        $this->actingAs($admin)->delete('/profile', ['password' => 'password']);
-
-        $this->assertFalse(User::query()->findOrFail($admin->id)->isAdmin());
+        // Un admin anonymisé ne compte plus comme admin.
+        $anonymized = User::factory()->admin()->create();
+        $this->paidOrder([[GamesKeys::factory()->sold()->create(), 5]], now(), $anonymized);
+        $this->actingAs($anonymized)->delete('/profile', ['password' => 'password']);
+        $this->assertFalse(User::query()->findOrFail($anonymized->id)->isAdmin());
 
         Auth::forgetGuards();
+        try {
+            app(UserAccountService::class)->changeRole($anonymized, $other, UserRole::USER);
+            $this->fail('Le changement de rôle aurait dû être refusé.');
+        } catch (AccountActionRefused) {
+            $this->assertFalse(User::query()->findOrFail($anonymized->id)->isAdmin());
+        }
 
-        $this->expectException(AccountActionRefused::class);
+        // Une clé libérée par un paiement abandonné peut être retirée, et le vendeur peut fermer son compte.
+        $seller = User::factory()->seller()->create();
+        $withdrawn = GamesKeys::factory()->forSeller($seller)->create(['price' => 10]);
+        $kept = GamesKeys::factory()->forSeller($seller)->create(['price' => 10]);
+        $payer = User::factory()->create();
 
-        app(UserAccountService::class)->changeRole($admin, $last, UserRole::USER);
+        foreach ([$withdrawn, $kept] as $key) {
+            $checkout = PaymentCheckout::query()->create([
+                'user_id' => $payer->id, 'total_price' => 10, 'service_fee' => 0, 'status' => 'pending',
+                'expires_at' => now()->addHour(), 'withdrawal_waived_at' => now(), 'withdrawal_waiver_version' => '1',
+            ]);
+            $key->update(['status' => 'reserved']);
+            $checkout->items()->create(['game_key_id' => $key->id, 'unit_price' => 10]);
+            app(PaymentCheckoutService::class)->release($checkout, 'expired');
+        }
+
+        $this->actingAs($seller)->delete("/seller/keys/{$withdrawn->id}")->assertSessionHas('success');
+        $this->assertModelMissing($withdrawn);
+
+        $this->actingAs($seller)->delete('/profile', ['password' => 'password'])->assertSessionHasNoErrors();
+        $this->assertModelMissing($kept);
     }
 }

@@ -16,40 +16,11 @@ permissions:
   packages: write
 
 jobs:
-  tag:
+  build:
     runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.tag_version.outputs.new_tag }}
     steps:
       - name: Recuperer le code
         uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Creer et pousser le tag git
-        id: tag_version
-        uses: mathieudutour/github-tag-action@v6.2
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          custom_tag: ${{ inputs.version }}
-          release_branches: '.*'
-
-      - name: Ecrire le resume du job
-        run: |
-          {
-            echo "## Tag cree"
-            echo "- Version : **${{ steps.tag_version.outputs.new_tag }}**"
-            echo "- Ref du commit : \`${{ github.sha }}\`"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  build:
-    needs: tag
-    runs-on: ubuntu-latest
-    steps:
-      - name: Recuperer le code au tag cree
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.tag.outputs.version }}
 
       - name: Installer PHP
         uses: shivammathur/setup-php@2.37.2
@@ -62,7 +33,7 @@ jobs:
         run: composer install --no-interaction --prefer-dist --optimize-autoloader
 
       - name: Installer Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: '24'
           cache: 'npm'
@@ -81,13 +52,11 @@ jobs:
             public/build
 
   test:
-    needs: [tag, build]
+    needs: build
     runs-on: ubuntu-latest
     steps:
-      - name: Recuperer le code au tag cree
+      - name: Recuperer le code
         uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.tag.outputs.version }}
 
       - name: Telecharger les artefacts de build
         uses: actions/download-artifact@v7
@@ -112,7 +81,7 @@ jobs:
   # Le catalogue trie et filtre en SQL : SQLite et MySQL ne rangent pas les NULL
   # ni ne comparent la casse pareil, ses tests tournent donc aussi sur MySQL.
   test-mysql:
-    needs: [tag, build]
+    needs: build
     runs-on: ubuntu-latest
     services:
       mysql:
@@ -136,10 +105,8 @@ jobs:
       DB_USERNAME: root
       DB_PASSWORD: root
     steps:
-      - name: Recuperer le code au tag cree
+      - name: Recuperer le code
         uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.tag.outputs.version }}
 
       - name: Telecharger les artefacts de build
         uses: actions/download-artifact@v7
@@ -161,8 +128,50 @@ jobs:
       - name: Lancer les tests du catalogue sur MySQL
         run: php artisan test --filter=GameCatalog
 
+  # Le tag n'est pose qu'une fois build et tests verts, sur le commit teste.
+  tag:
+    needs: [test, test-mysql]
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.tag_version.outputs.new_tag }}
+    steps:
+      - name: Recuperer le code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # git seul (plus d'action tierce en Node 20) : tag annote v<version> sur le
+      # commit teste, refuse si la version est mal formee ou deja taguee.
+      - name: Creer et pousser le tag git
+        id: tag_version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Version invalide : '$VERSION' (attendu : X.Y.Z, sans le v)."
+            exit 1
+          fi
+          TAG="v$VERSION"
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+            echo "::error::Le tag $TAG existe deja : choisis une autre version."
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "Release $TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG"
+          echo "new_tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Ecrire le resume du job
+        run: |
+          {
+            echo "## Tag cree"
+            echo "- Version : **${{ steps.tag_version.outputs.new_tag }}**"
+            echo "- Ref du commit : \`${{ github.sha }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   push:
-    needs: [tag, test, test-mysql]
+    needs: tag
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -186,79 +195,169 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build et publication de l'image Docker
+      - name: Build et publication de l'image app (PHP-FPM + code)
         uses: docker/build-push-action@v7.4.0
         with:
           context: .
-          file: docker/php/Dockerfile
+          file: docker/php/Dockerfile.prod
           push: true
           tags: |
             ${{ env.IMAGE_NAME_LOWER }}:${{ needs.tag.outputs.version }}
             ${{ env.IMAGE_NAME_LOWER }}:latest
 
+      - name: Build et publication de l'image nginx (conf + assets)
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          file: docker/nginx/Dockerfile.prod
+          build-args: |
+            APP_IMAGE=${{ env.IMAGE_NAME_LOWER }}:${{ needs.tag.outputs.version }}
+          push: true
+          tags: |
+            ${{ env.IMAGE_NAME_LOWER }}-nginx:${{ needs.tag.outputs.version }}
+            ${{ env.IMAGE_NAME_LOWER }}-nginx:latest
+
       - name: Ecrire le resume du job
         run: |
           {
-            echo "## Image publiee"
-            echo "- Image : \`${{ env.IMAGE_NAME_LOWER }}:${{ needs.tag.outputs.version }}\`"
+            echo "## Images publiees"
+            echo "- \`${{ env.IMAGE_NAME_LOWER }}:${{ needs.tag.outputs.version }}\`"
+            echo "- \`${{ env.IMAGE_NAME_LOWER }}-nginx:${{ needs.tag.outputs.version }}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  deploy:
-    needs: [tag, push]
+  # Un `if` de job ne peut pas lire les secrets : on calcule un output ici.
+  check-deploy:
     runs-on: ubuntu-latest
     environment:
       name: production
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
     steps:
-      - name: Deployer / mettre a jour le service Swarm
-        uses: appleboy/ssh-action@v1.2.5
-        with:
-          host: ${{ secrets.SWARM_SSH_HOST }}
-          username: ${{ secrets.SWARM_SSH_USER }}
-          key: ${{ secrets.SWARM_SSH_PRIVATE_KEY }}
-          port: ${{ secrets.SWARM_SSH_PORT || 22 }}
-          envs: IMAGE_NAME,VERSION,SERVICE_NAME,GHCR_TOKEN,GHCR_ACTOR
-          script: |
-            echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_ACTOR" --password-stdin
-            docker service update \
-              --with-registry-auth \
-              --image "${IMAGE_NAME,,}:${VERSION}" \
-              "$SERVICE_NAME"
+      - name: Verifier que les secrets SSH existent
+        id: check
         env:
-          VERSION: ${{ needs.tag.outputs.version }}
-          SERVICE_NAME: ${{ vars.SWARM_SERVICE_NAME }}
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GHCR_ACTOR: ${{ github.actor }}
+          SSH_HOST: ${{ secrets.SWARM_SSH_HOST }}
+          SSH_USER: ${{ secrets.SWARM_SSH_USER }}
+          SSH_KEY: ${{ secrets.SWARM_SSH_PRIVATE_KEY }}
+        run: |
+          if [ -n "$SSH_HOST" ] && [ -n "$SSH_USER" ] && [ -n "$SSH_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Secrets SWARM_SSH_* absents : deploiement ignore."
+          fi
 
+  deploy:
+    needs: [tag, push, check-deploy]
+    if: ${{ needs.check-deploy.outputs.enabled == 'true' }}
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+    env:
+      SSH_HOST: ${{ secrets.SWARM_SSH_HOST }}
+      SSH_USER: ${{ secrets.SWARM_SSH_USER }}
+      SSH_PORT: ${{ secrets.SWARM_SSH_PORT }}
+      SSH_KEY: ${{ secrets.SWARM_SSH_PRIVATE_KEY }}
+      SSH_KNOWN_HOSTS: ${{ secrets.SWARM_SSH_KNOWN_HOSTS }}
+      VERSION: ${{ needs.tag.outputs.version }}
+      APP_URL: ${{ vars.APP_URL }}
+      APP_DOMAIN: ${{ vars.APP_DOMAIN }}
+    steps:
+      - name: Recuperer le code au tag cree
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.tag.outputs.version }}
+
+      - name: Preparer la connexion SSH
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          if [ -n "$SSH_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            ssh-keyscan -p "${SSH_PORT:-22}" -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+            echo "::warning::SWARM_SSH_KNOWN_HOSTS absent : cle d'hote non epinglee (ssh-keyscan)."
+            echo "- Avertissement : cle d'hote SSH non epinglee, renseigne \`SWARM_SSH_KNOWN_HOSTS\`." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Copier la stack sur le serveur
+        run: |
+          scp -i ~/.ssh/id_deploy -P "${SSH_PORT:-22}" docker-stack.yml \
+            "$SSH_USER@$SSH_HOST:ggdeals/docker-stack.yml"
+
+      - name: Deployer la stack, migrer et attendre la mise a jour
+        # Images privees : le serveur se connecte a GHCR avec un jeton dedie en
+        # lecture seule (GHCR_PULL_USER / GHCR_PULL_TOKEN, scope read:packages) ;
+        # le GITHUB_TOKEN du job echoue de facon aleatoire et expire a la fin du job.
+        env:
+          GHCR_PULL_USER: ${{ secrets.GHCR_PULL_USER }}
+          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+          JOB_ACTOR: ${{ github.actor }}
+          JOB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -n "${GHCR_PULL_TOKEN:-}" ]; then
+            GHCR_ACTOR="${GHCR_PULL_USER:-$JOB_ACTOR}"; GHCR_TOKEN="$GHCR_PULL_TOKEN"
+          else
+            GHCR_ACTOR="$JOB_ACTOR"; GHCR_TOKEN="$JOB_TOKEN"
+            echo "::warning::GHCR_PULL_TOKEN absent : pull avec le GITHUB_TOKEN du job (peu fiable)."
+            echo "- Avertissement : renseigne \`GHCR_PULL_USER\` et \`GHCR_PULL_TOKEN\` (read:packages)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          # Les variables passent par stdin (pas dans la ligne de commande ssh).
+          # Avec un domaine, l'URL publique en est derivee (https).
+          if [ -n "$APP_DOMAIN" ]; then APP_URL="https://$APP_DOMAIN"; fi
+          {
+            printf 'export VERSION=%q APP_URL=%q APP_DOMAIN=%q GHCR_ACTOR=%q GHCR_TOKEN=%q\n' \
+              "$VERSION" "$APP_URL" "$APP_DOMAIN" "$GHCR_ACTOR" "$GHCR_TOKEN"
+            cat deploy/swarm/deploy.sh
+          } | ssh -i ~/.ssh/id_deploy -p "${SSH_PORT:-22}" "$SSH_USER@$SSH_HOST" 'bash -s'
+
+      - name: Nettoyer la cle SSH
+        if: ${{ always() }}
+        run: rm -f ~/.ssh/id_deploy
+
+  # always() : sans lui le job est saute quand deploy echoue, soit exactement
+  # quand il faut un rollback. Saute seulement si deploy n'a pas tourne.
   verify-rollback:
     needs: [tag, deploy]
+    if: ${{ always() && needs.deploy.result != 'skipped' && needs.deploy.result != 'cancelled' }}
     runs-on: ubuntu-latest
     environment:
       name: production
+    env:
+      SSH_HOST: ${{ secrets.SWARM_SSH_HOST }}
+      SSH_USER: ${{ secrets.SWARM_SSH_USER }}
+      SSH_PORT: ${{ secrets.SWARM_SSH_PORT }}
+      SSH_KEY: ${{ secrets.SWARM_SSH_PRIVATE_KEY }}
+      SSH_KNOWN_HOSTS: ${{ secrets.SWARM_SSH_KNOWN_HOSTS }}
+      VERSION: ${{ needs.tag.outputs.version }}
+      DEPLOY_RESULT: ${{ needs.deploy.result }}
     steps:
-      - name: Verifier la version deployee et rollback si besoin
-        uses: appleboy/ssh-action@v1
+      - name: Recuperer le code au tag cree
+        uses: actions/checkout@v7
         with:
-          host: ${{ secrets.SWARM_SSH_HOST }}
-          username: ${{ secrets.SWARM_SSH_USER }}
-          key: ${{ secrets.SWARM_SSH_PRIVATE_KEY }}
-          port: ${{ secrets.SWARM_SSH_PORT || 22 }}
-          envs: IMAGE_NAME,VERSION,SERVICE_NAME
-          script: |
-            sleep 10
-            DEPLOYED_IMAGE=$(docker service inspect --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' "$SERVICE_NAME")
-            EXPECTED_IMAGE="${IMAGE_NAME,,}:${VERSION}"
-            echo "Image attendue : $EXPECTED_IMAGE"
-            echo "Image deployee  : $DEPLOYED_IMAGE"
-            if [[ "$DEPLOYED_IMAGE" == "$EXPECTED_IMAGE"* ]]; then
-              echo "Deploiement de la version $VERSION confirme."
-            else
-              echo "Version deployee incorrecte, rollback en cours..."
-              docker service rollback "$SERVICE_NAME"
-              exit 1
-            fi
-        env:
-          VERSION: ${{ needs.tag.outputs.version }}
-          SERVICE_NAME: ${{ vars.SWARM_SERVICE_NAME }}
+          ref: ${{ needs.tag.outputs.version }}
+
+      - name: Preparer la connexion SSH
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          if [ -n "$SSH_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            ssh-keyscan -p "${SSH_PORT:-22}" -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+            echo "::warning::SWARM_SSH_KNOWN_HOSTS absent : cle d'hote non epinglee (ssh-keyscan)."
+            echo "- Avertissement : cle d'hote SSH non epinglee, renseigne \`SWARM_SSH_KNOWN_HOSTS\`." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Verifier les images deployees et rollback si besoin
+        run: |
+          {
+            printf 'export VERSION=%q DEPLOY_RESULT=%q\n' "$VERSION" "$DEPLOY_RESULT"
+            cat deploy/swarm/verify.sh
+          } | ssh -i ~/.ssh/id_deploy -p "${SSH_PORT:-22}" "$SSH_USER@$SSH_HOST" 'bash -s'
 
       - name: Ecrire le resume du job
         if: ${{ always() }}
@@ -268,3 +367,7 @@ jobs:
             echo "- Statut : **${{ job.status }}**"
             echo "- Version visee : **${{ needs.tag.outputs.version }}**"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Nettoyer la cle SSH
+        if: ${{ always() }}
+        run: rm -f ~/.ssh/id_deploy

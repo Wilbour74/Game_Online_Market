@@ -6,6 +6,7 @@ use App\Enums\GameKeyStatus;
 use App\Enums\SellerStatus;
 use App\Enums\UserRole;
 use App\Exceptions\AccountActionRefused;
+use App\Models\GamesKeys;
 use App\Models\User;
 use Closure;
 use Illuminate\Database\QueryException;
@@ -17,6 +18,8 @@ class UserAccountService
     private const DEADLOCK_ATTEMPTS = 3;
 
     private const INTEGRITY_VIOLATION = '23000';
+
+    public function __construct(private readonly SellerProfileService $profiles) {}
 
     /**
      * @param  array<string, mixed>  $attributes
@@ -37,15 +40,28 @@ class UserAccountService
     public function changeRole(User $actor, User $target, UserRole $role): void
     {
         if ($actor->is($target)) {
-            throw new AccountActionRefused('Vous ne pouvez pas changer votre propre rôle.');
+            throw new AccountActionRefused('Tu ne peux pas changer ton propre rôle.');
         }
 
         $this->lockingAdmins(function () use ($target, $role): void {
             $target->refresh();
             $this->ensureNotAnonymized($target);
 
+            // Un acheteur ne devient vendeur qu'avec un dossier complet et jugé : sa demande
+            // en attente se valide dans la revue, pas par un simple changement de rôle.
+            if ($role === UserRole::SELLER && $target->role === UserRole::USER
+                && ($target->seller_status === SellerStatus::PENDING || ! $target->hasCompleteSellerProfile())) {
+                throw new AccountActionRefused('Valide d’abord sa demande vendeur dans la revue.');
+            }
+
             if ($target->isAdmin() && $role !== UserRole::ADMIN && $this->isLastActiveAdmin($target)) {
                 throw new AccountActionRefused('Impossible de retirer le rôle du dernier administrateur.');
+            }
+
+            if ($role === UserRole::USER && $target->role === UserRole::SELLER) {
+                // Il perd l'accès à /seller/* : ses offres ne restent pas en vente.
+                // Ses clés vendues restent, leurs litiges se gèrent côté admin.
+                $this->withdrawUnsoldKeys($target);
             }
 
             $target->role = $role;
@@ -57,7 +73,7 @@ class UserAccountService
     public function setSuspended(User $actor, User $target, bool $suspended): void
     {
         if ($suspended && $actor->is($target)) {
-            throw new AccountActionRefused('Vous ne pouvez pas suspendre votre propre compte.');
+            throw new AccountActionRefused('Tu ne peux pas suspendre ton propre compte.');
         }
 
         $this->lockingAdmins(function () use ($target, $suspended): void {
@@ -73,13 +89,23 @@ class UserAccountService
         });
     }
 
-    public function reviewSellerRequest(User $target, SellerStatus $decision): void
+    public function reviewSellerRequest(User $target, SellerStatus $decision, ?string $reason = null): void
     {
-        $this->lockingUser($target, function (User $user) use ($decision): void {
+        $this->lockingUser($target, function (User $user) use ($decision, $reason): void {
             $this->ensureNotAnonymized($user);
 
             if ($user->seller_status !== SellerStatus::PENDING) {
                 throw new AccountActionRefused('Aucune demande vendeur en attente pour ce compte.');
+            }
+
+            if ($decision === SellerStatus::APPROVED) {
+                if (! $user->hasCompleteSellerProfile()) {
+                    throw new AccountActionRefused('Le dossier de ce demandeur est incomplet : refuse la demande en indiquant ce qui manque.');
+                }
+
+                $this->profiles->clearRejection($user);
+            } else {
+                $this->profiles->reject($user, trim((string) $reason));
             }
 
             $user->seller_status = $decision;
@@ -92,12 +118,27 @@ class UserAccountService
         });
     }
 
+    /**
+     * Dépose la demande vendeur d'un acheteur dont le dossier est complet. Un
+     * vendeur déjà approuvé qui complète son profil garde son rôle et son
+     * statut : il n'y a rien à faire valider.
+     */
     public function requestSellerRole(User $requester): void
     {
         $this->lockingUser($requester, function (User $user): void {
             if ($user->seller_status === SellerStatus::PENDING) {
-                throw new AccountActionRefused('Votre demande est déjà en attente de validation.');
+                throw new AccountActionRefused('Ta demande est déjà en attente de validation.');
             }
+
+            if (! $user->hasCompleteSellerProfile()) {
+                throw new AccountActionRefused('Ton dossier est incomplet : reprends les étapes de l\'inscription.');
+            }
+
+            if ($user->role === UserRole::SELLER) {
+                return;
+            }
+
+            $this->profiles->clearRejection($user);
 
             $user->seller_status = SellerStatus::PENDING;
             $user->seller_requested_at = now();
@@ -120,7 +161,7 @@ class UserAccountService
                 throw $exception;
             }
 
-            throw new AccountActionRefused('Une vente est en cours sur votre compte. Réessayez dans un instant.');
+            throw new AccountActionRefused('Une vente est en cours sur ton compte. Réessaie dans un instant.');
         }
     }
 
@@ -135,13 +176,18 @@ class UserAccountService
 
             DB::table('sessions')->where('user_id', $user->id)->delete();
             $this->forgetResetTokens($user->email);
+            $user->notifications()->delete();
 
-            if ($this->hasHistory($user)) {
+            // Un vendeur pro au dossier complet est anonymisé, jamais supprimé :
+            // le DSA (art. 30, §5) impose de garder son dossier 6 mois.
+            if ($this->hasHistory($user) || $this->hasLegalSellerData($user)) {
                 $this->anonymize($user);
 
                 return;
             }
 
+            GamesKeys::forgetAbandonedCheckouts($user->gameKeys()->pluck('id'));
+            $this->profiles->erase($user, keepLegalData: false);
             $user->delete();
 
             // Sans jeton, la déconnexion n'essaie pas de le renouveler, ce qui
@@ -160,17 +206,40 @@ class UserAccountService
                 ->exists();
     }
 
+    private function hasLegalSellerData(User $user): bool
+    {
+        $profile = $user->sellerProfile;
+
+        return $profile !== null && $profile->isProfessional() && $profile->isComplete();
+    }
+
+    /**
+     * Retire les clés en vente sans commande : le vendeur n'a plus (ou plus le
+     * droit d'avoir) d'offre. Les clés vendues ou réservées restent.
+     */
+    private function withdrawUnsoldKeys(User $user): void
+    {
+        $keys = $user->gameKeys()
+            ->where('status', GameKeyStatus::AVAILABLE)
+            ->whereDoesntHave('orders');
+
+        GamesKeys::forgetAbandonedCheckouts((clone $keys)->pluck('id'));
+        $keys->delete();
+    }
+
     private function anonymize(User $user): void
     {
-        $user->gameKeys()
-            ->where('status', GameKeyStatus::AVAILABLE)
-            ->whereDoesntHave('orders')
-            ->delete();
+        $this->withdrawUnsoldKeys($user);
+
+        // DSA, art. 30, §5 : le dossier d'un vendeur pro est gardé 6 mois après
+        // la fin de la relation, qu'il ait vendu ou non. Un particulier n'est pas
+        // concerné : erase() efface alors tout.
+        $this->profiles->erase($user, keepLegalData: true);
 
         $randomPart = Str::lower(Str::random(24));
 
         $user->forceFill([
-            'name' => 'Utilisateur supprimé',
+            'name' => User::ANONYMIZED_NAME,
             'firstname' => '',
             'lastname' => '',
             'email' => "deleted-{$user->id}-{$randomPart}@".User::ANONYMIZED_EMAIL_DOMAIN,

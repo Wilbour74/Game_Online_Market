@@ -1,6 +1,7 @@
 <script setup>
 import { discountBadge, discountPercent, discountSpoken } from '@/utils/discount';
 import { formatCurrency } from '@/utils/format';
+import { Link } from '@inertiajs/vue3';
 import { computed } from 'vue';
 
 const props = defineProps({
@@ -8,16 +9,35 @@ const props = defineProps({
         type: Object,
         required: true,
     },
+    // Launchers du filtre actif du catalogue, transmis à la fiche pour qu'elle
+    // montre les mêmes offres et le même prix « à partir de ».
+    launchers: {
+        type: Array,
+        default: () => [],
+    },
+    // Des frais de service s'ajoutent-ils au prix de l'offre ?
+    serviceFee: {
+        type: Boolean,
+        default: false,
+    },
 });
+
+const showHref = computed(() => route('games.show', props.launchers.length > 0
+    ? { game: props.game.id, launchers: props.launchers }
+    : props.game.id));
 
 const hasPrice = (price) => price !== null && price !== undefined;
 
 const discount = computed(() => discountPercent(props.game.initial_price, props.game.lowest_key_price));
+
+// Launchers des offres en vente (ceux du filtre s'il est actif), déjà rangés par le serveur.
+const launchersLabel = computed(() => (props.game.launchers ?? []).map(({ label }) => label).join(' · '));
 </script>
 
 <template>
-    <article
-        class="overflow-hidden rounded-xl border border-white/5 bg-[#171923] shadow-lg transition hover:-translate-y-1 hover:shadow-2xl"
+    <Link
+        :href="showHref"
+        class="block overflow-hidden rounded-xl border border-white/5 bg-[#171923] shadow-lg transition hover:-translate-y-1 hover:shadow-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime-400"
     >
         <div class="relative flex aspect-[4/3] items-end bg-gradient-to-br from-slate-700 to-slate-950">
             <img
@@ -42,7 +62,11 @@ const discount = computed(() => discountPercent(props.game.initial_price, props.
 
         <div class="p-3">
             <p class="truncate text-xs text-slate-400">
-                {{ game.types?.map((type) => type.name).join(', ') || 'Jeu vidéo' }} · Steam
+                {{ game.types?.map((type) => type.name).join(', ') || 'Jeu vidéo' }}
+            </p>
+            <p v-if="launchersLabel" class="mt-1 truncate text-xs font-medium text-slate-200">
+                <span class="sr-only">Launchers disponibles : </span>
+                {{ launchersLabel }}
             </p>
             <p class="mt-2 text-xs text-slate-400">
                 {{ game.available_keys_count }} {{ game.available_keys_count === 1 ? 'offre' : 'offres' }}
@@ -70,6 +94,13 @@ const discount = computed(() => discountPercent(props.game.initial_price, props.
                     Aucune offre
                 </span>
             </div>
+            <p
+                v-if="serviceFee && hasPrice(game.lowest_key_price)"
+                class="mt-1 text-right text-xs text-slate-400"
+                data-test="card-fee-note"
+            >
+                + frais de service
+            </p>
         </div>
-    </article>
+    </Link>
 </template>

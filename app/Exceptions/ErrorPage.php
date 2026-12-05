@@ -31,16 +31,22 @@ class ErrorPage
         }
 
         if ($status === 419) {
-            return back(303)->with('error', 'La page a expiré. Réessayez.');
+            return back(303)->with('error', 'La page a expiré. Réessaie.');
         }
 
         if (! in_array($status, self::STATUSES, true) && ($status !== 500 || app()->environment('local'))) {
             return $response;
         }
 
-        return Inertia::render('Error', ['status' => $status])
+        $page = Inertia::render('Error', ['status' => $status])
             ->toResponse($request)
             ->setStatusCode($status);
+
+        if ($response->headers->has('Allow')) {
+            $page->headers->set('Allow', $response->headers->get('Allow'));
+        }
+
+        return $page;
     }
 
     /**

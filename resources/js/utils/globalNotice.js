@@ -13,7 +13,7 @@ export const showNoticeOnException = () => {
         event.preventDefault();
 
         globalNotice.value =
-            'Le serveur ne répond pas. Vérifiez votre connexion, puis réessayez.';
+            'Le serveur ne répond pas. Vérifie ta connexion, puis réessaie.';
     });
 
     router.on('start', dismissGlobalNotice);

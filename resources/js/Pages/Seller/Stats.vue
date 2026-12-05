@@ -2,17 +2,18 @@
 import EmptyState from '@/Components/Account/EmptyState.vue';
 import Panel from '@/Components/Account/Panel.vue';
 import PeriodSelector from '@/Components/Account/PeriodSelector.vue';
+import SellerReviews from '@/Components/Account/SellerReviews.vue';
 import StatTile from '@/Components/Account/StatTile.vue';
 import TopTable from '@/Components/Account/TopTable.vue';
 import PieChart from '@/Components/Charts/PieChart.vue';
 import RevenueBarChart from '@/Components/Charts/RevenueBarChart.vue';
 import { statusSlices } from '@/Components/Charts/theme';
 import AccountLayout from '@/Layouts/AccountLayout.vue';
-import { formatCurrency, formatNumber, formatPeriod } from '@/utils/format';
+import { formatCurrency, formatDate, formatNumber, formatPeriod } from '@/utils/format';
 import { Head, Link } from '@inertiajs/vue3';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 
-defineProps({
+const props = defineProps({
     period: {
         type: [Number, String],
         required: true,
@@ -37,6 +38,24 @@ defineProps({
         type: Array,
         required: true,
     },
+    reputation: {
+        type: Object,
+        required: true,
+    },
+    balance: {
+        type: Object,
+        required: true,
+    },
+});
+
+const blockedHint = computed(() => {
+    if (props.balance.next_unlock_at) {
+        return `Prochain déblocage le ${formatDate(props.balance.next_unlock_at)}`;
+    }
+
+    return props.balance.blocked > 0
+        ? 'En attente de la résolution d’un litige'
+        : 'Aucun montant bloqué';
 });
 
 const loading = ref(false);
@@ -59,6 +78,31 @@ const loading = ref(false);
             class="space-y-6 transition-opacity"
             :class="{ 'opacity-60': loading }"
         >
+            <section aria-labelledby="balance-title">
+                <h2
+                    id="balance-title"
+                    class="mb-3 font-gg-display text-lg font-semibold text-gg-ink"
+                >
+                    Mes gains
+                </h2>
+                <dl class="grid gap-4 sm:grid-cols-2">
+                    <StatTile
+                        label="Solde disponible"
+                        :value="formatCurrency(balance.available)"
+                        :hint="`Ventes de ${balance.guarantee_days} jours ou plus, sans litige`"
+                    />
+                    <StatTile
+                        label="Bloqué (délai de garantie)"
+                        :value="formatCurrency(balance.blocked)"
+                        :hint="blockedHint"
+                    />
+                </dl>
+                <p class="mt-2 text-xs text-gg-faint">
+                    Hors frais de service. Une clé remboursée sort des deux
+                    soldes.
+                </p>
+            </section>
+
             <dl
                 class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
             >
@@ -84,10 +128,12 @@ const loading = ref(false);
                 />
             </dl>
 
+            <SellerReviews :reputation="reputation" />
+
             <EmptyState
                 v-if="!has_sales"
                 title="Aucune vente sur cette période"
-                description="Vos graphiques apparaîtront dès votre première vente payée."
+                description="Tes graphiques apparaîtront dès ta première vente payée."
             >
                 <Link
                     :href="route('seller.keys.index')"

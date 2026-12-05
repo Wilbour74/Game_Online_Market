@@ -1,5 +1,6 @@
 <template>
     <Head title="Catalogue des jeux" />
+    <PublicNavbar />
 
     <main class="min-h-screen w-full bg-[#111217] py-10 text-white">
         <div class="mx-auto max-w-screen-2xl px-4">
@@ -7,6 +8,22 @@
                 <h1 class="mb-6 text-3xl font-bold">Catalogue des jeux</h1>
 
                 <FlashMessages class="mb-6" />
+
+                <!-- Bandeau : accès au tirage « Surprends-moi ». -->
+                <section
+                    aria-labelledby="bandeau-surprise"
+                    class="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-lime-400/30 bg-lime-400/10 px-4 py-3"
+                >
+                    <div>
+                        <h2 id="bandeau-surprise" class="font-gg-display text-lg font-semibold">
+                            Pas d’idée de jeu ?
+                        </h2>
+                        <p class="text-sm text-gg-soft">
+                            Tire un jeu au hasard parmi ceux qui sont en vente.
+                        </p>
+                    </div>
+                    <Link :href="route('surprise.index')" class="gg-btn-primary">Surprends-moi</Link>
+                </section>
             </div>
 
             <div class="lg:grid lg:grid-cols-[16rem_minmax(0,1fr)] lg:items-start lg:gap-8">
@@ -16,6 +33,7 @@
                     ref="filtersPanel"
                     :form="form"
                     :genres="genres"
+                    :launchers="launchers"
                     :can-filter-discount="can_filter_discount"
                     :price-bounds="price_bounds"
                     :price-errors="priceErrors"
@@ -101,7 +119,7 @@
                         </EmptyState>
 
                         <div v-else class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                            <GameCard v-for="game in games.data" :key="game.id" :game="game" />
+                            <GameCard v-for="game in games.data" :key="game.id" :game="game" :launchers="filters.launchers ?? []" :service-fee="service_fee_enabled" />
                         </div>
 
                         <Pagination class="mt-8 justify-center" :paginator="games" />
@@ -115,6 +133,8 @@
         <p class="sr-only" aria-live="polite">{{ announcement }}</p>
     </main>
     <GameAssistant @recommend="showRecommendations" />
+
+    <SiteFooter />
 </template>
 
 <script setup>
@@ -125,6 +145,8 @@ import Pagination from '@/Components/Account/Pagination.vue';
 import SelectInput from '@/Components/Account/SelectInput.vue';
 import CatalogFilters from '@/Components/Catalog/CatalogFilters.vue';
 import GameCard from '@/Components/Catalog/GameCard.vue';
+import PublicNavbar from '@/Components/Catalog/PublicNavbar.vue';
+import SiteFooter from '@/Components/Catalog/SiteFooter.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import { formatNumber } from '@/utils/format';
 import { visitWithFilters } from '@/utils/visit';
@@ -144,6 +166,14 @@ const props = defineProps({
         type: Array,
         default: () => [],
     },
+    launchers: {
+        type: Array,
+        default: () => [],
+    },
+    service_fee_enabled: {
+        type: Boolean,
+        default: false,
+    },
     can_filter_discount: {
         type: Boolean,
         default: false,
@@ -159,7 +189,7 @@ const PRICE_MAX = 9999.99;
 const PRICE_MESSAGE = 'Le prix doit être un nombre de 0 à 9 999,99 €, avec deux décimales au plus.';
 // Un champ numérique refuse la virgule dans certaines langues du navigateur :
 // sa valeur arrive alors vide, avec `validity.badInput`.
-const PRICE_INPUT_MESSAGE = 'Saisissez un nombre avec un point pour les décimales, par exemple 12.50.';
+const PRICE_INPUT_MESSAGE = 'Saisis un nombre avec un point pour les décimales, par exemple 12.50.';
 const PRICE_ORDER_MESSAGE = 'Le prix minimum doit être inférieur ou égal au prix maximum.';
 
 const SORTS = [
@@ -182,6 +212,7 @@ const fromFilters = (filters) => ({
     search: filters.search ?? '',
     genres: [...(filters.genres ?? [])],
     names: [...(filters.names ?? [])],
+    launchers: [...(filters.launchers ?? [])],
     price_min: filters.price_min ?? '',
     price_max: filters.price_max ?? '',
     in_stock: Boolean(filters.in_stock),
@@ -201,6 +232,7 @@ const toQuery = (state) => ({
     search: state.search.trim() || null,
     genres: state.genres.length > 0 ? [...state.genres] : null,
     names: state.names.length > 0 ? [...state.names] : null,
+    launchers: state.launchers.length > 0 ? [...state.launchers] : null,
     price_min: state.price_min === '' ? null : Number(state.price_min),
     price_max: state.price_max === '' ? null : Number(state.price_max),
     // `false` partirait en « in_stock=false », refusé par le serveur.
@@ -214,6 +246,7 @@ const fingerprint = (query) =>
         ...query,
         genres: query.genres ? [...query.genres].sort() : null,
         names: query.names ? [...query.names].sort() : null,
+        launchers: query.launchers ? [...query.launchers].sort() : null,
     });
 
 const appliedQuery = () => toQuery(fromFilters(props.filters));
@@ -444,6 +477,7 @@ const activeFiltersCount = computed(() => {
     return (query.search ? 1 : 0)
         + (query.genres?.length ?? 0)
         + (query.names ? 1 : 0)
+        + (query.launchers?.length ?? 0)
         + (query.price_min !== null || query.price_max !== null ? 1 : 0)
         + (query.in_stock ? 1 : 0)
         + (query.discounted ? 1 : 0);

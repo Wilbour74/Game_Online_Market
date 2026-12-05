@@ -76,3 +76,47 @@ export const formatDateTime = (value) => {
 export const formatShortDay = (value) => shortDay.format(toLocalDay(value));
 
 export const formatLongDay = (value) => longDay.format(toLocalDay(value));
+
+// Rang à la française : « 1re », puis « 2e », « 3e »…
+export const formatRank = (position) =>
+    position === 1 ? '1re' : `${formatNumber(position)}e`;
+
+const ratingFormat = new Intl.NumberFormat(LOCALE, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+});
+
+/** « 4,6 » : la note moyenne, toujours avec une décimale. */
+export const formatRating = (value) => ratingFormat.format(Number(value ?? 0));
+
+/** « 1 vente », « 38 ventes ». */
+export const formatSales = (count) =>
+    `${integer.format(count)} ${count > 1 ? 'ventes' : 'vente'}`;
+
+/**
+ * Temps restant avant une échéance : « Il reste 2 j 5 h », « Il reste 41 h »,
+ * « Il reste moins d’1 h » ou « Échéance dépassée ».
+ */
+export const formatRemaining = (value, now = Date.now()) => {
+    const target = toDate(value);
+
+    if (!target) {
+        return '—';
+    }
+
+    const minutes = Math.floor((target.getTime() - now) / 60000);
+
+    if (minutes <= 0) {
+        return 'Échéance dépassée';
+    }
+
+    if (minutes < 60) {
+        return 'Il reste moins d’1 h';
+    }
+
+    const hours = Math.floor(minutes / 60);
+
+    return hours >= 48
+        ? `Il reste ${Math.floor(hours / 24)} j ${hours % 24} h`
+        : `Il reste ${hours} h`;
+};

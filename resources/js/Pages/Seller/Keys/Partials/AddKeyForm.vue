@@ -1,15 +1,26 @@
 <script setup>
 import GameSearch from '@/Components/Account/GameSearch.vue';
+import LauncherField from '@/Components/Account/LauncherField.vue';
 import Panel from '@/Components/Account/Panel.vue';
+import PriceSuggestion from '@/Components/Account/PriceSuggestion.vue';
 import FormField from '@/Components/FormField.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import { useForm } from '@inertiajs/vue3';
 import { ref, watch } from 'vue';
 
+defineProps({
+    // Liste fermée du serveur : `[{ value, label }]`.
+    launchers: {
+        type: Array,
+        required: true,
+    },
+});
+
 const game = ref(null);
 
 const form = useForm({
     game_id: null,
+    launcher: '',
     code: '',
     price: '',
     promotion: '',
@@ -42,6 +53,13 @@ const submit = () => {
                 id="nouvelle-cle-jeu"
                 v-model="game"
                 :error="form.errors.game_id"
+            />
+
+            <LauncherField
+                id="nouvelle-cle-launcher"
+                v-model="form.launcher"
+                :launchers="launchers"
+                :error="form.errors.launcher"
             />
 
             <FormField
@@ -79,6 +97,12 @@ const submit = () => {
                     :error="form.errors.promotion"
                 />
             </div>
+
+            <PriceSuggestion
+                :game-id="form.game_id"
+                :launcher="form.launcher"
+                @use="(price) => (form.price = price.toFixed(2))"
+            />
 
             <PrimaryButton :disabled="form.processing">
                 Mettre en vente

@@ -7,6 +7,8 @@ let initialLoad = true;
 <script setup>
 import FlashMessages from '@/Components/Account/FlashMessages.vue';
 import GgLogo from '@/Components/Account/GgLogo.vue';
+import SellerProfileBanner from '@/Components/Account/SellerProfileBanner.vue';
+import NotificationBell from '@/Components/Account/NotificationBell.vue';
 import { Link, usePage } from '@inertiajs/vue3';
 import { computed, onMounted, ref } from 'vue';
 
@@ -36,6 +38,11 @@ const sections = [
                 name: 'profile.orders.index',
                 match: 'profile.orders.*',
             },
+            {
+                label: 'Mes signalements',
+                name: 'profile.reports.index',
+                match: 'profile.reports.*',
+            },
         ],
     },
     {
@@ -48,6 +55,12 @@ const sections = [
                 match: 'seller.keys.*',
             },
             { label: 'Statistiques', name: 'seller.stats', match: 'seller.stats' },
+            {
+                label: 'Litiges',
+                name: 'seller.disputes.index',
+                match: 'seller.disputes.*',
+                count: 'seller',
+            },
         ],
     },
     {
@@ -70,13 +83,35 @@ const sections = [
                 match: 'admin.orders.*',
             },
             { label: 'Offres', name: 'admin.keys.index', match: 'admin.keys.*' },
+            {
+                label: 'Litiges',
+                name: 'admin.disputes.index',
+                match: 'admin.disputes.*',
+                count: 'admin',
+            },
         ],
     },
 ];
 
-const visibleSections = computed(() =>
-    sections.filter((section) => section.roles.includes(user.value?.role)),
+// Un admin n'a l'espace vendeur que s'il est aussi vendeur approuvé.
+const canSell = computed(
+    () => user.value?.role === 'seller' || user.value?.seller_status === 'approved',
 );
+
+const visibleSections = computed(() =>
+    sections.filter(
+        (section) =>
+            section.roles.includes(user.value?.role) &&
+            (section.title !== 'Vendeur' || canSell.value),
+    ),
+);
+
+// Pastille « (n) » des litiges : ceux qui attendent le vendeur, ou l'admin.
+const linkLabel = (link) => {
+    const count = link.count ? (page.props.dispute_counts?.[link.count] ?? null) : null;
+
+    return count === null ? link.label : `${link.label} (${count})`;
+};
 
 const menuOpen = ref(false);
 
@@ -109,12 +144,13 @@ onMounted(() => {
                 <Link
                     :href="route('profile.edit')"
                     class="gg-focus -m-1 flex min-h-11 items-center rounded-md p-1"
-                    aria-label="ggdeals, mon compte"
                 >
                     <GgLogo />
                 </Link>
 
                 <div class="flex min-w-0 items-center gap-2 sm:gap-4">
+                    <NotificationBell />
+
                     <Link
                         href="/"
                         class="gg-focus hidden min-h-11 shrink-0 items-center rounded-md px-2 text-sm text-gg-soft hover:text-gg-ink sm:inline-flex"
@@ -182,7 +218,7 @@ onMounted(() => {
                                             : undefined
                                     "
                                 >
-                                    {{ link.label }}
+                                    {{ linkLabel(link) }}
                                 </Link>
                             </li>
                         </ul>
@@ -221,6 +257,8 @@ onMounted(() => {
                 class="min-w-0 scroll-mt-20 focus:outline-none"
             >
                 <FlashMessages class="sticky top-20 z-20 mb-4" />
+
+                <SellerProfileBanner class="mb-4" />
 
                 <div
                     class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"

@@ -24,59 +24,34 @@ class HistoryPrivacyTest extends TestCase
         return $response->assertOk()->viewData('page');
     }
 
-    public function test_every_page_encrypts_the_browser_history(): void
+    public function test_the_history_is_encrypted_then_cleared_whenever_the_session_ends(): void
     {
         $this->assertTrue($this->page($this->get('/login'))['encryptHistory']);
-        $this->assertTrue($this->page($this->actingAs(User::factory()->create())->get('/profile'))['encryptHistory']);
-    }
 
-    public function test_the_history_is_kept_while_the_session_lives(): void
-    {
         $this->actingAs(User::factory()->create());
-
-        $this->assertFalse($this->page($this->get('/profile'))['clearHistory']);
-    }
-
-    public function test_logging_out_clears_the_history(): void
-    {
-        $this->actingAs(User::factory()->create());
+        $page = $this->page($this->get('/profile'));
+        $this->assertTrue($page['encryptHistory']);
+        $this->assertFalse($page['clearHistory']);
 
         $this->post('/logout')->assertRedirect('/');
-
         $this->assertTrue($this->page($this->get('/'))['clearHistory']);
         $this->assertFalse($this->page($this->get('/'))['clearHistory']);
-    }
 
-    public function test_closing_the_account_clears_the_history(): void
-    {
         $this->actingAs(User::factory()->create());
-
         $this->delete('/profile', ['password' => 'password'])->assertRedirect('/');
-
         $this->assertTrue($this->page($this->get('/'))['clearHistory']);
-    }
 
-    public function test_a_suspended_account_loses_its_history(): void
-    {
         $this->actingAs(User::factory()->suspended()->create());
-
         $this->get('/profile')->assertRedirect('/login');
-
         $this->assertTrue($this->page($this->get('/login'))['clearHistory']);
-    }
 
-    public function test_a_session_closed_by_a_password_change_loses_its_history(): void
-    {
+        // Mot de passe changé depuis un autre appareil.
         $user = User::factory()->create();
         $this->post('/login', ['email' => $user->email, 'password' => 'password']);
         $this->get('/profile')->assertOk();
-
-        // Mot de passe changé depuis un autre appareil.
         $user->forceFill(['password' => 'un-autre-mot-de-passe'])->save();
         Auth::forgetGuards();
-
         $this->get('/profile')->assertRedirect('/login');
-
         $this->assertTrue($this->page($this->get('/login'))['clearHistory']);
     }
 }

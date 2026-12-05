@@ -35,6 +35,8 @@ class KeyController extends Controller
                 'id' => $key->id,
                 'game_name' => $key->game->name,
                 'seller_name' => $key->user->name ?? 'ggdeals',
+                'launcher' => $key->launcher->value,
+                'launcher_label' => $key->launcher->label(),
                 'price' => $key->price === null ? null : (float) $key->price,
                 'promotion' => $key->promotion,
                 'status' => $key->status->value,

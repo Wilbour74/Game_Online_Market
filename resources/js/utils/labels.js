@@ -4,6 +4,12 @@ const STATUS_LABELS = {
     sold: 'Vendue',
     paid: 'Payée',
     'awaiting payment': 'En attente de paiement',
+    expired: 'Expirée',
+    open: 'Ouvert',
+    seller_replied: 'Réponse du vendeur',
+    refunded: 'Remboursé',
+    replaced: 'Clé remplacée',
+    rejected: 'Rejeté',
 };
 
 const ROLE_LABELS = {
@@ -30,7 +36,7 @@ const toOptions = (statuses) =>
 
 export const KEY_STATUS_OPTIONS = toOptions(['available', 'reserved', 'sold']);
 
-export const ORDER_STATUS_OPTIONS = toOptions(['paid', 'awaiting payment']);
+export const ORDER_STATUS_OPTIONS = toOptions(['paid', 'awaiting payment', 'expired']);
 
 export const ROLE_OPTIONS = Object.entries(ROLE_LABELS).map(
     ([value, label]) => ({ value, label }),

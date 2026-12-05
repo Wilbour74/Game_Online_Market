@@ -22,7 +22,7 @@ const submit = () => {
 <template>
     <GuestLayout
         title="Créer un compte"
-        description="Quelques informations, et vos prochaines clés sont à portée de main."
+        description="Quelques informations, et tes prochaines clés sont à portée de main."
     >
         <Head title="Créer un compte" />
 
@@ -79,6 +79,11 @@ const submit = () => {
                 required
                 autocomplete="new-password"
             />
+
+            <p class="text-sm text-gg-soft">
+                En créant ton compte, tu acceptes les
+                <Link :href="route('terms')" class="gg-link">conditions générales de vente</Link>.
+            </p>
 
             <PrimaryButton class="w-full" :disabled="form.processing">
                 Créer mon compte

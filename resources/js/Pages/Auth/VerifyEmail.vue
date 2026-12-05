@@ -24,13 +24,13 @@ const verificationLinkSent = computed(
 
 <template>
     <GuestLayout
-        title="Vérifiez votre adresse e-mail"
-        description="Cliquez sur le lien que nous venons de vous envoyer pour activer votre compte."
+        title="Vérifie ton adresse e-mail"
+        description="Clique sur le lien que nous venons de t’envoyer pour activer ton compte."
     >
         <Head title="Vérification de l'adresse e-mail" />
 
         <Notice v-if="verificationLinkSent" class="mb-6">
-            Un nouveau lien de vérification vient de vous être envoyé.
+            Un nouveau lien de vérification vient de t’être envoyé.
         </Notice>
 
         <form @submit.prevent="submit">

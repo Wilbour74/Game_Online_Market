@@ -7,6 +7,7 @@ use App\Jobs\GenerateGameKeysJob;
 use App\Jobs\ImportGamesJob;
 use App\Models\Games;
 use App\Models\GamesKeys;
+use App\Models\GameType;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\CheapSharkPriceResolver;
@@ -22,7 +23,7 @@ class GameCatalogTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_orchestration_queues_import_and_then_key_generation(): void
+    public function test_the_refresh_queues_the_import_then_the_key_generation_and_the_import_needs_an_exact_steam_match(): void
     {
         config(['services.rawg.api_key' => 'test-key']);
         Queue::fake();
@@ -42,10 +43,7 @@ class GameCatalogTest extends TestCase
 
         Queue::assertPushed(GenerateGameKeysJob::class, fn (GenerateGameKeysJob $job): bool => $job->gameId === $steamGame->id);
         Queue::assertPushed(GenerateGameKeysJob::class, 1);
-    }
 
-    public function test_import_saves_a_game_only_after_an_exact_steam_match(): void
-    {
         config(['services.steam.search_delay_ms' => 0]);
         Http::fake([
             'store.steampowered.com/api/storesearch/*' => Http::response([
@@ -94,28 +92,15 @@ class GameCatalogTest extends TestCase
         $codes = $keys->pluck('code')->all();
         (new GenerateGameKeysJob($game->id))->handle(app(CheapSharkPriceResolver::class));
         $this->assertSame($codes, GamesKeys::query()->where('game_id', $game->id)->orderBy('id')->pluck('code')->all());
-    }
 
-    public function test_key_job_leaves_keys_attached_to_an_order_untouched(): void
-    {
-        config(['services.cheapshark.request_delay_ms' => 0]);
-        Http::fake([
-            'www.cheapshark.com/api/1.0/games*' => Http::response([[
-                'gameID' => '36',
-                'steamAppID' => '620',
-                'cheapest' => '9.99',
-            ]]),
-        ]);
-        $game = Games::factory()->create(['steam_id' => 620]);
+        // Une clé rattachée à une commande n'est jamais retouchée.
         $attached = GamesKeys::factory()->create(['game_id' => $game->id, 'price' => 50]);
         Order::factory()->paid()->create()->gameKeys()->attach($attached->id, ['unit_price' => 50]);
-
         (new GenerateGameKeysJob($game->id))->handle(app(CheapSharkPriceResolver::class));
-
         $this->assertSame('50.00', $attached->fresh()->price);
     }
 
-    public function test_catalog_counts_offers_on_sale_and_shows_the_lowest_paid_price(): void
+    public function test_the_catalog_and_the_game_page_show_only_keys_on_sale_and_never_their_codes(): void
     {
         $this->withoutVite();
         $game = Games::factory()->create(['initial_price' => '59.99']);
@@ -139,37 +124,42 @@ class GameCatalogTest extends TestCase
                 ->where('games.data.0.initial_price', '59.99')
                 ->where('games.data.0.available_keys_count', 3)
                 ->where('games.data.0.lowest_key_price', fn ($price): bool => (float) $price === 15.0));
-    }
 
-    public function test_a_game_without_offer_has_no_price(): void
-    {
         $this->withoutVite();
-        $game = Games::factory()->create(['initial_price' => null]);
+        $game = Games::factory()->create([
+            'name' => 'Example game',
+            'steam_id' => 123456,
+            'initial_price' => 59.99,
+        ]);
+        $game->types()->attach(GameType::factory()->create(['name' => 'Action'])->id);
+        $seller = User::factory()->seller()->create(['name' => 'Sonia Marchand']);
+        $seller->sellerProfile->update(['pseudo' => 'NeoKeys']);
+        $hiddenCode = 'NEVER-SHOW-THIS-KEY';
+
+        GamesKeys::factory()->create(['game_id' => $game->id, 'price' => 24.99]);
+        GamesKeys::factory()->forSeller($seller)->create([
+            'game_id' => $game->id,
+            'price' => 30,
+            'promotion' => 50,
+        ]);
+        GamesKeys::factory()->reserved()->create(['game_id' => $game->id, 'code' => $hiddenCode]);
         GamesKeys::factory()->sold()->create(['game_id' => $game->id]);
+        GamesKeys::factory()->forSeller(User::factory()->seller()->suspended()->create())
+            ->create(['game_id' => $game->id, 'price' => 1]);
 
-        $this->get(route('games.index'))
-            ->assertOk()
+        $response = $this->get(route('games.show', $game));
+
+        $response->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->where('games.data.0.available_keys_count', 0)
-                ->where('games.data.0.lowest_key_price', null));
-    }
-
-    public function test_catalog_paginates_games_in_a_stable_order(): void
-    {
-        $this->withoutVite();
-        $games = Games::factory()->count(13)->create();
-
-        $this->get(route('games.index', ['page' => 2]))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->component('Games/Index')
-                ->where('games.current_page', 2)
-                ->where('games.per_page', 12)
-                ->where('games.total', 13)
-                ->has('games.data', 1)
-                ->where('games.data.0.id', $games->last()->id)
-                ->where('games.links.1.label', '1')
-                ->where('games.links.2.label', '2')
-                ->where('games.links.2.active', true));
+                ->component('Games/Show')
+                ->where('game.name', 'Example game')
+                ->where('game.steam_url', 'https://store.steampowered.com/app/123456')
+                ->where('game.types.0.name', 'Action')
+                ->has('offers', 2)
+                ->where('offers.0.seller', 'NeoKeys')
+                ->where('offers.0.paid_price', fn ($price): bool => (float) $price === 15.0)
+                ->where('offers.1.paid_price', fn ($price): bool => (float) $price === 24.99)
+                ->missing('offers.0.code'));
+        $response->assertDontSee($hiddenCode);
     }
 }

@@ -37,6 +37,19 @@ return [
         'model' => env('OLLAMA_MODEL', 'llama3.2:3b'),
         'timeout' => (int) env('OLLAMA_TIMEOUT', 120),
     ],
+    'stripe' => [
+        'secret' => env('STRIPE_SECRET'),
+        'webhook_secret' => env('STRIPE_WEBHOOK_SECRET'),
+        'currency' => env('STRIPE_CURRENCY', 'eur'),
+        'reservation_minutes' => (int) env('STRIPE_RESERVATION_MINUTES', 32),
+    ],
+
+    // Frais de service ggdeals : pourcentage du prix payé de chaque clé, avec un
+    // minimum en euros par clé. À 0 et 0, aucun frais n'est ajouté ni affiché.
+    'service_fee' => [
+        'percent' => (float) env('GGDEALS_SERVICE_FEE_PERCENT', 5),
+        'min' => (float) env('GGDEALS_SERVICE_FEE_MIN', 0),
+    ],
 
     'ses' => [
         'key' => env('AWS_ACCESS_KEY_ID'),

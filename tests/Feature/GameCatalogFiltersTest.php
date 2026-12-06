@@ -141,6 +141,18 @@ class GameCatalogFiltersTest extends TestCase
         );
     }
 
+    public function test_recommended_names_show_only_those_games_sorted_by_name(): void
+    {
+        $zelda = $this->game(['name' => 'Zelda']);
+        $hades = $this->game(['name' => 'Hades']);
+        $this->game(['name' => 'Celeste']);
+
+        $this->assertSame(
+            [$hades->id, $zelda->id],
+            $this->ids(['names' => ['Zelda', 'Hades', 'Inconnu'], 'sort' => 'name_asc']),
+        );
+    }
+
     public function test_sorts_by_name_price_discount_and_newest(): void
     {
         $zelda = $this->game(['name' => 'Zelda', 'initial_price' => 100, 'created_at' => now()->subDays(3)], [90]);

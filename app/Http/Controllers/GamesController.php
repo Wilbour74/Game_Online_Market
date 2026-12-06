@@ -10,6 +10,7 @@ use App\Models\Games;
 use App\Models\GamesKeys;
 use App\Models\GameType;
 use App\Models\SellerProfile;
+use App\Services\GameTasteProfile;
 use App\Services\SellerReputation;
 use App\Services\ServiceFee;
 use Illuminate\Database\Eloquent\Builder;
@@ -25,15 +26,22 @@ class GamesController extends Controller
     /** Réduction relative, nulle sans prix CheapShark ou sans offre. */
     private const DISCOUNT_SQL = '(games.initial_price - offers.lowest_key_price) / NULLIF(games.initial_price, 0)';
 
-    public function index(CatalogRequest $request): Response
+    public function index(CatalogRequest $request, GameTasteProfile $tastes): Response
     {
         $canFilterDiscount = Games::query()->whereNotNull('initial_price')->exists();
         $filters = $this->withoutUnavailableDiscount($request->filters(), $canFilterDiscount);
+
+        // Genres visités, pour la recommandation intelligente.
+        if ($request->user() !== null && $filters['genres'] !== []) {
+            $tastes->recordGenreViews($request->user(), $filters['genres']);
+        }
 
         $games = $this->catalog($filters['launchers'])
             ->with('types')
             ->when($filters['search'], fn (Builder $query, string $search) => $query
                 ->whereContains('games.name', $search))
+            ->when($filters['names'], fn (Builder $query, array $names) => $query
+                ->whereIn('games.name', $names))
             ->when($filters['genres'], fn (Builder $query, array $genres) => $query->ofGenres($genres))
             ->when($filters['price_min'] !== null, fn (Builder $query) => $query
                 ->lowestPriceAtLeast($filters['price_min']))
@@ -66,9 +74,14 @@ class GamesController extends Controller
         ]);
     }
 
-    public function show(GameShowRequest $request, Games $game, SellerReputation $reputation): Response
+    public function show(GameShowRequest $request, Games $game, SellerReputation $reputation, GameTasteProfile $tastes): Response
     {
         $game->load('types');
+
+        // Jeux consultés, pour la recommandation intelligente.
+        if ($request->user() !== null) {
+            $tastes->recordGameView($request->user(), $game);
+        }
 
         $offers = $game->keys()
             ->cheapestOffers()
@@ -205,8 +218,8 @@ class GamesController extends Controller
      * ni le tri par réduction : une URL qui les demande quand même est servie
      * sans eux, plutôt que par une liste vide impossible à réinitialiser.
      *
-     * @param  array{search: ?string, genres: list<string>, launchers: list<string>, price_min: ?float, price_max: ?float, in_stock: bool, discounted: bool, sort: ?string}  $filters
-     * @return array{search: ?string, genres: list<string>, launchers: list<string>, price_min: ?float, price_max: ?float, in_stock: bool, discounted: bool, sort: ?string}
+     * @param  array{search: ?string, genres: list<string>, names: list<string>, launchers: list<string>, price_min: ?float, price_max: ?float, in_stock: bool, discounted: bool, sort: ?string}  $filters
+     * @return array{search: ?string, genres: list<string>, names: list<string>, launchers: list<string>, price_min: ?float, price_max: ?float, in_stock: bool, discounted: bool, sort: ?string}
      */
     private function withoutUnavailableDiscount(array $filters, bool $canFilterDiscount): array
     {
@@ -226,7 +239,7 @@ class GamesController extends Controller
     /**
      * Paramètres d'URL des filtres normalisés, pour les liens de pagination.
      *
-     * @param  array{search: ?string, genres: list<string>, launchers: list<string>, price_min: ?float, price_max: ?float, in_stock: bool, discounted: bool, sort: ?string}  $filters
+     * @param  array{search: ?string, genres: list<string>, names: list<string>, launchers: list<string>, price_min: ?float, price_max: ?float, in_stock: bool, discounted: bool, sort: ?string}  $filters
      * @return array<string, string|int|float|list<string>>
      */
     private function query(array $filters): array
@@ -234,6 +247,7 @@ class GamesController extends Controller
         return array_filter([
             'search' => $filters['search'],
             'genres' => $filters['genres'] === [] ? null : $filters['genres'],
+            'names' => $filters['names'] === [] ? null : $filters['names'],
             'launchers' => $filters['launchers'] === [] ? null : $filters['launchers'],
             'price_min' => $filters['price_min'],
             'price_max' => $filters['price_max'],

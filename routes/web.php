@@ -8,6 +8,7 @@ use App\Http\Controllers\Admin\KeyController as AdminKeyController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\UserController as AdminUserController;
 use App\Http\Controllers\CartController;
+use App\Http\Controllers\GameAssistantController;
 use App\Http\Controllers\GamesController;
 use App\Http\Controllers\GuaranteeController;
 use App\Http\Controllers\HomeController;
@@ -23,6 +24,7 @@ use App\Http\Controllers\Seller\KeyController as SellerKeyController;
 use App\Http\Controllers\Seller\NotificationController;
 use App\Http\Controllers\Seller\PriceSuggestionController;
 use App\Http\Controllers\Seller\StatsController;
+use App\Http\Controllers\SmartRecommendationController;
 use App\Http\Controllers\SurpriseController;
 use App\Http\Controllers\TermsController;
 use Illuminate\Http\Request;
@@ -107,6 +109,12 @@ Route::get('/cgv', TermsController::class)->name('terms');
 Route::get('/activation/{launcher}', [ActivationController::class, 'show'])->name('activation.show');
 
 Route::get('/games', [GamesController::class, 'index'])->name('games.index');
+Route::post('/games/chat', GameAssistantController::class)
+    ->middleware('throttle:10,1')
+    ->name('games.chat');
+Route::post('/games/smart-recommendations', SmartRecommendationController::class)
+    ->middleware(['auth', 'throttle:5,1'])
+    ->name('games.smart-recommendations');
 Route::get('/games/{game}', [GamesController::class, 'show'])->name('games.show');
 
 Route::get('/surprise', [SurpriseController::class, 'index'])->name('surprise.index');

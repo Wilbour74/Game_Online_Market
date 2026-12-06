@@ -26,7 +26,7 @@ Si le fichier `.env` existe déjà, ne le remplace pas par `.env.example` : vér
 L'application est disponible sur [http://localhost:8000](http://localhost:8000).
 
 ## Services locaux
-
+<
 | Service | Adresse ou connexion |
 | --- | --- |
 | Application | [http://localhost:8000](http://localhost:8000) |
@@ -39,6 +39,19 @@ L'application est disponible sur [http://localhost:8000](http://localhost:8000).
 | Vite | `localhost:5173` lorsque le serveur de développement est lancé |
 
 Pour phpMyAdmin, utilise les identifiants définis dans `.env` (`DB_USERNAME` et `DB_PASSWORD`).
+
+## Conseiller jeux (Ollama)
+
+Le conseiller flottant s'affiche sur `/games`. Il utilise Ollama installé sur la machine hôte et recommande uniquement des jeux présents dans le catalogue.
+
+1. Installe et démarre Ollama, puis télécharge le modèle configuré :
+   ```bash
+   ollama pull llama3.2:3b
+   ```
+2. Dans `.env`, configure `OLLAMA_URL`, `OLLAMA_MODEL` et `OLLAMA_TIMEOUT`. Docker utilise par défaut `http://host.docker.internal:11434`. Ollama doit accepter les connexions depuis le conteneur app ; sur Windows, configure `OLLAMA_HOST=0.0.0.0:11434` et redémarre Ollama. Restreins l'accès au port 11434 à ta machine et au réseau Docker.
+3. Recharge la configuration Laravel : `docker compose exec app php artisan config:clear`.
+
+Si Laravel est exécuté directement sur la machine plutôt que dans Docker, définis `OLLAMA_URL=http://127.0.0.1:11434`. Les demandes hors sujet jeux vidéo sont refusées. Sans Ollama démarré, le catalogue reste utilisable et le conseiller affiche un message d'indisponibilité.
 
 ## Analytics (Umami)
 

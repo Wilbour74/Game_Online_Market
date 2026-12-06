@@ -10,6 +10,7 @@ use App\Models\Games;
 use App\Models\GamesKeys;
 use App\Models\GameType;
 use App\Models\SellerProfile;
+use App\Services\GameTasteProfile;
 use App\Services\SellerReputation;
 use App\Services\ServiceFee;
 use Illuminate\Database\Eloquent\Builder;
@@ -25,10 +26,15 @@ class GamesController extends Controller
     /** Réduction relative, nulle sans prix CheapShark ou sans offre. */
     private const DISCOUNT_SQL = '(games.initial_price - offers.lowest_key_price) / NULLIF(games.initial_price, 0)';
 
-    public function index(CatalogRequest $request): Response
+    public function index(CatalogRequest $request, GameTasteProfile $tastes): Response
     {
         $canFilterDiscount = Games::query()->whereNotNull('initial_price')->exists();
         $filters = $this->withoutUnavailableDiscount($request->filters(), $canFilterDiscount);
+
+        // Genres visités, pour la recommandation intelligente.
+        if ($request->user() !== null && $filters['genres'] !== []) {
+            $tastes->recordGenreViews($request->user(), $filters['genres']);
+        }
 
         $games = $this->catalog($filters['launchers'])
             ->with('types')
@@ -68,9 +74,14 @@ class GamesController extends Controller
         ]);
     }
 
-    public function show(GameShowRequest $request, Games $game, SellerReputation $reputation): Response
+    public function show(GameShowRequest $request, Games $game, SellerReputation $reputation, GameTasteProfile $tastes): Response
     {
         $game->load('types');
+
+        // Jeux consultés, pour la recommandation intelligente.
+        if ($request->user() !== null) {
+            $tastes->recordGameView($request->user(), $game);
+        }
 
         $offers = $game->keys()
             ->cheapestOffers()

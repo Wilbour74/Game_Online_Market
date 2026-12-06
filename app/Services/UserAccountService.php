@@ -6,6 +6,7 @@ use App\Enums\GameKeyStatus;
 use App\Enums\SellerStatus;
 use App\Enums\UserRole;
 use App\Exceptions\AccountActionRefused;
+use App\Models\GameActivity;
 use App\Models\GamesKeys;
 use App\Models\User;
 use Closure;
@@ -177,6 +178,9 @@ class UserAccountService
             DB::table('sessions')->where('user_id', $user->id)->delete();
             $this->forgetResetTokens($user->email);
             $user->notifications()->delete();
+            // L'activité de navigation ne sert qu'aux recommandations : elle
+            // part aussi quand le compte est seulement anonymisé.
+            GameActivity::query()->where('user_id', $user->id)->delete();
 
             // Un vendeur pro au dossier complet est anonymisé, jamais supprimé :
             // le DSA (art. 30, §5) impose de garder son dossier 6 mois.

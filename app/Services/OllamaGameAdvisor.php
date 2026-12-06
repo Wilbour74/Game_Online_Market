@@ -1,0 +1,240 @@
+<?php
+
+namespace App\Services;
+
+use App\Http\Requests\CatalogRequest;
+use App\Models\Games;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
+use JsonException;
+
+/**
+ * Appels à Ollama et vérification des recommandations contre le catalogue,
+ * partagés par le chat du conseiller et la recommandation intelligente.
+ */
+class OllamaGameAdvisor
+{
+    public const NOTHING_FOUND = "Je n'ai pas trouvé de jeu correspondant dans le catalogue. Peux-tu préciser ta demande (genre, ambiance, jeu que tu as aimé) ?";
+
+    /**
+     * @param  list<array{role: string, content: string}>  $messages
+     * @param  array<string, mixed>|null  $format
+     *
+     * @throws ConnectionException
+     */
+    public function chat(array $messages, ?array $format = null): Response
+    {
+        return Http::timeout((int) config('services.ollama.timeout', 120))
+            ->post(rtrim((string) config('services.ollama.url'), '/').'/api/chat', array_filter([
+                'model' => config('services.ollama.model'),
+                'stream' => false,
+                'messages' => $messages,
+                'format' => $format,
+            ], fn (mixed $value): bool => $value !== null));
+    }
+
+    /**
+     * Les jeux envoyés au modèle, triés par nom, avec leurs genres.
+     *
+     * @param  Collection<int, Games>  $games
+     *
+     * @throws JsonException
+     */
+    public function catalogJson(Collection $games): string
+    {
+        return json_encode(
+            $games->sortBy(fn (Games $game): string => mb_strtolower($game->name))
+                ->map(fn (Games $game): array => [
+                    'name' => $game->name,
+                    'genres' => $game->types->pluck('name')->all(),
+                ])
+                ->values()
+                ->all(),
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR,
+        );
+    }
+
+    /**
+     * Seconde demande, quand aucun jeu recommandé n'est dans le catalogue on lui redemande de ne recommander que des jeux du catalogue.
+     *
+     * @param  list<array{role: string, content: string}>  $messages
+     * @param  list<string>  $unknown
+     * @param  list<string>  $names
+     * @return array{answer: string, recommendations: list<string>, unknown: list<string>}
+     */
+    public function retryWithCatalogGames(array $messages, string $answer, array $unknown, array $names, bool $listOnly = false): array
+    {
+        $review = ['answer' => self::NOTHING_FOUND, 'recommendations' => [], 'unknown' => $unknown];
+
+        try {
+            $response = $this->chat([
+                ...$messages,
+                ['role' => 'assistant', 'content' => $answer],
+                ['role' => 'user', 'content' => 'Ces jeux ne sont pas dans le catalogue du site : '.implode(', ', $unknown)
+                    .'. Recommande uniquement des jeux de la liste du catalogue, avec leur nom exact.'],
+            ]);
+        } catch (ConnectionException) {
+            return $review;
+        }
+
+        $retried = $response->successful() ? $response->json('message.content') : null;
+
+        if (is_string($retried) && trim($retried) !== '') {
+            $retriedReview = $this->review(trim($retried), $names, $listOnly);
+
+            if ($retriedReview['recommendations'] !== []) {
+                return $retriedReview;
+            }
+        }
+
+        return $review;
+    }
+
+    /**
+     * Réponse vérifiée et triée. Les jeux cités font forcément partie du catalogue et sont trié par ordre alphabétique.
+     * Avec `$listOnly`, seuls les jeux des lignes de liste comptent : un jeu
+     * seulement cité dans le texte (« la suite de Dying Light ») n'est pas recommandé.
+     *
+     * @param  list<string>  $names
+     * @return array{answer: string, recommendations: list<string>, unknown: list<string>}
+     */
+    public function review(string $answer, array $names, bool $listOnly = false): array
+    {
+        $kept = [];
+        $found = [];
+        $unknown = [];
+
+        foreach (preg_split('/\R/u', $answer) ?: [] as $line) {
+            $listed = $this->listedName($line);
+            $match = $listed === null ? null : $this->closestName($listed, $names);
+
+            if ($listed !== null && $match === null) {
+                $unknown[] = $listed;
+
+                continue;
+            }
+
+            if ($match !== null) {
+                $found[] = $match;
+            }
+
+            $kept[] = $line;
+        }
+
+        $answer = trim((string) preg_replace("/\n{3,}/", "\n\n", implode("\n", $kept)));
+        $found = array_values(array_unique([...($listOnly ? [] : $this->exactNamesInText($answer, $names)), ...$found]));
+        usort($found, fn (string $a, string $b): int => strcasecmp(Str::ascii($a), Str::ascii($b)));
+
+        return [
+            'answer' => $answer,
+            'recommendations' => array_slice($found, 0, CatalogRequest::MAX_NAMES),
+            'unknown' => $unknown,
+        ];
+    }
+
+    /** Minuscules sans accents, mots séparés par une seule espace. */
+    public function normalize(string $text): string
+    {
+        return trim((string) preg_replace('/[^a-z0-9]+/', ' ', strtolower(Str::ascii($text))));
+    }
+
+    /**
+     * Noms exacts du catalogue cités dans un texte. La comparaison ignore la
+     * casse, les accents et la ponctuation, et porte sur des mots entiers :
+     * « Portal » ne correspond pas à « Portals ». Les noms les plus longs sont
+     * cherchés d'abord puis retirés du texte : « Portal 2 » ne cite pas aussi
+     * « Portal ».
+     *
+     * @param  list<string>  $names
+     * @return list<string>
+     */
+    private function exactNamesInText(string $content, array $names): array
+    {
+        $text = ' '.$this->normalize($content).' ';
+        $normalized = array_map(fn (string $name): string => $this->normalize($name), $names);
+        $found = [];
+
+        uasort($normalized, fn (string $a, string $b): int => strlen($b) <=> strlen($a));
+
+        foreach ($normalized as $index => $needle) {
+            if ($needle !== '' && str_contains($text, ' '.$needle.' ')) {
+                $found[] = $names[$index];
+                $text = str_replace(' '.$needle.' ', '  ', $text);
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * Récupération des noms comportant des ":" ou des tirets dans une liste. Sans ça on s'arrête avant d'avoir le nom complet.
+     */
+    private function listedName(string $line): ?string
+    {
+        if (preg_match('/^\s*(?:[-*•]|\d+[.)])\s+(.+)$/u', $line, $matches) !== 1) {
+            return null;
+        }
+
+        $item = str_replace(['*', '_', '"', '«', '»', '“', '”'], '', $matches[1]);
+        $parts = preg_split('/\s:(?:\s|$)|\s[-–—]\s/u', $item, 2) ?: [$item];
+
+        if (count($parts) === 1) {
+            $parts = preg_split('/:(?:\s|$)/u', $item, 2) ?: [$item];
+        }
+
+        $name = trim($parts[0]);
+
+        return $name === '' ? null : $name;
+    }
+
+    /**
+     * Récupération du nom le plus proche dans la liste. Ex: écrire "The Witcher 3" permet de retrouver "The Witcher 3: Wild Hunt". Permet aussi de retrouver un jeu malgré une faute.
+     *
+     * @param  list<string>  $names
+     */
+    private function closestName(string $written, array $names): ?string
+    {
+        $candidates = array_unique(array_filter([
+            $this->normalize($written),
+            $this->normalize((string) preg_replace('/\s*\([^)]*\)\s*$/u', '', $written)),
+        ], fn (string $candidate): bool => strlen($candidate) >= 3 && strlen($candidate) <= 255));
+
+        foreach ($candidates as $candidate) {
+            $prefixed = [];
+            $closest = null;
+            $closestScore = 0.0;
+
+            foreach ($names as $name) {
+                $normalized = $this->normalize($name);
+
+                if ($normalized === $candidate) {
+                    return $name;
+                }
+
+                if (str_starts_with($normalized, $candidate.' ')) {
+                    $prefixed[] = $name;
+                }
+
+                $longest = max(strlen($normalized), strlen($candidate));
+                $score = $longest > 255 ? 0.0 : 1 - levenshtein($normalized, $candidate) / $longest;
+
+                if ($score > $closestScore) {
+                    [$closest, $closestScore] = [$name, $score];
+                }
+            }
+
+            if (count($prefixed) === 1) {
+                return $prefixed[0];
+            }
+
+            if ($closestScore >= 0.8) {
+                return $closest;
+            }
+        }
+
+        return null;
+    }
+}

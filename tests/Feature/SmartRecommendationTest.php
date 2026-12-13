@@ -123,7 +123,7 @@ class SmartRecommendationTest extends TestCase
 
         Http::assertSent(function (Request $request): bool {
             [$system, $profile] = [$request['messages'][0]['content'], $request['messages'][1]['content']];
-            $catalog = substr($system, strpos($system, '['));
+            $catalog = substr($system, strpos($system, 'Catalogue du site'));
 
             return str_contains($catalog, 'Resident Evil 2')
                 && str_contains($catalog, 'Zombie Army 4')
@@ -135,6 +135,40 @@ class SmartRecommendationTest extends TestCase
                 && str_contains($profile, 'Genres qu’il visite le plus : Horror, Action')
                 && str_contains($profile, 'Jeux qu’il a achetés : Dead Space');
         });
+    }
+
+    public function test_the_model_only_picks_catalog_names_and_the_answer_is_cached(): void
+    {
+        $user = User::factory()->create();
+        $viewed = $this->game('Resident Evil 4', ['Action', 'Horror']);
+        $this->game('Resident Evil 2', ['Horror']);
+        $this->game('Zombie Army 4', ['Action']);
+
+        $this->actingAs($user)->get(route('games.show', $viewed))->assertOk();
+        $this->actingAs($user)->get(route('games.index', ['genres' => ['horror']]))->assertOk();
+
+        // Réponse structurée : un jeu inconnu et un doublon sont ignorés.
+        Http::fake([
+            self::OLLAMA => Http::response(['message' => ['content' => json_encode([
+                'games' => ['Resident Evil 2', 'Inconnu', 'Resident Evil 2', 'Zombie Army 4'],
+            ])]]),
+        ]);
+
+        $expected = [
+            'answer' => "Tu regardes surtout des jeux Horror, Action.\n"
+                ."- Resident Evil 2 : Horror, comme les jeux que tu regardes\n"
+                .'- Zombie Army 4 : Action, comme les jeux que tu regardes',
+            'recommendations' => ['Resident Evil 2', 'Zombie Army 4'],
+        ];
+
+        $this->actingAs($user)->postJson(route('games.smart-recommendations'))->assertOk()->assertExactJson($expected);
+        // Même activité : réponse en cache, pas de nouvel appel au modèle.
+        $this->actingAs($user)->postJson(route('games.smart-recommendations'))->assertOk()->assertExactJson($expected);
+
+        Http::assertSentCount(1);
+        Http::assertSent(fn (Request $request): bool => $request['format']['properties']['games']['items']['enum'] === ['Resident Evil 2', 'Zombie Army 4']
+            && $request['format']['properties']['games']['maxItems'] === 4
+            && $request['options']['num_predict'] === 160);
     }
 
     public function test_closing_an_account_with_purchases_deletes_its_activity(): void

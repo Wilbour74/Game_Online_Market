@@ -22,6 +22,7 @@ else
     export SESSION_SECURE_COOKIE=false
 fi
 export VERSION APP_URL APP_DOMAIN OLLAMA_MODEL
+export UMAMI_WEBSITE_ID="${UMAMI_WEBSITE_ID:-}" UMAMI_SCRIPT_URL="${UMAMI_SCRIPT_URL:-https://cloud.umami.is/script.js}" UMAMI_DOMAINS="${UMAMI_DOMAINS:-}"
 
 # Images telechargees AVANT la mise a jour : un probleme d'acces a GHCR
 # s'arrete ici avec un message clair, sans toucher aux services en place.
@@ -98,9 +99,16 @@ for _ in $(seq 1 24); do
     sleep 5
 done
 if [ -n "$OLLAMA_CONTAINER" ]; then
-    docker exec "$OLLAMA_CONTAINER" ollama pull "$OLLAMA_MODEL" >/dev/null \
-        && echo "Modele pret : $OLLAMA_MODEL" \
-        || echo "Telechargement du modele $OLLAMA_MODEL en echec (non bloquant)." >&2
+    if docker exec "$OLLAMA_CONTAINER" ollama pull "$OLLAMA_MODEL" >/dev/null; then
+        echo "Modele pret : $OLLAMA_MODEL"
+        # Prechauffage : le modele est charge en memoire maintenant (gardé 24 h,
+        # OLLAMA_KEEP_ALIVE), pas a la premiere question d'un visiteur.
+        docker exec "$OLLAMA_CONTAINER" ollama run "$OLLAMA_MODEL" "Reponds juste OK." >/dev/null 2>&1 \
+            && echo "Modele charge en memoire." \
+            || echo "Prechauffage du modele en echec (non bloquant)." >&2
+    else
+        echo "Telechargement du modele $OLLAMA_MODEL en echec (non bloquant)." >&2
+    fi
 else
     echo "Ollama pas demarre apres 2 min (non bloquant)." >&2
 fi

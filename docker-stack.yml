@@ -38,6 +38,12 @@ x-app-env: &app-env
   OLLAMA_URL: http://ollama:11434
   OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2:1b}
   OLLAMA_TIMEOUT: "120"
+  # Analytics Umami (Umami Cloud) : sans identifiant, aucun script n'est injecte.
+  UMAMI_WEBSITE_ID: ${UMAMI_WEBSITE_ID:-}
+  UMAMI_SCRIPT_URL: ${UMAMI_SCRIPT_URL:-https://cloud.umami.is/script.js}
+  UMAMI_DOMAINS: ${UMAMI_DOMAINS:-}
+  # Erreurs GlitchTip (glitchtip.com) : DSN back dans le secret sentry_laravel_dsn.
+  SENTRY_TRACES_SAMPLE_RATE: "0"
   FILESYSTEM_DISK: local
   MAIL_MAILER: smtp
   MAIL_HOST: ${MAIL_HOST:-localhost}

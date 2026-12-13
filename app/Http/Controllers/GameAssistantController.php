@@ -202,7 +202,7 @@ PROMPT;
                 'genres' => ['type' => 'array', 'items' => $genres === [] ? ['type' => 'string'] : ['type' => 'string', 'enum' => $genres]],
             ],
             'required' => ['titles', 'genres'],
-        ]);
+        ], maxTokens: 160);
 
         $criteria = json_decode((string) $response->json('message.content'), true);
         $strings = fn (mixed $values): array => is_array($values)

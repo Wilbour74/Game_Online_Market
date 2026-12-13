@@ -87,6 +87,13 @@ fi
 echo "==> Migrations"
 docker exec "$CONTAINER" entrypoint.sh php artisan migrate --force
 
+# Conseiller IA : tags RAWG (zombies, co-op...) des jeux qui ne les ont pas
+# encore. Ne fait rien quand tous les jeux les ont. Non bloquant : sans tags
+# (RAWG absent ou sans cle), le conseiller marche comme avant.
+echo "==> Tags RAWG des jeux"
+docker exec "$CONTAINER" entrypoint.sh php artisan games:tags \
+    || echo "Recuperation des tags RAWG incomplete (non bloquant)." >&2
+
 # Conseiller IA : le modele Ollama est telecharge une fois dans le volume
 # ollama_data. Non bloquant : sans modele, le site marche et le conseiller
 # affiche un message d'indisponibilite.

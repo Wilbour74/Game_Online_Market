@@ -58,12 +58,19 @@ class GameCatalogTest extends TestCase
             'id' => 987,
             'name' => 'Example Game',
             'genres' => [],
+            'tags' => [
+                ['slug' => 'zombies', 'language' => 'eng'],
+                ['slug' => 'kooperativ', 'language' => 'rus'],
+                ['slug' => 'co-op', 'language' => 'eng'],
+            ],
         ]], 1, app(SteamAppIdResolver::class));
 
         $this->assertDatabaseHas('games', [
             'licence' => 'RAWG-987',
             'steam_id' => 123456,
         ]);
+        // Tags anglais seulement : le conseiller IA y lit le thème du jeu.
+        $this->assertSame(['zombies', 'co-op'], Games::query()->where('licence', 'RAWG-987')->first()->tags);
     }
 
     public function test_key_job_generates_and_reuses_codes_at_cheapshark_price_plus_ten_percent(): void

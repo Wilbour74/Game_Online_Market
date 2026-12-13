@@ -212,6 +212,27 @@ class GameAssistantTest extends TestCase
             ->assertJsonPath('recommendations', ['Hadès', 'Portal 2', 'Zelda']);
     }
 
+    public function test_a_theme_request_is_answered_from_the_rawg_tags_without_calling_ollama(): void
+    {
+        $action = GameType::query()->create(['name' => 'Action', 'slug' => 'action']);
+        $zombies = Games::factory()->create(['name' => 'Resident Evil 2']);
+        $zombies->forceFill(['tags' => ['singleplayer', 'zombies', 'horror']])->save();
+        $zombies->types()->attach($action);
+        // Même genre, aucun zombie : c'était le jeu « sans rapport » du 1B.
+        Games::factory()->create(['name' => 'A Way Out'])->types()->attach($action);
+
+        Http::fake();
+
+        $this->postJson(route('games.chat'), ['messages' => [['role' => 'user', 'content' => 'Je cherche un jeu de zombies']]])
+            ->assertOk()
+            ->assertExactJson([
+                'answer' => "Voici des jeux du catalogue pour ta demande (zombies) :\n- Resident Evil 2 : Action ; zombies, horreur, solo",
+                'recommendations' => ['Resident Evil 2'],
+            ]);
+
+        Http::assertNothingSent();
+    }
+
     public function test_structured_names_are_matched_to_the_catalog_without_an_enum_constraint(): void
     {
         $horror = GameType::query()->create(['name' => 'Horror', 'slug' => 'horror']);

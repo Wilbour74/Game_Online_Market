@@ -22,6 +22,7 @@ else
     export SESSION_SECURE_COOKIE=false
 fi
 export VERSION APP_URL APP_DOMAIN OLLAMA_MODEL
+export UMAMI_WEBSITE_ID="${UMAMI_WEBSITE_ID:-}" UMAMI_SCRIPT_URL="${UMAMI_SCRIPT_URL:-https://cloud.umami.is/script.js}" UMAMI_DOMAINS="${UMAMI_DOMAINS:-}"
 
 # Images telechargees AVANT la mise a jour : un probleme d'acces a GHCR
 # s'arrete ici avec un message clair, sans toucher aux services en place.

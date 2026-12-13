@@ -200,6 +200,9 @@ jobs:
         with:
           context: .
           file: docker/php/Dockerfile.prod
+          # DSN GlitchTip du front (variable du depot, vide = pas de suivi des erreurs JS).
+          build-args: |
+            VITE_SENTRY_DSN=${{ vars.VITE_SENTRY_DSN }}
           push: true
           tags: |
             ${{ env.IMAGE_NAME_LOWER }}:${{ needs.tag.outputs.version }}
@@ -263,6 +266,9 @@ jobs:
       APP_URL: ${{ vars.APP_URL }}
       APP_DOMAIN: ${{ vars.APP_DOMAIN }}
       OLLAMA_MODEL: ${{ vars.OLLAMA_MODEL }}
+      UMAMI_WEBSITE_ID: ${{ vars.UMAMI_WEBSITE_ID }}
+      UMAMI_SCRIPT_URL: ${{ vars.UMAMI_SCRIPT_URL }}
+      UMAMI_DOMAINS: ${{ vars.UMAMI_DOMAINS }}
     steps:
       - name: Recuperer le code au tag cree
         uses: actions/checkout@v7
@@ -309,8 +315,8 @@ jobs:
           # Avec un domaine, l'URL publique en est derivee (https).
           if [ -n "$APP_DOMAIN" ]; then APP_URL="https://$APP_DOMAIN"; fi
           {
-            printf 'export VERSION=%q APP_URL=%q APP_DOMAIN=%q OLLAMA_MODEL=%q GHCR_ACTOR=%q GHCR_TOKEN=%q\n' \
-              "$VERSION" "$APP_URL" "$APP_DOMAIN" "${OLLAMA_MODEL:-llama3.2:1b}" "$GHCR_ACTOR" "$GHCR_TOKEN"
+            printf 'export VERSION=%q APP_URL=%q APP_DOMAIN=%q OLLAMA_MODEL=%q UMAMI_WEBSITE_ID=%q UMAMI_SCRIPT_URL=%q UMAMI_DOMAINS=%q GHCR_ACTOR=%q GHCR_TOKEN=%q\n' \
+              "$VERSION" "$APP_URL" "$APP_DOMAIN" "${OLLAMA_MODEL:-llama3.2:1b}" "$UMAMI_WEBSITE_ID" "${UMAMI_SCRIPT_URL:-https://cloud.umami.is/script.js}" "$UMAMI_DOMAINS" "$GHCR_ACTOR" "$GHCR_TOKEN"
             cat deploy/swarm/deploy.sh
           } | ssh -i ~/.ssh/id_deploy -p "${SSH_PORT:-22}" "$SSH_USER@$SSH_HOST" 'bash -s'
 

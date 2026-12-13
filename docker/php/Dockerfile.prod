@@ -19,6 +19,9 @@ COPY --from=vendor /app/vendor/tightenco ./vendor/tightenco
 COPY vite.config.js postcss.config.js tailwind.config.js jsconfig.json ./
 COPY resources ./resources
 COPY public ./public
+# DSN GlitchTip du front : lu par Vite au build (il finit dans le JS public, ce n'est pas un secret).
+ARG VITE_SENTRY_DSN=
+ENV VITE_SENTRY_DSN=${VITE_SENTRY_DSN}
 RUN npm run build
 
 # --- Stage 3 : runtime ---

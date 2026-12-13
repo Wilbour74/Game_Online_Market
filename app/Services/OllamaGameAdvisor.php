@@ -202,7 +202,7 @@ class OllamaGameAdvisor
      *
      * @param  list<string>  $names
      */
-    private function closestName(string $written, array $names): ?string
+    public function closestName(string $written, array $names): ?string
     {
         $candidates = array_unique(array_filter([
             $this->normalize($written),

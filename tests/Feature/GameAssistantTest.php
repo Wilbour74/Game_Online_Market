@@ -212,6 +212,51 @@ class GameAssistantTest extends TestCase
             ->assertJsonPath('recommendations', ['Hadès', 'Portal 2', 'Zelda']);
     }
 
+    public function test_structured_names_are_matched_to_the_catalog_without_an_enum_constraint(): void
+    {
+        $horror = GameType::query()->create(['name' => 'Horror', 'slug' => 'horror']);
+        Games::factory()->create(['name' => 'Resident Evil Village'])->types()->attach($horror);
+        Games::factory()->create(['name' => 'Rocket League']);
+
+        Http::fake([
+            'http://host.docker.internal:11434/api/chat' => Http::response(['message' => ['content' => json_encode([
+                'reply' => 'Voici un jeu de zombies du catalogue.',
+                'games' => ['Resident Evil', 'Left 4 Dead 2'],
+            ])]]),
+        ]);
+
+        $this->postJson(route('games.chat'), ['messages' => [['role' => 'user', 'content' => 'Un jeu de zombies ?']]])
+            ->assertOk()
+            ->assertExactJson([
+                'answer' => "Voici un jeu de zombies du catalogue.\n- Resident Evil Village : Horror",
+                'recommendations' => ['Resident Evil Village'],
+            ]);
+
+        // Un seul appel, et aucune grammaire qui forcerait un nom du catalogue.
+        Http::assertSentCount(1);
+        [$chat] = Http::recorded()[0];
+        $this->assertSame(['type' => 'string'], $chat['format']['properties']['games']['items']);
+    }
+
+    public function test_structured_answer_is_retried_once_when_no_game_is_in_the_catalog(): void
+    {
+        Games::factory()->create(['name' => 'Total War: WARHAMMER III']);
+
+        Http::fake([
+            'http://host.docker.internal:11434/api/chat' => Http::sequence()
+                ->push(['message' => ['content' => json_encode(['reply' => 'Voici des jeux de stratégie.', 'games' => ['Civilization VI']])]])
+                ->push(['message' => ['content' => json_encode(['reply' => 'Voici un jeu de stratégie.', 'games' => ['Total War: WARHAMMER III']])]]),
+        ]);
+
+        $this->postJson(route('games.chat'), ['messages' => [['role' => 'user', 'content' => 'Un jeu de stratégie ?']]])
+            ->assertOk()
+            ->assertJsonPath('recommendations', ['Total War: WARHAMMER III']);
+
+        [$retry] = Http::recorded()[1];
+        $this->assertStringContainsString('Civilization VI', $retry['messages'][3]['content']);
+        $this->assertArrayHasKey('format', $retry->data());
+    }
+
     public function test_it_validates_the_conversation_before_calling_ollama(): void
     {
         $this->postJson(route('games.chat'), [

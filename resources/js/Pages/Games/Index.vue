@@ -24,6 +24,36 @@
                     </div>
                     <Link :href="route('surprise.index')" class="gg-btn-primary">Surprends-moi</Link>
                 </section>
+
+                <!-- Bandeau : recommandation d'après l'activité, comptes connectés seulement. -->
+                <section
+                    v-if="isAuthenticated"
+                    aria-labelledby="bandeau-recommandation"
+                    class="mb-6 rounded-xl border border-gg-border bg-gg-surface px-4 py-3"
+                >
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <h2 id="bandeau-recommandation" class="font-gg-display text-lg font-semibold">
+                                Des jeux choisis pour toi
+                            </h2>
+                            <p class="text-sm text-gg-soft">
+                                D’après les fiches que tu as ouvertes, les genres que tu explores et tes achats.
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            class="gg-btn-primary"
+                            :disabled="smartLoading"
+                            :aria-busy="smartLoading ? 'true' : 'false'"
+                            @click="recommendFromActivity"
+                        >
+                            {{ smartLoading ? 'Analyse de ton activité…' : 'Recommandation intelligente' }}
+                        </button>
+                    </div>
+                    <p v-if="smartMessage" class="mt-2 text-sm text-gg-soft" role="status">
+                        {{ smartMessage }}
+                    </p>
+                </section>
             </div>
 
             <div class="lg:grid lg:grid-cols-[16rem_minmax(0,1fr)] lg:items-start lg:gap-8">
@@ -80,6 +110,24 @@
                     </div>
 
                     <div
+                        v-if="filters.names?.length"
+                        class="mb-4 rounded-lg border border-gg-border bg-gg-surface px-4 py-3"
+                    >
+                        <div class="flex flex-wrap items-center justify-between gap-3">
+                            <p class="text-sm text-gg-ink">
+                                {{ recommendationLabel }}
+                            </p>
+                            <button type="button" class="gg-btn-secondary" @click="clearRecommendations">
+                                Voir tout le catalogue
+                            </button>
+                        </div>
+                        <details v-if="recommendationSource === 'smart' && smartAnswer" class="mt-2 text-sm text-gg-soft">
+                            <summary class="cursor-pointer text-gg-ink">Pourquoi ces jeux ?</summary>
+                            <p class="mt-2 whitespace-pre-line">{{ smartAnswer }}</p>
+                        </details>
+                    </div>
+
+                    <div
                         class="transition-opacity"
                         :class="{ 'opacity-60': loading }"
                         :aria-busy="loading ? 'true' : 'false'"
@@ -119,6 +167,7 @@
              Vide au chargement, la zone n'annonce que les changements. -->
         <p class="sr-only" aria-live="polite">{{ announcement }}</p>
     </main>
+    <GameAssistant @recommend="showRecommendations" />
 
     <SiteFooter />
 </template>
@@ -126,6 +175,7 @@
 <script setup>
 import EmptyState from '@/Components/Account/EmptyState.vue';
 import FlashMessages from '@/Components/Account/FlashMessages.vue';
+import GameAssistant from '@/Components/Catalog/GameAssistant.vue';
 import Pagination from '@/Components/Account/Pagination.vue';
 import SelectInput from '@/Components/Account/SelectInput.vue';
 import CatalogFilters from '@/Components/Catalog/CatalogFilters.vue';
@@ -135,7 +185,8 @@ import SiteFooter from '@/Components/Catalog/SiteFooter.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import { formatNumber } from '@/utils/format';
 import { visitWithFilters } from '@/utils/visit';
-import { Head, Link, router } from '@inertiajs/vue3';
+import axios from 'axios';
+import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 
 const props = defineProps({
@@ -196,6 +247,7 @@ const sortOptions = computed(() =>
 const fromFilters = (filters) => ({
     search: filters.search ?? '',
     genres: [...(filters.genres ?? [])],
+    names: [...(filters.names ?? [])],
     launchers: [...(filters.launchers ?? [])],
     price_min: filters.price_min ?? '',
     price_max: filters.price_max ?? '',
@@ -215,6 +267,7 @@ let lastPriceField = 'price_min';
 const toQuery = (state) => ({
     search: state.search.trim() || null,
     genres: state.genres.length > 0 ? [...state.genres] : null,
+    names: state.names.length > 0 ? [...state.names] : null,
     launchers: state.launchers.length > 0 ? [...state.launchers] : null,
     price_min: state.price_min === '' ? null : Number(state.price_min),
     price_max: state.price_max === '' ? null : Number(state.price_max),
@@ -228,6 +281,7 @@ const fingerprint = (query) =>
     JSON.stringify({
         ...query,
         genres: query.genres ? [...query.genres].sort() : null,
+        names: query.names ? [...query.names].sort() : null,
         launchers: query.launchers ? [...query.launchers].sort() : null,
     });
 
@@ -406,6 +460,71 @@ const reset = () => {
     });
 };
 
+/* --- Recommandations du conseiller ---------------------------------------- */
+
+// Origine de la sélection affichée : le chat (`assistant`) ou le bouton de
+// recommandation intelligente (`smart`). Inconnue après un rechargement.
+const recommendationSource = ref(null);
+
+const showRecommendations = (names, source = 'assistant') => {
+    recommendationSource.value = source;
+    Object.assign(form, fromFilters({}), { names: [...names], sort: 'name_asc' });
+    priceErrors.price_min = null;
+    priceErrors.price_max = null;
+    clearTimeout(searchTimer);
+    send(toQuery(form));
+};
+
+const clearRecommendations = () => {
+    recommendationSource.value = null;
+    update('names', []);
+};
+
+const recommendationLabel = computed(() => {
+    const count = props.filters.names?.length ?? 0;
+    const games = count === 1 ? 'Jeu recommandé' : 'Jeux recommandés';
+
+    if (recommendationSource.value === 'smart') {
+        return `Recommandation intelligente d’après ton activité : ${count === 1 ? 'jeu trié' : 'jeux triés'} par nom.`;
+    }
+
+    return recommendationSource.value === 'assistant'
+        ? `${games} par le conseiller, ${count === 1 ? 'trié' : 'triés'} par nom.`
+        : `${games}, ${count === 1 ? 'trié' : 'triés'} par nom.`;
+});
+
+/* --- Recommandation intelligente ------------------------------------------ */
+
+const inertiaPage = usePage();
+const isAuthenticated = computed(() => Boolean(inertiaPage.props.auth?.user));
+const smartLoading = ref(false);
+const smartMessage = ref('');
+const smartAnswer = ref('');
+
+/**
+ * Le serveur lit l'activité du compte (fiches ouvertes, genres filtrés,
+ * achats) et le modèle choisit des jeux : la page n'affiche plus qu'eux.
+ */
+const recommendFromActivity = async () => {
+    if (smartLoading.value) {
+        return;
+    }
+
+    smartLoading.value = true;
+    smartMessage.value = '';
+
+    try {
+        const { data } = await axios.post(route('games.smart-recommendations'));
+        smartAnswer.value = data.answer ?? '';
+        showRecommendations(data.recommendations, 'smart');
+    } catch (error) {
+        smartMessage.value = error.response?.data?.message
+            ?? 'La recommandation intelligente est indisponible. Réessaie dans un instant.';
+    } finally {
+        smartLoading.value = false;
+    }
+};
+
 /* --- Chargement et annonces ---------------------------------------------- */
 
 const loading = ref(false);
@@ -446,6 +565,7 @@ const activeFiltersCount = computed(() => {
 
     return (query.search ? 1 : 0)
         + (query.genres?.length ?? 0)
+        + (query.names ? 1 : 0)
         + (query.launchers?.length ?? 0)
         + (query.price_min !== null || query.price_max !== null ? 1 : 0)
         + (query.in_stock ? 1 : 0)

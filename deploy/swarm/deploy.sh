@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Execute SUR le serveur par le workflow release (envoye via ssh 'bash -s').
 # Variables attendues : VERSION, APP_URL, GHCR_ACTOR, GHCR_TOKEN
-# Facultative : APP_DOMAIN (HTTPS Let's Encrypt via Caddy ; vide = HTTP simple)
+# Facultatives : OLLAMA_MODEL (defaut llama3.2:1b), APP_DOMAIN (HTTPS Let's Encrypt via Caddy ; vide = HTTP simple)
 # Prerequis : ~/ggdeals/docker-stack.yml et ~/ggdeals/secrets.env
 set -euo pipefail
 
@@ -21,7 +21,7 @@ if [ -n "$APP_DOMAIN" ]; then
 else
     export SESSION_SECURE_COOKIE=false
 fi
-export VERSION APP_URL APP_DOMAIN
+export VERSION APP_URL APP_DOMAIN OLLAMA_MODEL
 
 # Images telechargees AVANT la mise a jour : un probleme d'acces a GHCR
 # s'arrete ici avec un message clair, sans toucher aux services en place.
@@ -85,6 +85,25 @@ fi
 # la mise a jour start-first) : elles doivent rester retrocompatibles (voir la doc).
 echo "==> Migrations"
 docker exec "$CONTAINER" entrypoint.sh php artisan migrate --force
+
+# Conseiller IA : le modele Ollama est telecharge une fois dans le volume
+# ollama_data. Non bloquant : sans modele, le site marche et le conseiller
+# affiche un message d'indisponibilite.
+OLLAMA_MODEL="${OLLAMA_MODEL:-llama3.2:1b}"
+echo "==> Modele Ollama ($OLLAMA_MODEL)"
+OLLAMA_CONTAINER=""
+for _ in $(seq 1 24); do
+    OLLAMA_CONTAINER=$(docker ps --filter "name=${STACK}_ollama\." --filter "status=running" --format '{{.ID}}' | head -n1)
+    [ -n "$OLLAMA_CONTAINER" ] && break
+    sleep 5
+done
+if [ -n "$OLLAMA_CONTAINER" ]; then
+    docker exec "$OLLAMA_CONTAINER" ollama pull "$OLLAMA_MODEL" >/dev/null \
+        && echo "Modele pret : $OLLAMA_MODEL" \
+        || echo "Telechargement du modele $OLLAMA_MODEL en echec (non bloquant)." >&2
+else
+    echo "Ollama pas demarre apres 2 min (non bloquant)." >&2
+fi
 
 echo "==> Attente de la fin de la mise a jour des services"
 for _ in $(seq 1 60); do

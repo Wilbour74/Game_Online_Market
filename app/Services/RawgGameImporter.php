@@ -68,6 +68,7 @@ class RawgGameImporter
                 'name' => $game['name'],
                 'image' => is_string($game['background_image'] ?? null) ? $game['background_image'] : null,
                 'steam_id' => $steamId,
+                'tags' => $this->encodedTags($game),
                 'created_at' => $now,
                 'updated_at' => $now,
             ];
@@ -116,7 +117,7 @@ class RawgGameImporter
             Games::query()->upsert(
                 array_values($gameRows),
                 ['licence'],
-                ['name', 'image', 'steam_id', 'updated_at'],
+                ['name', 'image', 'steam_id', 'tags', 'updated_at'],
             );
 
             if ($typeRows !== []) {
@@ -158,6 +159,47 @@ class RawgGameImporter
 
             return count($gameRows);
         });
+    }
+
+    /**
+     * Slugs des tags anglais d'un jeu RAWG (« zombies », « co-op »…), sans
+     * doublon. RAWG renvoie aussi des tags russes : ils sont ignorés. Null
+     * quand la réponse ne contient pas de tags.
+     *
+     * @param  array<string, mixed>  $game
+     * @return list<string>|null
+     */
+    public function tagSlugs(array $game): ?array
+    {
+        if (! is_array($game['tags'] ?? null)) {
+            return null;
+        }
+
+        $slugs = [];
+
+        foreach ($game['tags'] as $tag) {
+            if (! is_array($tag) || ($tag['language'] ?? 'eng') !== 'eng' || ! is_string($tag['slug'] ?? null)) {
+                continue;
+            }
+
+            $slug = Str::slug($tag['slug']);
+
+            if ($slug !== '') {
+                $slugs[$slug] = true;
+            }
+        }
+
+        return array_keys($slugs);
+    }
+
+    /**
+     * @param  array<string, mixed>  $game
+     */
+    private function encodedTags(array $game): ?string
+    {
+        $slugs = $this->tagSlugs($game);
+
+        return $slugs === null ? null : json_encode($slugs, JSON_THROW_ON_ERROR);
     }
 
     /**

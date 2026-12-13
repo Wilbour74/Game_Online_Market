@@ -16,11 +16,15 @@ class Games extends Model
 
     protected $fillable = ['licence', 'name', 'image', 'steam_id', 'initial_price'];
 
+    /** Tags RAWG : lus par le conseiller IA, inutiles aux pages du catalogue. */
+    protected $hidden = ['tags'];
+
     protected function casts(): array
     {
         return [
             'steam_id' => 'integer',
             'initial_price' => 'decimal:2',
+            'tags' => 'array',
         ];
     }
 

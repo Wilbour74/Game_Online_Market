@@ -25,6 +25,73 @@ class OllamaGameAdvisor
      */
     public const MAX_TOKENS = 220;
 
+    /** Thèmes montrés au modèle par jeu, au plus : chaque mot allonge le prompt. */
+    private const MAX_THEMES = 6;
+
+    /**
+     * Tags RAWG utiles pour conseiller un jeu, par priorité, avec leur libellé
+     * français. Les autres tags (« steam-achievements », « great-soundtrack »…)
+     * ne disent rien du jeu et ne sont pas envoyés.
+     */
+    private const THEMES = [
+        'zombies' => 'zombies',
+        'survival-horror' => 'survival horror',
+        'horror' => 'horreur',
+        'psychological-horror' => 'horreur psychologique',
+        'post-apocalyptic' => 'post-apocalyptique',
+        'survival' => 'survie',
+        'co-op' => 'coop',
+        'online-co-op' => 'coop en ligne',
+        'local-co-op' => 'coop locale',
+        'split-screen' => 'écran partagé',
+        'pvp' => 'JcJ',
+        'battle-royale' => 'battle royale',
+        'open-world' => 'monde ouvert',
+        'sci-fi' => 'science-fiction',
+        'space' => 'espace',
+        'aliens' => 'extraterrestres',
+        'cyberpunk' => 'cyberpunk',
+        'dark-fantasy' => 'dark fantasy',
+        'fantasy' => 'fantasy',
+        'medieval' => 'médiéval',
+        'vampire' => 'vampires',
+        'demons' => 'démons',
+        'dragons' => 'dragons',
+        'magic' => 'magie',
+        'superhero' => 'super-héros',
+        'war' => 'guerre',
+        'world-war-ii' => 'Seconde Guerre mondiale',
+        'military' => 'militaire',
+        'historical' => 'historique',
+        'western' => 'western',
+        'pirates' => 'pirates',
+        'stealth' => 'infiltration',
+        'souls-like' => 'soulslike',
+        'roguelike' => 'roguelike',
+        'roguelite' => 'roguelite',
+        'metroidvania' => 'metroidvania',
+        'hack-and-slash' => 'hack and slash',
+        'fps' => 'FPS',
+        'third-person-shooter' => 'TPS',
+        'turn-based' => 'tour par tour',
+        'crafting' => 'artisanat',
+        'base-building' => 'construction de base',
+        'sandbox' => 'bac à sable',
+        'exploration' => 'exploration',
+        'story-rich' => 'riche en histoire',
+        'choices-matter' => 'choix importants',
+        'mystery' => 'mystère',
+        'detective' => 'enquête',
+        'gore' => 'gore',
+        'funny' => 'humour',
+        'cute' => 'mignon',
+        'relaxing' => 'relaxant',
+        'family-friendly' => 'familial',
+        'anime' => 'anime',
+        'multiplayer' => 'multijoueur',
+        'singleplayer' => 'solo',
+    ];
+
     /**
      * @param  list<array{role: string, content: string}>  $messages
      * @param  array<string, mixed>|null  $format
@@ -41,6 +108,32 @@ class OllamaGameAdvisor
                 'format' => $format,
                 'options' => ['num_predict' => $maxTokens ?? self::MAX_TOKENS],
             ], fn (mixed $value): bool => $value !== null));
+    }
+
+    /**
+     * Thèmes d'un jeu tirés de ses tags RAWG, en français et par priorité :
+     * « zombies, survival horror, horreur ». Les genres RAWG (Action,
+     * Adventure) ne disent pas qu'un jeu parle de zombies ; sans ces thèmes,
+     * le modèle devrait le savoir de mémoire.
+     *
+     * @return list<string>
+     */
+    public function themes(Games $game): array
+    {
+        $tags = is_array($game->tags) ? $game->tags : [];
+        $themes = [];
+
+        foreach (self::THEMES as $slug => $label) {
+            if (in_array($slug, $tags, true)) {
+                $themes[] = $label;
+            }
+
+            if (count($themes) === self::MAX_THEMES) {
+                break;
+            }
+        }
+
+        return $themes;
     }
 
     /**

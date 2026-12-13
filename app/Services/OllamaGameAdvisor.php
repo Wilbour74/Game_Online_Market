@@ -20,12 +20,18 @@ class OllamaGameAdvisor
     public const NOTHING_FOUND = "Je n'ai pas trouvé de jeu correspondant dans le catalogue. Peux-tu préciser ta demande (genre, ambiance, jeu que tu as aimé) ?";
 
     /**
+     * Plafond de tokens générés par défaut. Sur CPU le modèle écrit ~6 tokens/s :
+     * sans plafond il peut écrire 300 tokens et plus, soit près d'une minute.
+     */
+    public const MAX_TOKENS = 220;
+
+    /**
      * @param  list<array{role: string, content: string}>  $messages
      * @param  array<string, mixed>|null  $format
      *
      * @throws ConnectionException
      */
-    public function chat(array $messages, ?array $format = null): Response
+    public function chat(array $messages, ?array $format = null, ?int $maxTokens = null): Response
     {
         return Http::timeout((int) config('services.ollama.timeout', 120))
             ->post(rtrim((string) config('services.ollama.url'), '/').'/api/chat', array_filter([
@@ -33,6 +39,7 @@ class OllamaGameAdvisor
                 'stream' => false,
                 'messages' => $messages,
                 'format' => $format,
+                'options' => ['num_predict' => $maxTokens ?? self::MAX_TOKENS],
             ], fn (mixed $value): bool => $value !== null));
     }
 
@@ -65,7 +72,7 @@ class OllamaGameAdvisor
      * @param  list<string>  $names
      * @return array{answer: string, recommendations: list<string>, unknown: list<string>}
      */
-    public function retryWithCatalogGames(array $messages, string $answer, array $unknown, array $names, bool $listOnly = false): array
+    public function retryWithCatalogGames(array $messages, string $answer, array $unknown, array $names, bool $listOnly = false, ?int $maxTokens = null): array
     {
         $review = ['answer' => self::NOTHING_FOUND, 'recommendations' => [], 'unknown' => $unknown];
 
@@ -75,7 +82,7 @@ class OllamaGameAdvisor
                 ['role' => 'assistant', 'content' => $answer],
                 ['role' => 'user', 'content' => 'Ces jeux ne sont pas dans le catalogue du site : '.implode(', ', $unknown)
                     .'. Recommande uniquement des jeux de la liste du catalogue, avec leur nom exact.'],
-            ]);
+            ], maxTokens: $maxTokens);
         } catch (ConnectionException) {
             return $review;
         }

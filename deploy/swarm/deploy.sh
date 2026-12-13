@@ -98,9 +98,16 @@ for _ in $(seq 1 24); do
     sleep 5
 done
 if [ -n "$OLLAMA_CONTAINER" ]; then
-    docker exec "$OLLAMA_CONTAINER" ollama pull "$OLLAMA_MODEL" >/dev/null \
-        && echo "Modele pret : $OLLAMA_MODEL" \
-        || echo "Telechargement du modele $OLLAMA_MODEL en echec (non bloquant)." >&2
+    if docker exec "$OLLAMA_CONTAINER" ollama pull "$OLLAMA_MODEL" >/dev/null; then
+        echo "Modele pret : $OLLAMA_MODEL"
+        # Prechauffage : le modele est charge en memoire maintenant (gardé 24 h,
+        # OLLAMA_KEEP_ALIVE), pas a la premiere question d'un visiteur.
+        docker exec "$OLLAMA_CONTAINER" ollama run "$OLLAMA_MODEL" "Reponds juste OK." >/dev/null 2>&1 \
+            && echo "Modele charge en memoire." \
+            || echo "Prechauffage du modele en echec (non bloquant)." >&2
+    else
+        echo "Telechargement du modele $OLLAMA_MODEL en echec (non bloquant)." >&2
+    fi
 else
     echo "Ollama pas demarre apres 2 min (non bloquant)." >&2
 fi

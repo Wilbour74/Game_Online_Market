@@ -42,16 +42,22 @@ Pour phpMyAdmin, utilise les identifiants définis dans `.env` (`DB_USERNAME` et
 
 ## Conseiller jeux (Ollama)
 
-Le conseiller flottant s'affiche sur `/games`. Il utilise Ollama installé sur la machine hôte et recommande uniquement des jeux présents dans le catalogue.
+Le conseiller flottant s'affiche sur `/games`. Il recommande uniquement des jeux présents dans le catalogue, et refuse les demandes hors sujet.
 
-1. Installe et démarre Ollama, puis télécharge le modèle configuré :
+**En local, avec Docker (recommandé)** : Ollama tourne dans le service `ollama`.
+1. Dans `.env` : `OLLAMA_URL=http://ollama:11434`, `OLLAMA_MODEL=llama3.2:3b`, `OLLAMA_TIMEOUT=120`.
+2. Démarre Ollama et télécharge le modèle, une seule fois : il est gardé dans le volume `ollamadata`.
    ```bash
-   ollama pull llama3.2:3b
+   docker compose up -d ollama ollama-pull
+   docker compose logs -f ollama-pull   # attendre « success »
+   docker compose exec app php artisan config:clear
    ```
-2. Dans `.env`, configure `OLLAMA_URL`, `OLLAMA_MODEL` et `OLLAMA_TIMEOUT`. Docker utilise par défaut `http://host.docker.internal:11434`. Ollama doit accepter les connexions depuis le conteneur app ; sur Windows, configure `OLLAMA_HOST=0.0.0.0:11434` et redémarre Ollama. Restreins l'accès au port 11434 à ta machine et au réseau Docker.
-3. Recharge la configuration Laravel : `docker compose exec app php artisan config:clear`.
 
-Si Laravel est exécuté directement sur la machine plutôt que dans Docker, définis `OLLAMA_URL=http://127.0.0.1:11434`. Les demandes hors sujet jeux vidéo sont refusées. Sans Ollama démarré, le catalogue reste utilisable et le conseiller affiche un message d'indisponibilité.
+**Ollama installé sur ta machine** : `OLLAMA_URL=http://host.docker.internal:11434`. Sous Windows, définis `OLLAMA_HOST=0.0.0.0:11434` et redémarre Ollama. Si Laravel tourne hors de Docker, utilise `http://127.0.0.1:11434`.
+
+**En production (Swarm)** : le service `ollama` de `docker-stack.yml` est interne, sans port publié. Le modèle est téléchargé par le déploiement. Comme le VPS a 4 Go de RAM, le modèle par défaut est `llama3.2:1b`. Pour en changer, crée la variable GitHub `OLLAMA_MODEL` (environnement `production`), puis fais une release.
+
+Sans Ollama, le catalogue reste utilisable et le conseiller affiche un message d'indisponibilité. Une réponse prend environ 20 à 40 s sur CPU : nginx attend jusqu'à 150 s (`fastcgi_read_timeout`).
 
 ## Analytics (Umami)
 

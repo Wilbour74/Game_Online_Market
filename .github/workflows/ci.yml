@@ -262,6 +262,7 @@ jobs:
       VERSION: ${{ needs.tag.outputs.version }}
       APP_URL: ${{ vars.APP_URL }}
       APP_DOMAIN: ${{ vars.APP_DOMAIN }}
+      OLLAMA_MODEL: ${{ vars.OLLAMA_MODEL }}
     steps:
       - name: Recuperer le code au tag cree
         uses: actions/checkout@v7
@@ -308,8 +309,8 @@ jobs:
           # Avec un domaine, l'URL publique en est derivee (https).
           if [ -n "$APP_DOMAIN" ]; then APP_URL="https://$APP_DOMAIN"; fi
           {
-            printf 'export VERSION=%q APP_URL=%q APP_DOMAIN=%q GHCR_ACTOR=%q GHCR_TOKEN=%q\n' \
-              "$VERSION" "$APP_URL" "$APP_DOMAIN" "$GHCR_ACTOR" "$GHCR_TOKEN"
+            printf 'export VERSION=%q APP_URL=%q APP_DOMAIN=%q OLLAMA_MODEL=%q GHCR_ACTOR=%q GHCR_TOKEN=%q\n' \
+              "$VERSION" "$APP_URL" "$APP_DOMAIN" "${OLLAMA_MODEL:-llama3.2:1b}" "$GHCR_ACTOR" "$GHCR_TOKEN"
             cat deploy/swarm/deploy.sh
           } | ssh -i ~/.ssh/id_deploy -p "${SSH_PORT:-22}" "$SSH_USER@$SSH_HOST" 'bash -s'
 

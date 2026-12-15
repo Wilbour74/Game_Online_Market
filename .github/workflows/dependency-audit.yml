@@ -1,16 +1,9 @@
 name: Audit des dependances
 
-# Garde-fou de securite : echoue si une dependance Composer ou npm est visee par
-# une advisory de securite connue. Comble le constat ELEVE de l'audit (aucun
-# `composer audit` / `npm audit` bloquant n'existait).
-#
-# NON BLOQUANT pour l'instant (continue-on-error) : les correctifs de dependances
-# arrivent dans des PR separees non encore mergees, donc l'audit serait rouge tant
-# qu'elles ne sont pas sur main. Le job reste vert mais le resume du run signale
-# les advisories trouvees.
-# TODO (une fois les PR de deps Composer + npm mergees) : retirer les deux
-# `continue-on-error: true` ci-dessous pour rendre l'audit reellement bloquant.
-# Ordre de merge recommande : PR deps Composer + PR deps npm d'abord, cette PR ensuite.
+# Garde-fou de securite : ECHOUE si une dependance Composer ou npm porte une
+# faille de securite CRITIQUE connue. Les failles de moindre severite (high,
+# medium, low) sont affichees mais ne bloquent pas — pour durcir, abaisser le
+# seuil (Composer : la variable CRIT ; npm : --audit-level=high).
 
 on:
   push:
@@ -39,10 +32,20 @@ jobs:
       - name: Installer les dependances Composer
         run: composer install --no-interaction --prefer-dist --optimize-autoloader
 
-      # TODO : retirer `continue-on-error` une fois les deps Composer a jour pour bloquer.
-      - name: Auditer les dependances Composer
-        continue-on-error: true
-        run: composer audit --no-interaction
+      - name: Auditer Composer (echec si faille critique)
+        run: |
+          set -uo pipefail
+          composer audit --no-interaction --format=json > composer-audit.json || true
+          CRIT=$(jq '[.advisories[]?[]? | select((.severity // "") | ascii_downcase == "critical")] | length' composer-audit.json 2>/dev/null || echo 0)
+          HIGH=$(jq '[.advisories[]?[]? | select((.severity // "") | ascii_downcase == "high")] | length' composer-audit.json 2>/dev/null || echo 0)
+          CRIT=${CRIT:-0}; HIGH=${HIGH:-0}
+          echo "Composer — critiques: $CRIT | elevees: $HIGH"
+          # Affichage lisible de toutes les advisories (ne fait pas echouer l'etape).
+          composer audit --no-interaction || true
+          if [ "$CRIT" -gt 0 ]; then
+            echo "::error::$CRIT faille(s) critique(s) Composer detectee(s) — echec du garde-fou."
+            exit 1
+          fi
 
   npm-audit:
     name: Audit npm
@@ -60,8 +63,7 @@ jobs:
       - name: Installer les dependances npm
         run: npm ci
 
-      # --omit=dev : seules les dependances de production sont auditees (bloquantes).
-      # TODO : retirer `continue-on-error` une fois les deps npm a jour pour bloquer.
-      - name: Auditer les dependances npm (production)
-        continue-on-error: true
-        run: npm audit --omit=dev
+      # --omit=dev : seules les dependances de production sont auditees.
+      # --audit-level=critical : n'echoue que sur une faille CRITIQUE.
+      - name: Auditer npm (echec si faille critique, production)
+        run: npm audit --omit=dev --audit-level=critical

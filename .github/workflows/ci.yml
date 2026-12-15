@@ -7,6 +7,10 @@ on:
         description: 'Version a tagger et deployer, sans le prefixe v (ex: 1.4.0)'
         required: true
         default: '1.4.0'
+      esquive_audit:
+        description: "Esquiver l'audit de securite (DANGER : deploie malgre des failles critiques)"
+        type: boolean
+        default: false
 
 env:
   IMAGE_NAME: ghcr.io/${{ github.repository }}
@@ -128,9 +132,58 @@ jobs:
       - name: Lancer les tests du catalogue sur MySQL
         run: php artisan test --filter=GameCatalog
 
-  # Le tag n'est pose qu'une fois build et tests verts, sur le commit teste.
+  # Garde-fou securite : bloque tag/build/deploiement si une dependance porte une
+  # faille CRITIQUE (Composer ou npm). Esquivable manuellement via esquive_audit.
+  audit:
+    name: Audit securite (bloquant)
+    if: ${{ !inputs.esquive_audit }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Recuperer le code
+        uses: actions/checkout@v7
+
+      - name: Installer PHP
+        uses: shivammathur/setup-php@2.37.2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, pdo_sqlite, sqlite3, gd, zip, bcmath, redis
+          coverage: none
+
+      - name: Installer les dependances Composer
+        run: composer install --no-interaction --prefer-dist --optimize-autoloader
+
+      - name: Auditer Composer (echec si faille critique)
+        run: |
+          set -uo pipefail
+          composer audit --no-interaction --format=json > composer-audit.json || true
+          CRIT=$(jq '[.advisories[]?[]? | select((.severity // "") | ascii_downcase == "critical")] | length' composer-audit.json 2>/dev/null || echo 0)
+          HIGH=$(jq '[.advisories[]?[]? | select((.severity // "") | ascii_downcase == "high")] | length' composer-audit.json 2>/dev/null || echo 0)
+          CRIT=${CRIT:-0}; HIGH=${HIGH:-0}
+          echo "Composer — critiques: $CRIT | elevees: $HIGH"
+          composer audit --no-interaction || true
+          if [ "$CRIT" -gt 0 ]; then
+            echo "::error::$CRIT faille(s) critique(s) Composer — deploiement bloque (cocher esquive_audit pour outrepasser)."
+            exit 1
+          fi
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Installer les dependances npm
+        run: npm ci
+
+      - name: Auditer npm (echec si faille critique, production)
+        run: npm audit --omit=dev --audit-level=critical
+
+  # Le tag n'est pose qu'une fois build, tests ET audit verts, sur le commit teste.
+  # always() + verification explicite : le tag passe si l'audit a reussi OU a ete
+  # esquive (skipped), mais jamais si l'audit a echoue ou si un test a casse.
   tag:
-    needs: [test, test-mysql]
+    needs: [test, test-mysql, audit]
+    if: ${{ always() && needs.test.result == 'success' && needs.test-mysql.result == 'success' && (needs.audit.result == 'success' || needs.audit.result == 'skipped') }}
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.tag_version.outputs.new_tag }}

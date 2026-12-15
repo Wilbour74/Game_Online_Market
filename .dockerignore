@@ -17,6 +17,7 @@ storage/app/private/*
 storage/app/public/*
 bootstrap/cache/*.php
 tests
+e2e
 docs
 deploy
 docker-compose.yml

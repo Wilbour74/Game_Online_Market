@@ -21,8 +21,15 @@ const reservation = computed(() =>
 );
 // Panier encore inconnu : ne pas l'annoncer vide avant la réponse du serveur.
 const isLoading = computed(() => cart.loading && cart.items.length === 0);
+const isUnknown = computed(() => cart.loadFailed && cart.items.length === 0);
 const closeButton = ref(null);
 let previousFocus = null;
+
+const retry = () => {
+    // Le bouton « Réessayer » disparaît pendant le chargement : garder le focus dans le tiroir.
+    closeButton.value?.focus();
+    cart.load();
+};
 
 watch(
     () => props.open,
@@ -64,6 +71,7 @@ onBeforeUnmount(() => {
                     <h2 id="cart-title" class="text-xl font-bold">Mon panier</h2>
                     <p class="mt-1 text-sm text-slate-400">
                         <template v-if="isLoading">Chargement…</template>
+                        <template v-else-if="isUnknown">Contenu indisponible</template>
                         <template v-else>{{ cart.count }} {{ cart.count === 1 ? 'clé' : 'clés' }}</template>
                     </p>
                 </div>
@@ -128,6 +136,17 @@ onBeforeUnmount(() => {
 
             <div v-else-if="isLoading" class="flex flex-1 items-center justify-center px-6 text-center">
                 <p role="status" class="text-sm text-slate-400">Chargement du panier…</p>
+            </div>
+
+            <div v-else-if="isUnknown" class="flex flex-1 flex-col items-center justify-center px-6 text-center">
+                <p class="text-lg font-semibold">Impossible d’afficher ton panier</p>
+                <button
+                    type="button"
+                    class="mt-5 rounded-lg bg-lime-400 px-5 py-3 font-semibold text-[#151710] hover:bg-lime-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime-400"
+                    @click="retry"
+                >
+                    Réessayer
+                </button>
             </div>
 
             <div v-else class="flex flex-1 flex-col items-center justify-center px-6 text-center">

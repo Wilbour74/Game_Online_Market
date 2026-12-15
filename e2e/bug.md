@@ -46,3 +46,10 @@ Corrigés le 15/12/2026.
 - **Constaté** : « 0 clés » et « Ton panier est vide » s'affichent tant que `/cart/state` n'a pas répondu.
 - **Attendu** : un état de chargement, puis le contenu du panier.
 - **Fichier** : `resources/js/Components/Catalog/CartDrawer.vue` (l'état `cart.loading` existait mais n'était pas utilisé ici)
+
+### Le tiroir annonce un panier vide quand son chargement échoue (mineur)
+
+- **Reproduction** : avec un jeu au panier, couper le réseau pour `/cart/state`, recharger une page et ouvrir le tiroir « Mon panier ».
+- **Constaté** : « 0 clés » et « Ton panier est vide » s'affichent sous le message d'erreur.
+- **Attendu** : un contenu annoncé comme indisponible, avec un bouton « Réessayer ».
+- **Fichiers** : `resources/js/stores/cart.js`, `resources/js/Components/Catalog/CartDrawer.vue`

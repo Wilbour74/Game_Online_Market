@@ -19,6 +19,8 @@ const page = usePage();
 const reservation = computed(() =>
     page.props.reservation_minutes ? `pendant ${page.props.reservation_minutes} minutes` : 'pendant la durée de réservation',
 );
+// Panier encore inconnu : ne pas l'annoncer vide avant la réponse du serveur.
+const isLoading = computed(() => cart.loading && cart.items.length === 0);
 const closeButton = ref(null);
 let previousFocus = null;
 
@@ -61,7 +63,8 @@ onBeforeUnmount(() => {
                 <div>
                     <h2 id="cart-title" class="text-xl font-bold">Mon panier</h2>
                     <p class="mt-1 text-sm text-slate-400">
-                        {{ cart.count }} {{ cart.count === 1 ? 'clé' : 'clés' }}
+                        <template v-if="isLoading">Chargement…</template>
+                        <template v-else>{{ cart.count }} {{ cart.count === 1 ? 'clé' : 'clés' }}</template>
                     </p>
                 </div>
                 <button
@@ -121,6 +124,10 @@ onBeforeUnmount(() => {
                         </button>
                     </li>
                 </ul>
+            </div>
+
+            <div v-else-if="isLoading" class="flex flex-1 items-center justify-center px-6 text-center">
+                <p role="status" class="text-sm text-slate-400">Chargement du panier…</p>
             </div>
 
             <div v-else class="flex flex-1 flex-col items-center justify-center px-6 text-center">

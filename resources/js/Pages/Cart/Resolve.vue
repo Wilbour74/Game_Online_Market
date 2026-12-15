@@ -44,7 +44,7 @@ const choose = (choice) => {
                 >
                     <span class="block font-bold">Vider le panier hors connexion</span>
                     <span class="mt-2 block text-sm text-slate-300">
-                        Supprimer ses {{ guestCount }} {{ guestCount === 1 ? 'offre' : 'offres' }} et garder le panier de ton compte.
+                        Supprimer {{ guestCount === 1 ? 'son offre' : `ses ${guestCount} offres` }} et garder le panier de ton compte.
                     </span>
                 </button>
 
@@ -57,7 +57,7 @@ const choose = (choice) => {
                     <span class="block font-bold text-lime-300">Transférer le panier hors connexion</span>
                     <span class="mt-2 block text-sm text-slate-300">
                         Ajouter ses offres au panier du compte
-                        <template v-if="accountCount > 0"> ({{ accountCount }} déjà présentes)</template>.
+                        <template v-if="accountCount > 0"> ({{ accountCount }} {{ accountCount === 1 ? 'déjà présente' : 'déjà présentes' }})</template>.
                     </span>
                 </button>
             </div>

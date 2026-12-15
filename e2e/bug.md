@@ -4,19 +4,7 @@ Liste seulement : rien n'est corrigé pendant la planification.
 
 ## À corriger
 
-### « Supprimer ses 1 offre » (texte, mineur)
-
-- **Reproduction** : en visiteur, ajouter un seul jeu au panier, puis se connecter.
-- **Constaté** : sur « Que faire de ton panier hors connexion ? », le bouton indique « Supprimer ses 1 offre et garder le panier de ton compte. »
-- **Attendu** : une phrase correcte au singulier, par exemple « Supprimer son offre ».
-- **Fichier** : `resources/js/Pages/Cart/Resolve.vue`
-
-### Le tiroir annonce un panier vide pendant son chargement (mineur)
-
-- **Reproduction** : avec un jeu au panier, recharger une page et ouvrir aussitôt le tiroir « Mon panier » (visible surtout sur une connexion lente).
-- **Constaté** : « 0 clés » et « Ton panier est vide » s'affichent tant que `/cart/state` n'a pas répondu.
-- **Attendu** : un état de chargement, puis le contenu du panier.
-- **Fichier** : `resources/js/Components/Catalog/CartDrawer.vue` (l'état `cart.loading` existe mais n'est pas utilisé ici)
+Rien pour le moment.
 
 L'exploration n'a révélé aucun autre bug sur les parties ouvertes : visiteur, acheteur, vendeur et administration. Ce qui n'a pas pu être exploré est dans `specs/a-planifier.md`.
 
@@ -29,7 +17,7 @@ L'exploration n'a révélé aucun autre bug sur les parties ouvertes : visiteur,
 
 ## Déjà corrigés
 
-Corrigés le 15/12/2026, avant la consigne de seulement noter les bugs.
+Corrigés le 15/12/2026.
 
 ### Le tiroir « Mon panier » se rouvre tout seul
 
@@ -44,3 +32,24 @@ Corrigés le 15/12/2026, avant la consigne de seulement noter les bugs.
 - **Constaté** : la page « Confirmer le panier » reste affichée avec les anciens jeux et l'ancien total.
 - **Attendu** : le récapitulatif se met à jour, ou retour au catalogue si le panier est vide.
 - **Fichier** : `resources/js/Pages/Cart/Checkout.vue`
+
+### « Supprimer ses 1 offre » (texte, mineur)
+
+- **Reproduction** : en visiteur, ajouter un seul jeu au panier, puis se connecter.
+- **Constaté** : sur « Que faire de ton panier hors connexion ? », le bouton indique « Supprimer ses 1 offre et garder le panier de ton compte. »
+- **Attendu** : une phrase correcte au singulier, par exemple « Supprimer son offre ».
+- **Fichier** : `resources/js/Pages/Cart/Resolve.vue`
+
+### Le tiroir annonce un panier vide pendant son chargement (mineur)
+
+- **Reproduction** : avec un jeu au panier, recharger une page et ouvrir aussitôt le tiroir « Mon panier » (visible surtout sur une connexion lente).
+- **Constaté** : « 0 clés » et « Ton panier est vide » s'affichent tant que `/cart/state` n'a pas répondu.
+- **Attendu** : un état de chargement, puis le contenu du panier.
+- **Fichier** : `resources/js/Components/Catalog/CartDrawer.vue` (l'état `cart.loading` existait mais n'était pas utilisé ici)
+
+### Le tiroir annonce un panier vide quand son chargement échoue (mineur)
+
+- **Reproduction** : avec un jeu au panier, couper le réseau pour `/cart/state`, recharger une page et ouvrir le tiroir « Mon panier ».
+- **Constaté** : « 0 clés » et « Ton panier est vide » s'affichent sous le message d'erreur.
+- **Attendu** : un contenu annoncé comme indisponible, avec un bouton « Réessayer ».
+- **Fichiers** : `resources/js/stores/cart.js`, `resources/js/Components/Catalog/CartDrawer.vue`

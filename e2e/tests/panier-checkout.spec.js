@@ -23,7 +23,7 @@ test.describe('Panier', () => {
         await expect(page).toHaveURL(/\/cart\/checkout$/);
         await expect(page).toHaveTitle('Choisir quoi faire du panier invité - ggdeals');
         await expect(page.getByRole('heading', { level: 1, name: 'Que faire de ton panier hors connexion ?' })).toBeVisible();
-        await expect(main.getByRole('button', { name: /^Vider le panier hors connexion/ })).toContainText('garder le panier de ton compte');
+        await expect(main.getByRole('button', { name: /^Vider le panier hors connexion/ })).toContainText('Supprimer son offre et garder le panier de ton compte.');
         await expect(main.getByRole('button', { name: /^Transférer le panier hors connexion/ })).toBeVisible();
         await expect(main.getByRole('link', { name: 'Annuler et revenir aux jeux' })).toBeVisible();
 

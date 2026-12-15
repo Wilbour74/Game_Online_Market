@@ -51,6 +51,8 @@ export const useCartStore = defineStore('cart', {
         total: 0,
         authenticated: false,
         loading: false,
+        // Dernier chargement en échec : le contenu du panier est inconnu, pas vide.
+        loadFailed: false,
         error: null,
         isOpen: false,
     }),
@@ -70,6 +72,7 @@ export const useCartStore = defineStore('cart', {
             this.serviceFee = cart.service_fee;
             this.total = cart.total;
             this.authenticated = cart.authenticated;
+            this.loadFailed = false;
         },
 
         async load() {
@@ -84,6 +87,7 @@ export const useCartStore = defineStore('cart', {
                 return true;
             } catch (error) {
                 this.error = errorMessage(error);
+                this.loadFailed = true;
 
                 return false;
             } finally {

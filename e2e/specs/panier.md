@@ -45,7 +45,7 @@ Données manquantes : le seeder n'a ni offre indisponible, ni clé en promotion.
   2. Se connecter avec acheteur@e2e.test / password (champs « Adresse e-mail » et « Mot de passe » (exact), bouton « Se connecter »).
     - expect: URL /cart/checkout, titre de l'onglet « Choisir quoi faire du panier invité - ggdeals »
     - expect: Titre principal (h1) « Que faire de ton panier hors connexion ? »
-    - expect: Boutons « Vider le panier hors connexion » (« Supprimer ses 1 offre et garder le panier de ton compte. ») et « Transférer le panier hors connexion » ; lien « Annuler et revenir aux jeux »
+    - expect: Boutons « Vider le panier hors connexion » (« Supprimer son offre et garder le panier de ton compte. ») et « Transférer le panier hors connexion » ; lien « Annuler et revenir aux jeux »
   3. Cliquer sur « Transférer le panier hors connexion ».
     - expect: Titre principal (h1) « Confirmer le panier » (onglet « Récapitulatif de commande - ggdeals ») avec Hadès E2E, « Launcher : Steam · Vendu par GGDeals », 20,00 €
     - expect: Sous-total 20,00 €, Économie sur le prix officiel −20,00 €, Frais de service 1,00 €, Total à payer 21,00 €

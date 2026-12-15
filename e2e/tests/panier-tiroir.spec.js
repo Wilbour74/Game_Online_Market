@@ -34,6 +34,35 @@ test.describe('Panier', () => {
         await expect(tiroir.getByRole('link', { name: 'Se connecter pour continuer' })).toHaveAttribute('href', /\/cart\/checkout$/);
         await expect(tiroir.getByRole('link', { name: 'Créer un compte' })).toBeVisible();
 
+        // Au rechargement, le tiroir n'annonce pas un panier vide avant la réponse du serveur.
+        let repondre;
+        const reponse = new Promise((resolve) => { repondre = resolve; });
+        await page.route('**/cart/state', async (route) => {
+            await reponse;
+            await route.continue();
+        });
+        await page.reload();
+        await page.getByRole('button', { name: /Panier/ }).click();
+        await expect(tiroir.getByText('Chargement du panier…')).toBeVisible();
+        await expect(tiroir.getByText('0 clés')).toHaveCount(0);
+        await expect(tiroir.getByText('Ton panier est vide')).toHaveCount(0);
+        repondre();
+        await expect(tiroir.getByText('1 clé', { exact: true })).toBeVisible();
+        await expect(tiroir.getByText('Chargement du panier…')).toHaveCount(0);
+        await page.unroute('**/cart/state');
+
+        // Si le chargement échoue, le contenu est inconnu : pas de panier vide, et un nouvel essai possible.
+        await page.route('**/cart/state', (route) => route.abort());
+        await page.reload();
+        await page.getByRole('button', { name: /Panier/ }).click();
+        await expect(tiroir.getByRole('alert')).toBeVisible();
+        await expect(tiroir.getByText('0 clés')).toHaveCount(0);
+        await expect(tiroir.getByText('Ton panier est vide')).toHaveCount(0);
+        await page.unroute('**/cart/state');
+        await tiroir.getByRole('button', { name: 'Réessayer' }).click();
+        await expect(tiroir.getByText('1 clé', { exact: true })).toBeVisible();
+        await expect(tiroir.getByRole('alert')).toHaveCount(0);
+
         // 3. Ajouter Hadès E2E : le panier est conservé côté serveur.
         await page.goto('/games/2');
         await page.getByRole('button', { name: 'Ajouter', exact: true }).click();

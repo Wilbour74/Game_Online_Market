@@ -1,0 +1,77 @@
+name: Tests de bout en bout
+
+# Joue les parcours Playwright (e2e/) dans un vrai navigateur sur chaque pull
+# request. Playwright demarre lui-meme l'application et sa base SQLite jetable.
+# ci.yml appelle aussi ce workflow : un echec y bloque le tag et le deploiement.
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# Un nouveau push sur la PR remplace le run precedent. Une release a son propre
+# groupe : elle n'annule ni n'attend jamais les tests d'une autre.
+concurrency:
+  group: e2e-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: Playwright
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Recuperer le code
+        uses: actions/checkout@v7
+
+      - name: Installer PHP
+        uses: shivammathur/setup-php@2.37.2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, pdo_sqlite, sqlite3, gd, zip, bcmath, redis
+          coverage: none
+
+      - name: Installer les dependances Composer
+        run: composer install --no-interaction --prefer-dist --optimize-autoloader
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            e2e/package-lock.json
+
+      - name: Installer les dependances npm et builder les assets
+        run: |
+          npm ci
+          npm run build
+
+      - name: Preparer l'environnement de test
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      - name: Installer Playwright et Chromium
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Lancer les tests de bout en bout
+        working-directory: e2e
+        run: npm test
+
+      - name: Uploader le rapport et les traces (en cas d'echec)
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+          if-no-files-found: ignore
+          retention-days: 7

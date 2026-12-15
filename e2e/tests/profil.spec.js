@@ -6,6 +6,15 @@ import { MOT_DE_PASSE, inscrire } from './comptes.js';
 // Chaque test crée son propre compte : l'acheteur du seeder n'est jamais utilisé.
 
 test.describe('Profil', () => {
+    test('Le logo renvoie à l’accueil depuis le profil', async ({ page }) => {
+        await inscrire(page, 'logo');
+        await expect(page).toHaveTitle('Mon profil - ggdeals');
+
+        await page.getByRole('banner').getByRole('link', { name: 'ggdeals', exact: true }).click();
+        await expect(page).toHaveURL('/');
+        await expect(page).toHaveTitle('Clés de jeux garanties - ggdeals');
+    });
+
     test('Modifier ses informations puis son mot de passe', async ({ page }) => {
         // 1. Créer un compte via /register ; on arrive sur /profile.
         const email = await inscrire(page, 'profil');

@@ -142,7 +142,7 @@ onMounted(() => {
                 class="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8"
             >
                 <Link
-                    :href="route('profile.edit')"
+                    :href="route('home')"
                     class="gg-focus -m-1 flex min-h-11 items-center rounded-md p-1"
                 >
                     <GgLogo />

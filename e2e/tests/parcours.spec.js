@@ -6,7 +6,7 @@ test('un visiteur cherche un jeu et l’ajoute au panier', async ({ page }) => {
     await page.goto('/games');
     await expect(page.getByRole('heading', { name: 'Hadès E2E' })).toBeVisible();
 
-    await page.getByLabel('Rechercher un jeu').fill('Portal');
+    await page.getByRole('region', { name: 'Filtres' }).getByLabel('Rechercher un jeu').fill('Portal');
     await expect(page.getByRole('heading', { name: 'Hadès E2E' })).toBeHidden();
 
     await page.getByRole('link', { name: 'Portal E2E' }).click();

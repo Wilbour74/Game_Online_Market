@@ -5,8 +5,9 @@ import SiteFooter from '@/Components/Catalog/SiteFooter.vue';
 import Checkbox from '@/Components/Checkbox.vue';
 import OrderTotals from '@/Components/Catalog/OrderTotals.vue';
 import InputError from '@/Components/InputError.vue';
+import { useCartStore } from '@/stores/cart';
 import { formatCurrency } from '@/utils/format';
-import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import { computed } from 'vue';
 
 const props = defineProps({
@@ -24,6 +25,27 @@ const page = usePage();
 const reservation = computed(() =>
     page.props.reservation_minutes ? `pendant ${page.props.reservation_minutes} minutes` : 'pendant la durée de réservation',
 );
+
+// Le tiroir modifie le panier sans visite Inertia : on recharge le récapitulatif.
+// Panier vidé, le serveur renvoie au catalogue : le tiroir se ferme avant.
+const cartStore = useCartStore();
+cartStore.$onAction(({ name, after }) => {
+    if (name !== 'removeOffer' && name !== 'clear') {
+        return;
+    }
+
+    after(() => {
+        if (cartStore.error) {
+            return;
+        }
+
+        if (cartStore.count === 0) {
+            cartStore.isOpen = false;
+        }
+
+        router.reload();
+    });
+});
 
 const form = useForm({
     accepted: false,

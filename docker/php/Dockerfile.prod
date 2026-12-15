@@ -43,6 +43,8 @@ RUN { \
         echo 'upload_max_filesize=20M'; \
         echo 'post_max_size=24M'; \
         echo 'memory_limit=256M'; \
+        # Ne pas divulguer la version de PHP via l'en-tete X-Powered-By.
+        echo 'expose_php=Off'; \
     } > /usr/local/etc/php/conf.d/prod.ini
 
 # PHP-FPM vide l'environnement des workers par défaut (clear_env = yes) :

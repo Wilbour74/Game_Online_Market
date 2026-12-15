@@ -173,6 +173,7 @@ onBeforeUnmount(() => {
                     v-if="!cart.authenticated"
                     :href="route('register')"
                     class="block text-center text-sm font-medium text-lime-300 underline underline-offset-4 hover:text-lime-200"
+                    @click="emit('close')"
                 >
                     Créer un compte
                 </Link>

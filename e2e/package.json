@@ -1,0 +1,15 @@
+{
+    "name": "game-online-market-e2e",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "install:browsers": "playwright install chromium",
+        "test": "playwright test",
+        "test:ui": "playwright test --ui",
+        "report": "playwright show-report"
+    },
+    "devDependencies": {
+        "@playwright/mcp": "0.0.87",
+        "@playwright/test": "1.66.0"
+    }
+}

@@ -138,6 +138,23 @@ docker compose exec app php artisan migrate
 docker compose down
 ```
 
+## Tests de bout en bout (Playwright)
+
+Les tests pilotent un vrai navigateur. Ils se lancent **sur ta machine, pas dans le conteneur** : le dossier `e2e/` a son propre `node_modules`. Il faut Node.js, PHP 8.4 ou plus avec `pdo_sqlite`, `vendor` et les assets compilés (`docker compose exec app npm run build`).
+
+```bash
+cd e2e
+npm ci
+npm run install:browsers   # une seule fois
+npm test                   # ou npm run test:ui
+```
+
+Playwright démarre l'application sur le port 8100 avec sa propre base `database/e2e.sqlite`, recréée à chaque lancement par `E2eSeeder` : ta base de développement n'est pas touchée.
+
+**MCP Playwright** : `.mcp.json` le déclare pour Claude Code. Après `npm ci` et `npm run install:browsers` dans `e2e/`, relance Claude Code à la racine du projet et accepte le serveur `playwright`. Claude peut alors ouvrir l'application et y naviguer.
+
+**Agents Playwright** : `.claude/agents/` contient `playwright-test-planner` (explore l'application et écrit un plan dans `e2e/specs/`), `playwright-test-generator` (transforme le plan en tests) et `playwright-test-healer` (répare les tests en échec). Ils passent par le serveur MCP `playwright-test`, à accepter lui aussi. Exemple : « utilise playwright-test-planner pour planifier les tests du panier ».
+
 ## Importer les jeux les plus populaires
 
 Ajoute ta clé API RAWG dans `RAWG_API_KEY` du fichier `.env`, puis lance depuis la racine du projet :

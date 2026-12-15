@@ -151,7 +151,7 @@ npm test                   # ou npm run test:ui
 
 Playwright démarre l'application sur le port 8100 avec sa propre base `database/e2e.sqlite`, recréée à chaque lancement par `E2eSeeder` : ta base de développement n'est pas touchée.
 
-**Dans la CI** : `.github/workflows/e2e.yml` lance toute la suite sur chaque pull request. Si un test échoue, le rapport HTML et les traces sont dans l'artefact `playwright-report` du run (conservé 7 jours). Décompresse-le, puis ouvre `playwright-report/index.html`.
+**Dans la CI** : `.github/workflows/e2e.yml` lance toute la suite sur chaque pull request, et `ci.yml` la relance avant une release : un échec bloque le tag et le déploiement. Si un test échoue, le rapport HTML et les traces sont dans l'artefact `playwright-report` du run (conservé 7 jours). Décompresse-le, puis ouvre `playwright-report/index.html`.
 
 **MCP Playwright** : `.mcp.json` le déclare pour Claude Code. Après `npm ci` et `npm run install:browsers` dans `e2e/`, relance Claude Code à la racine du projet et accepte le serveur `playwright`. Claude peut alors ouvrir l'application et y naviguer.
 

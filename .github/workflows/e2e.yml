@@ -2,16 +2,19 @@ name: Tests de bout en bout
 
 # Joue les parcours Playwright (e2e/) dans un vrai navigateur sur chaque pull
 # request. Playwright demarre lui-meme l'application et sa base SQLite jetable.
+# ci.yml appelle aussi ce workflow : un echec y bloque le tag et le deploiement.
 
 on:
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
 
-# Un nouveau push sur la PR remplace le run precedent.
+# Un nouveau push sur la PR remplace le run precedent. Une release a son propre
+# groupe : elle n'annule ni n'attend jamais les tests d'une autre.
 concurrency:
-  group: e2e-${{ github.ref }}
+  group: e2e-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:

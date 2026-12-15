@@ -153,6 +153,8 @@ Playwright démarre l'application sur le port 8100 avec sa propre base `database
 
 **MCP Playwright** : `.mcp.json` le déclare pour Claude Code. Après `npm ci` et `npm run install:browsers` dans `e2e/`, relance Claude Code à la racine du projet et accepte le serveur `playwright`. Claude peut alors ouvrir l'application et y naviguer.
 
+**Agents Playwright** : `.claude/agents/` contient `playwright-test-planner` (explore l'application et écrit un plan dans `e2e/specs/`), `playwright-test-generator` (transforme le plan en tests) et `playwright-test-healer` (répare les tests en échec). Ils passent par le serveur MCP `playwright-test`, à accepter lui aussi. Exemple : « utilise playwright-test-planner pour planifier les tests du panier ».
+
 ## Importer les jeux les plus populaires
 
 Ajoute ta clé API RAWG dans `RAWG_API_KEY` du fichier `.env`, puis lance depuis la racine du projet :

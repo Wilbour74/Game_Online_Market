@@ -104,7 +104,7 @@ Attention : `DB_PASSWORD` et `DB_ROOT_PASSWORD` ne sont lus par MySQL qu'à la c
 
 **Actions > Release et deploiement Swarm > Run workflow**, avec une version (ex. `1.0.0`). Le pipeline :
 
-1. construit et teste (SQLite puis MySQL) sur le commit choisi, puis seulement si tout est vert crée le tag git ;
+1. construit et teste (SQLite, MySQL et parcours Playwright) sur le commit choisi, puis seulement si tout est vert crée le tag git ;
 2. publie `game_online_market:<version>` et `game_online_market-nginx:<version>` (et `latest`) sur GHCR ;
 3. si les secrets `SWARM_SSH_*` existent, copie `docker-stack.yml` sur le serveur et lance `docker stack deploy --with-registry-auth` ;
 4. attend une tâche `db` saine (MySQL met 30 à 60 s à s'initialiser au premier déploiement) et une tâche `app` saine, lance `php artisan migrate --force`, puis attend la fin de la mise à jour ;

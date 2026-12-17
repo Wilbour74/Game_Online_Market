@@ -272,6 +272,30 @@ class GameAssistantTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_a_confirmation_question_is_not_shown_above_the_recommended_games(): void
+    {
+        $adventure = GameType::query()->create(['name' => 'Adventure', 'slug' => 'adventure']);
+        Games::factory()->create(['name' => 'Stray'])->types()->attach($adventure);
+        Games::factory()->create(['name' => 'Rocket League']);
+
+        Http::fake([
+            'http://host.docker.internal:11434/api/chat' => Http::response(['message' => ['content' => json_encode([
+                'reply' => "Tu veux un jeu d'aventure futuriste ?",
+                'games' => ['Stray'],
+            ])]]),
+        ]);
+
+        $this->postJson(route('games.chat'), ['messages' => [['role' => 'user', 'content' => 'Un jeu avec un chat ?']]])
+            ->assertOk()
+            ->assertExactJson([
+                'answer' => "Voici des jeux du catalogue qui correspondent à ta demande :\n- Stray : Adventure",
+                'recommendations' => ['Stray'],
+            ]);
+
+        [$chat] = Http::recorded()[0];
+        $this->assertStringContainsString('ne demande jamais de confirmation', $chat['messages'][0]['content']);
+    }
+
     public function test_structured_names_are_matched_to_the_catalog_without_an_enum_constraint(): void
     {
         $horror = GameType::query()->create(['name' => 'Horror', 'slug' => 'horror']);

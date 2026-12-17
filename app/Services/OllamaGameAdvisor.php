@@ -114,7 +114,8 @@ class OllamaGameAdvisor
         }
 
         // API compatible OpenAI (NVIDIA NIM) : la sortie JSON imposée passe par
-        // nvext.guided_json, l'équivalent du « format » d'Ollama. Réflexion
+        // response_format (json_schema), l'équivalent du « format » d'Ollama.
+        // NVIDIA refuse nvext.guided_json pour Nemotron (erreur 400). Réflexion
         // désactivée (Nemotron) : elle consommerait le plafond de tokens et la
         // réponse arriverait vide.
         return $request->withToken((string) config('services.ollama.key'))
@@ -126,7 +127,10 @@ class OllamaGameAdvisor
                 'max_tokens' => $maxTokens ?? self::MAX_TOKENS,
                 'temperature' => 0.2,
                 'chat_template_kwargs' => ['enable_thinking' => false],
-                'nvext' => $format === null ? null : ['guided_json' => $format],
+                'response_format' => $format === null ? null : [
+                    'type' => 'json_schema',
+                    'json_schema' => ['name' => 'answer', 'schema' => $format],
+                ],
             ], fn (mixed $value): bool => $value !== null));
     }
 

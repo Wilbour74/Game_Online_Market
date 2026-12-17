@@ -78,7 +78,9 @@ class GameAssistantTest extends TestCase
             && $request['model'] === 'nvidia/nemotron-3.5-lightning-30b-a3b'
             && is_int($request['max_tokens'])
             && $request['chat_template_kwargs'] === ['enable_thinking' => false]
-            && is_array($request['nvext']['guided_json'])
+            && $request['response_format']['type'] === 'json_schema'
+            && is_array($request['response_format']['json_schema']['schema'])
+            && ! isset($request['nvext'])
             && ! isset($request['format'], $request['options'])
             && $request['messages'][1]['content'] === 'Je cherche un jeu calme.');
     }

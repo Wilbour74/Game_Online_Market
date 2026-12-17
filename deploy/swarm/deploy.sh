@@ -23,6 +23,8 @@ else
 fi
 export VERSION APP_URL APP_DOMAIN OLLAMA_MODEL
 export UMAMI_WEBSITE_ID="${UMAMI_WEBSITE_ID:-}" UMAMI_SCRIPT_URL="${UMAMI_SCRIPT_URL:-https://cloud.umami.is/script.js}" UMAMI_DOMAINS="${UMAMI_DOMAINS:-}"
+# Vides : docker-stack.yml applique ses valeurs par defaut (aucun e-mail ne part).
+export MAIL_HOST="${MAIL_HOST:-}" MAIL_PORT="${MAIL_PORT:-}" MAIL_USERNAME="${MAIL_USERNAME:-}" MAIL_FROM_ADDRESS="${MAIL_FROM_ADDRESS:-}"
 
 # Images telechargees AVANT la mise a jour : un probleme d'acces a GHCR
 # s'arrete ici avec un message clair, sans toucher aux services en place.

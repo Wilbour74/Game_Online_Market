@@ -46,6 +46,43 @@ class GameAssistantTest extends TestCase
             && $request['messages'][1]['content'] === 'Je cherche un jeu calme.');
     }
 
+    public function test_it_calls_an_openai_compatible_api_such_as_nvidia_nim(): void
+    {
+        config([
+            'services.ollama.api' => 'openai',
+            'services.ollama.url' => 'https://integrate.api.nvidia.com/v1/',
+            'services.ollama.model' => 'nvidia/nemotron-3.5-lightning-30b-a3b',
+            'services.ollama.key' => 'nvapi-test',
+        ]);
+        Games::factory()->create(['name' => 'Stardew Valley']);
+
+        Http::fake([
+            'https://integrate.api.nvidia.com/v1/chat/completions' => Http::response([
+                'choices' => [['message' => ['role' => 'assistant', 'content' => 'Essaie Stardew Valley, un jeu calme.']]],
+            ]),
+        ]);
+
+        $this->postJson(route('games.chat'), [
+            'messages' => [
+                ['role' => 'user', 'content' => 'Je cherche un jeu calme.'],
+            ],
+        ])
+            ->assertOk()
+            ->assertExactJson([
+                'answer' => 'Essaie Stardew Valley, un jeu calme.',
+                'recommendations' => ['Stardew Valley'],
+            ]);
+
+        Http::assertSent(fn (Request $request): bool => $request->url() === 'https://integrate.api.nvidia.com/v1/chat/completions'
+            && $request->hasHeader('Authorization', 'Bearer nvapi-test')
+            && $request['model'] === 'nvidia/nemotron-3.5-lightning-30b-a3b'
+            && is_int($request['max_tokens'])
+            && $request['chat_template_kwargs'] === ['enable_thinking' => false]
+            && is_array($request['nvext']['guided_json'])
+            && ! isset($request['format'], $request['options'])
+            && $request['messages'][1]['content'] === 'Je cherche un jeu calme.');
+    }
+
     public function test_a_large_catalog_is_narrowed_to_the_games_matching_the_request(): void
     {
         $horror = GameType::query()->create(['name' => 'Horror', 'slug' => 'horror']);

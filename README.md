@@ -40,24 +40,29 @@ L'application est disponible sur [http://localhost:8000](http://localhost:8000).
 
 Pour phpMyAdmin, utilise les identifiants définis dans `.env` (`DB_USERNAME` et `DB_PASSWORD`).
 
-## Conseiller jeux (Ollama)
+## Conseiller jeux (Ollama / NVIDIA NIM)
 
 Le conseiller flottant s'affiche sur `/games`. Il recommande uniquement des jeux présents dans le catalogue, et refuse les demandes hors sujet.
 
-**En local, avec Docker (recommandé)** : Ollama tourne dans le service `ollama`.
-1. Dans `.env` : `OLLAMA_URL=http://ollama:11434`, `OLLAMA_MODEL=llama3.2:3b`, `OLLAMA_TIMEOUT=120`.
+**En local, avec Ollama dans Docker** : le service `ollama` est dans le profil `ollama`, il n'est pas lancé par `docker compose up -d`.
+1. Dans `.env` : `OLLAMA_API=ollama`, `OLLAMA_URL=http://ollama:11434`, `OLLAMA_MODEL=llama3.2:3b`, `OLLAMA_TIMEOUT=120`.
 2. Démarre Ollama et télécharge le modèle, une seule fois : il est gardé dans le volume `ollamadata`.
    ```bash
-   docker compose up -d ollama ollama-pull
+   docker compose --profile ollama up -d ollama ollama-pull
    docker compose logs -f ollama-pull   # attendre « success »
    docker compose exec app php artisan config:clear
    ```
 
 **Ollama installé sur ta machine** : `OLLAMA_URL=http://host.docker.internal:11434`. Sous Windows, définis `OLLAMA_HOST=0.0.0.0:11434` et redémarre Ollama. Si Laravel tourne hors de Docker, utilise `http://127.0.0.1:11434`.
 
-**En production (Swarm)** : le service `ollama` de `docker-stack.yml` est interne, sans port publié. Le modèle est téléchargé par le déploiement. Comme le VPS a 4 Go de RAM, le modèle par défaut est `llama3.2:1b`. Pour en changer, crée la variable GitHub `OLLAMA_MODEL` (environnement `production`), puis fais une release.
+**NVIDIA NIM (API compatible OpenAI)** : `OLLAMA_API=openai`, `OLLAMA_URL=https://integrate.api.nvidia.com/v1`, `OLLAMA_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b` et `NVIDIA_API_KEY=nvapi-...` (clé créée sur build.nvidia.com, à ne jamais commit). Rien à lancer en local : c'est la configuration par défaut de `docker compose up -d`.
 
-Sans Ollama, le catalogue reste utilisable et le conseiller affiche un message d'indisponibilité. Une réponse prend environ 20 à 40 s sur CPU : nginx attend jusqu'à 150 s (`fastcgi_read_timeout`).
+**En production (Swarm)** : plus de service `ollama`, le conseiller appelle NVIDIA NIM (`OLLAMA_API: openai` dans `docker-stack.yml`).
+1. Ajoute le secret GitHub `NVIDIA_API_KEY` (environnement `production`), puis lance le workflow « Synchroniser les secrets Swarm ».
+2. Facultatif : la variable GitHub `OLLAMA_MODEL` change le modèle (défaut `nvidia/nemotron-3.5-lightning-30b-a3b`).
+3. Fais une release.
+
+Sans modèle joignable (ou sans clé), le catalogue reste utilisable et le conseiller affiche un message d'indisponibilité. Avec Ollama sur CPU, une réponse prend environ 20 à 40 s : nginx attend jusqu'à 150 s (`fastcgi_read_timeout`).
 
 ## Analytics (Umami)
 

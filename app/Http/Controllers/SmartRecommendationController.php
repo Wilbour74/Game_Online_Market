@@ -96,7 +96,7 @@ class SmartRecommendationController extends Controller
             ], 503);
         }
 
-        $answer = $response->successful() ? $response->json('message.content') : null;
+        $answer = $response->successful() ? $this->advisor->content($response) : null;
 
         if (! is_string($answer) || trim($answer) === '') {
             Log::warning('Ollama returned no smart recommendation.', [

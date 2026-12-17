@@ -33,11 +33,13 @@ x-app-env: &app-env
   REDIS_CLIENT: phpredis
   REDIS_HOST: redis
   REDIS_PORT: "6379"
-  # Conseiller jeux (IA) : service ollama interne. Le VPS (4 Go) ne tient pas
-  # llama3.2:3b a cote de MySQL : 1b par defaut, a changer avec OLLAMA_MODEL.
-  OLLAMA_URL: http://ollama:11434
-  OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2:1b}
-  OLLAMA_TIMEOUT: "120"
+  # Conseiller jeux (IA) : NVIDIA NIM (API compatible OpenAI), plus de modele
+  # sur le VPS. Cle dans le secret nvidia_api_key ; modele a changer avec la
+  # variable GitHub OLLAMA_MODEL (identifiant du catalogue build.nvidia.com).
+  OLLAMA_API: openai
+  OLLAMA_URL: ${OLLAMA_URL:-https://integrate.api.nvidia.com/v1}
+  OLLAMA_MODEL: ${OLLAMA_MODEL:-nvidia/nemotron-3.5-lightning-30b-a3b}
+  OLLAMA_TIMEOUT: "60"
   # Analytics Umami (Umami Cloud) : sans identifiant, aucun script n'est injecte.
   UMAMI_WEBSITE_ID: ${UMAMI_WEBSITE_ID:-}
   UMAMI_SCRIPT_URL: ${UMAMI_SCRIPT_URL:-https://cloud.umami.is/script.js}
@@ -67,6 +69,8 @@ x-app-secrets: &app-secrets
     target: mail_password
   - source: sentry_laravel_dsn
     target: sentry_laravel_dsn
+  - source: nvidia_api_key
+    target: nvidia_api_key
 
 services:
   app:
@@ -255,30 +259,6 @@ services:
       restart_policy:
         condition: on-failure
 
-  # Ollama : interne au reseau overlay (aucun port publie). Le modele est
-  # telecharge par deploy.sh dans le volume ollama_data (une seule fois).
-  ollama:
-    image: ollama/ollama:0.40.22
-    environment:
-      OLLAMA_KEEP_ALIVE: 24h
-      OLLAMA_NUM_PARALLEL: "1"
-    volumes:
-      - ollama_data:/root/.ollama
-    networks:
-      - net
-    deploy:
-      replicas: 1
-      update_config:
-        order: stop-first
-        failure_action: rollback
-      rollback_config:
-        order: stop-first
-      restart_policy:
-        condition: on-failure
-      resources:
-        limits:
-          memory: 2G
-
 networks:
   net:
     driver: overlay
@@ -290,7 +270,6 @@ volumes:
   storage_app:
   caddy_data:
   caddy_config:
-  ollama_data:
 
 # Secrets Swarm immuables : le nom porte un suffixe de version (hash court de la
 # valeur) calcule par le workflow sync-secrets et lu dans ~/ggdeals/secrets.env.
@@ -319,3 +298,6 @@ secrets:
   sentry_laravel_dsn:
     external: true
     name: sentry_laravel_dsn_${SENTRY_LARAVEL_DSN_VERSION:?SENTRY_LARAVEL_DSN_VERSION manquante}
+  nvidia_api_key:
+    external: true
+    name: nvidia_api_key_${NVIDIA_API_KEY_VERSION:?NVIDIA_API_KEY_VERSION manquante (relancer le workflow Synchroniser les secrets)}

@@ -100,14 +100,48 @@ class OllamaGameAdvisor
      */
     public function chat(array $messages, ?array $format = null, ?int $maxTokens = null): Response
     {
-        return Http::timeout((int) config('services.ollama.timeout', 120))
-            ->post(rtrim((string) config('services.ollama.url'), '/').'/api/chat', array_filter([
+        $url = rtrim((string) config('services.ollama.url'), '/');
+        $request = Http::timeout((int) config('services.ollama.timeout', 120));
+
+        if (! $this->usesOpenAiApi()) {
+            return $request->post($url.'/api/chat', array_filter([
                 'model' => config('services.ollama.model'),
                 'stream' => false,
                 'messages' => $messages,
                 'format' => $format,
                 'options' => ['num_predict' => $maxTokens ?? self::MAX_TOKENS],
             ], fn (mixed $value): bool => $value !== null));
+        }
+
+        // API compatible OpenAI (NVIDIA NIM) : la sortie JSON imposée passe par
+        // nvext.guided_json, l'équivalent du « format » d'Ollama. Réflexion
+        // désactivée (Nemotron) : elle consommerait le plafond de tokens et la
+        // réponse arriverait vide.
+        return $request->withToken((string) config('services.ollama.key'))
+            ->acceptJson()
+            ->post($url.'/chat/completions', array_filter([
+                'model' => config('services.ollama.model'),
+                'stream' => false,
+                'messages' => $messages,
+                'max_tokens' => $maxTokens ?? self::MAX_TOKENS,
+                'temperature' => 0.2,
+                'chat_template_kwargs' => ['enable_thinking' => false],
+                'nvext' => $format === null ? null : ['guided_json' => $format],
+            ], fn (mixed $value): bool => $value !== null));
+    }
+
+    /**
+     * Texte de la réponse du modèle, quel que soit le format de l'API :
+     * « message.content » pour Ollama, « choices.0.message.content » pour OpenAI.
+     */
+    public function content(Response $response): mixed
+    {
+        return $response->json($this->usesOpenAiApi() ? 'choices.0.message.content' : 'message.content');
+    }
+
+    private function usesOpenAiApi(): bool
+    {
+        return config('services.ollama.api') === 'openai';
     }
 
     /**
@@ -180,7 +214,7 @@ class OllamaGameAdvisor
             return $review;
         }
 
-        $retried = $response->successful() ? $response->json('message.content') : null;
+        $retried = $response->successful() ? $this->content($response) : null;
 
         if (is_string($retried) && trim($retried) !== '') {
             $retriedReview = $this->review(trim($retried), $names, $listOnly);

@@ -116,7 +116,7 @@ class GameAssistantController extends Controller
             ], 503);
         }
 
-        $answer = $response->json('message.content');
+        $answer = $this->advisor->content($response);
 
         if (! is_string($answer) || trim($answer) === '') {
             Log::warning('Ollama returned an empty game assistant response.');
@@ -266,7 +266,7 @@ class GameAssistantController extends Controller
             return $nothing;
         }
 
-        $retried = $response->successful() ? $response->json('message.content') : null;
+        $retried = $response->successful() ? $this->advisor->content($response) : null;
         $structured = is_string($retried) ? $this->structuredAnswer(trim($retried), $games) : null;
 
         return $structured !== null && $structured['listed'] !== [] ? $structured : $nothing;
@@ -450,7 +450,7 @@ PROMPT;
             'required' => ['titles', 'genres'],
         ], maxTokens: 160);
 
-        $criteria = json_decode((string) $response->json('message.content'), true);
+        $criteria = json_decode((string) $this->advisor->content($response), true);
         $strings = fn (mixed $values): array => is_array($values)
             ? array_values(array_filter($values, fn (mixed $value): bool => is_string($value) && trim($value) !== ''))
             : [];

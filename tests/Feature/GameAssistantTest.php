@@ -85,6 +85,39 @@ class GameAssistantTest extends TestCase
             && $request['messages'][1]['content'] === 'Je cherche un jeu calme.');
     }
 
+    public function test_titles_of_search_criteria_cut_by_the_token_cap_are_still_used(): void
+    {
+        $casual = GameType::query()->create(['name' => 'Casual', 'slug' => 'casual']);
+
+        foreach (range(1, 110) as $number) {
+            Games::factory()->create(['name' => sprintf('A Casual Game %03d', $number)])->types()->attach($casual);
+        }
+
+        Games::factory()->create(['name' => 'Dead Space']);
+        Games::factory()->create(['name' => 'Amnesia: Rebirth']);
+
+        Http::fake([
+            'http://host.docker.internal:11434/api/chat' => Http::sequence()
+                // JSON coupé au milieu de la liste des genres.
+                ->push(['message' => ['content' => "{\n  \"titles\": [\n    \"Dead Space\",\n    \"Amnesia\",\n    \"Alien: \\\"Isolation\\\"\"\n  ],\n  \"genres\": [\n    \"Casual\",\n    \"Act"]])
+                ->push(['message' => ['content' => json_encode(['reply' => "Voici des jeux d'horreur du catalogue.", 'games' => ['Dead Space']])]]),
+        ]);
+
+        $this->postJson(route('games.chat'), ['messages' => [['role' => 'user', 'content' => "Des jeux d'épouvante en vue subjective"]]])
+            ->assertOk()
+            ->assertJsonPath('recommendations', ['Dead Space']);
+
+        [$criteria] = Http::recorded()[0];
+        $this->assertSame(3, $criteria['format']['properties']['genres']['maxItems']);
+
+        // Les titres déjà écrits suffisent : seuls Dead Space et Amnesia sont envoyés.
+        [$chat] = Http::recorded()[1];
+        $catalog = $chat['messages'][0]['content'];
+        $this->assertStringContainsString('Dead Space', $catalog);
+        $this->assertStringContainsString('Amnesia: Rebirth', $catalog);
+        $this->assertStringNotContainsString('A Casual Game', $catalog);
+    }
+
     public function test_a_large_catalog_is_narrowed_to_the_games_matching_the_request(): void
     {
         $horror = GameType::query()->create(['name' => 'Horror', 'slug' => 'horror']);
@@ -268,6 +301,20 @@ class GameAssistantTest extends TestCase
                 'answer' => "Voici des jeux du catalogue pour ta demande (zombies) :\n- Resident Evil 2 : Action ; zombies, horreur, solo",
                 'recommendations' => ['Resident Evil 2'],
             ]);
+
+        Http::assertNothingSent();
+    }
+
+    public function test_a_theme_written_in_the_plural_is_recognized(): void
+    {
+        Games::factory()->create(['name' => 'Dead Space'])->forceFill(['tags' => ['horror']])->save();
+        Games::factory()->create(['name' => 'Rocket League']);
+
+        Http::fake();
+
+        $this->postJson(route('games.chat'), ['messages' => [['role' => 'user', 'content' => "Je cherche des jeux d'horreurs"]]])
+            ->assertOk()
+            ->assertJsonPath('recommendations', ['Dead Space']);
 
         Http::assertNothingSent();
     }

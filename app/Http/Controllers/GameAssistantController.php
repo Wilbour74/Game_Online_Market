@@ -29,6 +29,9 @@ class GameAssistantController extends Controller
      */
     private const CRITERIA_MAX_TOKENS = 320;
 
+    /** Taille de liste en dessous de laquelle des jeux voisins ne sont pas une copie. */
+    private const COPY_CHECK_MIN_GAMES = 30;
+
     /** Jeux trouvés par leur nom à partir desquels les jeux du même genre ne sont plus envoyés. */
     private const NAME_MATCHES_ENOUGH = 3;
 
@@ -226,14 +229,16 @@ class GameAssistantController extends Controller
 
     /**
      * Vrai quand au moins 3 jeux recommandés se suivent dans le catalogue envoyé
-     * (trié par nom) : le modèle a recopié la liste au lieu de choisir.
+     * (trié par nom) : le modèle a recopié la liste au lieu de choisir. Seulement
+     * pour une longue liste : dans une courte liste de jeux trouvés par leur nom
+     * (Resident Evil 2, Resident Evil 3…), des jeux voisins sont normaux.
      *
      * @param  list<string>  $listed
      * @param  Collection<int, Games>  $candidates
      */
     private function copiesCatalog(array $listed, Collection $candidates): bool
     {
-        if (count($listed) < 3) {
+        if (count($listed) < 3 || $candidates->count() <= self::COPY_CHECK_MIN_GAMES) {
             return false;
         }
 

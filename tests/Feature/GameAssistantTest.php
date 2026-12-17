@@ -118,6 +118,24 @@ class GameAssistantTest extends TestCase
         $this->assertStringNotContainsString('A Casual Game', $catalog);
     }
 
+    public function test_neighbouring_games_of_a_short_list_are_not_taken_for_a_copy(): void
+    {
+        foreach (['Resident Evil 2', 'Resident Evil 3', 'Resident Evil 4', 'Rocket League'] as $name) {
+            Games::factory()->create(['name' => $name]);
+        }
+
+        Http::fake([
+            'http://host.docker.internal:11434/api/chat' => Http::response(['message' => ['content' => json_encode([
+                'reply' => "Voici des jeux d'horreur du catalogue.",
+                'games' => ['Resident Evil 2', 'Resident Evil 3', 'Resident Evil 4'],
+            ])]]),
+        ]);
+
+        $this->postJson(route('games.chat'), ['messages' => [['role' => 'user', 'content' => 'Des jeux qui font sursauter']]])
+            ->assertOk()
+            ->assertJsonPath('recommendations', ['Resident Evil 2', 'Resident Evil 3', 'Resident Evil 4']);
+    }
+
     public function test_a_large_catalog_is_narrowed_to_the_games_matching_the_request(): void
     {
         $horror = GameType::query()->create(['name' => 'Horror', 'slug' => 'horror']);

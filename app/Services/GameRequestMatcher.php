@@ -79,7 +79,8 @@ class GameRequestMatcher
     public function match(Collection $games, string $question): array
     {
         $text = ' '.$this->advisor->normalize($question).' ';
-        $asked = fn (array $words): bool => collect($words)->contains(fn (string $word): bool => str_contains($text, ' '.$word.' '));
+        // Le mot ou son pluriel en « s » : « horreurs », « chevalier » → « chevaliers ».
+        $asked = fn (array $words): bool => collect($words)->contains(fn (string $word): bool => str_contains($text, ' '.$word.' ') || str_contains($text, ' '.$word.'s '));
 
         $themes = array_values(array_filter(self::THEMES, fn (array $theme): bool => $asked($theme[1])));
         $genres = array_values(array_filter(self::GENRES, fn (array $genre): bool => $asked($genre[1])));

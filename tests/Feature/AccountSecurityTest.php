@@ -5,8 +5,8 @@ namespace Tests\Feature;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Models\GamesKeys;
 use App\Models\User;
+use App\Notifications\ResetPasswordNotification;
 use App\Services\UserAccountService;
-use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -109,9 +109,9 @@ class AccountSecurityTest extends TestCase
             });
 
         $this->assertCount(1, $answers->unique());
-        Notification::assertSentTo($active, ResetPassword::class);
-        Notification::assertNotSentTo($suspended, ResetPassword::class);
-        Notification::assertNotSentTo($anonymized, ResetPassword::class);
+        Notification::assertSentTo($active, ResetPasswordNotification::class);
+        Notification::assertNotSentTo($suspended, ResetPasswordNotification::class);
+        Notification::assertNotSentTo($anonymized, ResetPasswordNotification::class);
     }
 
     public function test_a_password_change_or_a_stale_session_closes_the_other_sessions(): void

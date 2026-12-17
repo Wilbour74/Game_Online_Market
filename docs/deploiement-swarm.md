@@ -75,6 +75,7 @@ Dans le dépôt : **Settings > Environments > New environment**, nom `production
 | Secret | `GHCR_PULL_TOKEN` | jeton classique de ce compte, scope `read:packages` seulement |
 | Variable | `APP_DOMAIN` | nom de domaine (ex. `ggdeals.example`), voir « Nom de domaine et HTTPS ». Vide : HTTP simple |
 | Variable | `APP_URL` | URL publique, ex. `http://<ip-du-vps>` ; ignorée si `APP_DOMAIN` est défini (devient `https://<domaine>`) |
+| Variables | `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_FROM_ADDRESS` | serveur d'envoi, voir « E-mails ». Sans elles, aucun e-mail ne part |
 | Secret | `APP_KEY` | obligatoire (`php artisan key:generate --show`) |
 | Secret | `DB_PASSWORD` | obligatoire |
 | Secret | `DB_ROOT_PASSWORD` | obligatoire |
@@ -135,6 +136,25 @@ Le déploiement n'attend pas le certificat (seulement le démarrage de Caddy) : 
 **Le volume `caddy_data` contient les certificats et la clé de compte ACME : ne jamais le supprimer** (`docker stack rm` le conserve, pas `docker volume rm`). Let's Encrypt limite le nombre d'émissions par domaine : perdre le volume obligerait à en redemander.
 
 Webhook Stripe : l'URL à déclarer dans le dashboard Stripe est `https://<domaine>/stripe/webhook`.
+
+## E-mails
+
+Les e-mails (mot de passe oublié, ventes) partent par [Resend](https://resend.com), offre gratuite : 100 par jour, 3 000 par mois.
+
+1. Dans Resend, ajoute le domaine `mail.<domaine>`, puis copie les enregistrements DNS affichés dans la zone DNS OVH. Attends le statut « Verified ».
+2. Crée une clé API avec le droit **Sending access** seulement, limitée à ce domaine.
+3. Dans l'environnement GitHub `production`, mets la clé dans le secret `MAIL_PASSWORD` et ajoute les variables :
+
+| Variable | Valeur |
+| --- | --- |
+| `MAIL_HOST` | `smtp.resend.com` |
+| `MAIL_PORT` | `587` |
+| `MAIL_USERNAME` | `resend` |
+| `MAIL_FROM_ADDRESS` | `no-reply@mail.<domaine>` |
+
+4. Lance **Synchroniser les secrets Swarm**, puis un déploiement.
+
+L'envoi passe par le service `worker`. Si un e-mail n'arrive pas : `docker service logs ggdeals_worker`, puis la page **Emails** de Resend.
 
 ## Démo pour le jury
 

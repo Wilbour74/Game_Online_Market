@@ -33,6 +33,11 @@ return [
         'request_delay_ms' => (int) env('CHEAPSHARK_REQUEST_DELAY_MS', 1100),
     ],
     'ollama' => [
+        // « ollama » : API native (/api/chat), en local. « openai » : API
+        // compatible OpenAI (/chat/completions), ex. NVIDIA NIM en production.
+        'api' => env('OLLAMA_API', 'ollama'),
+        // Clé Bearer de l'API compatible OpenAI (NVIDIA : nvapi-...). Inutile pour Ollama.
+        'key' => env('NVIDIA_API_KEY'),
         'url' => env('OLLAMA_URL', 'http://host.docker.internal:11434'),
         'model' => env('OLLAMA_MODEL', 'llama3.2:3b'),
         'timeout' => (int) env('OLLAMA_TIMEOUT', 120),

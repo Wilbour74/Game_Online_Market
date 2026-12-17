@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Execute SUR le serveur par le workflow release (envoye via ssh 'bash -s').
 # Variables attendues : VERSION, APP_URL, GHCR_ACTOR, GHCR_TOKEN
-# Facultatives : OLLAMA_MODEL (defaut llama3.2:1b), APP_DOMAIN (HTTPS Let's Encrypt via Caddy ; vide = HTTP simple)
+# Facultatives : OLLAMA_MODEL (modele NVIDIA NIM, defaut nvidia/nemotron-3.5-lightning-30b-a3b), APP_DOMAIN (HTTPS Let's Encrypt via Caddy ; vide = HTTP simple)
 # Prerequis : ~/ggdeals/docker-stack.yml et ~/ggdeals/secrets.env
 set -euo pipefail
 
@@ -23,6 +23,8 @@ else
 fi
 export VERSION APP_URL APP_DOMAIN OLLAMA_MODEL
 export UMAMI_WEBSITE_ID="${UMAMI_WEBSITE_ID:-}" UMAMI_SCRIPT_URL="${UMAMI_SCRIPT_URL:-https://cloud.umami.is/script.js}" UMAMI_DOMAINS="${UMAMI_DOMAINS:-}"
+# Vides : docker-stack.yml applique ses valeurs par defaut (aucun e-mail ne part).
+export MAIL_HOST="${MAIL_HOST:-}" MAIL_PORT="${MAIL_PORT:-}" MAIL_USERNAME="${MAIL_USERNAME:-}" MAIL_FROM_ADDRESS="${MAIL_FROM_ADDRESS:-}"
 
 # Images telechargees AVANT la mise a jour : un probleme d'acces a GHCR
 # s'arrete ici avec un message clair, sans toucher aux services en place.
@@ -93,32 +95,6 @@ docker exec "$CONTAINER" entrypoint.sh php artisan migrate --force
 echo "==> Tags RAWG des jeux"
 docker exec "$CONTAINER" entrypoint.sh php artisan games:tags \
     || echo "Recuperation des tags RAWG incomplete (non bloquant)." >&2
-
-# Conseiller IA : le modele Ollama est telecharge une fois dans le volume
-# ollama_data. Non bloquant : sans modele, le site marche et le conseiller
-# affiche un message d'indisponibilite.
-OLLAMA_MODEL="${OLLAMA_MODEL:-llama3.2:1b}"
-echo "==> Modele Ollama ($OLLAMA_MODEL)"
-OLLAMA_CONTAINER=""
-for _ in $(seq 1 24); do
-    OLLAMA_CONTAINER=$(docker ps --filter "name=${STACK}_ollama\." --filter "status=running" --format '{{.ID}}' | head -n1)
-    [ -n "$OLLAMA_CONTAINER" ] && break
-    sleep 5
-done
-if [ -n "$OLLAMA_CONTAINER" ]; then
-    if docker exec "$OLLAMA_CONTAINER" ollama pull "$OLLAMA_MODEL" >/dev/null; then
-        echo "Modele pret : $OLLAMA_MODEL"
-        # Prechauffage : le modele est charge en memoire maintenant (gardé 24 h,
-        # OLLAMA_KEEP_ALIVE), pas a la premiere question d'un visiteur.
-        docker exec "$OLLAMA_CONTAINER" ollama run "$OLLAMA_MODEL" "Reponds juste OK." >/dev/null 2>&1 \
-            && echo "Modele charge en memoire." \
-            || echo "Prechauffage du modele en echec (non bloquant)." >&2
-    else
-        echo "Telechargement du modele $OLLAMA_MODEL en echec (non bloquant)." >&2
-    fi
-else
-    echo "Ollama pas demarre apres 2 min (non bloquant)." >&2
-fi
 
 echo "==> Attente de la fin de la mise a jour des services"
 for _ in $(seq 1 60); do
